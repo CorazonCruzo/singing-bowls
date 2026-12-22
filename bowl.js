@@ -1,4 +1,6 @@
 'use strict'
+// The bowls themselves: sound on demand, animation frames and layout.
+// Shared by the instrument and by the study in lab/. Input is in pointer.js.
 const $=id=>document.getElementById(id),stage=$('stage')
 const names=['До','До♯','Ре','Ре♯','Ми','Фа','Фа♯','Соль','Соль♯','Ля','Ля♯','Си']
 const snap=n=>Math.min(48,Math.max(0,n))
@@ -14,11 +16,12 @@ const terrace=new Terrace()
 document.addEventListener('visibilitychange',()=>{
   clearTimeout(terrace.idle)
   terrace.tick=null
-  if(!document.hidden)wake()
+  if(!document.hidden){resumeSound();wake()}
 })
 let studio=null
 let room,units=[],frame,oldVolume=55,editing,preview
 const contacts=new Map()
+let lookDrag=null
 function volume(){
   const v=+$('volume').value
   if(v) oldVolume=v
@@ -30,8 +33,20 @@ function unlock(){
   if(!room){
     room=new Room(new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'}))
     volume();room.space(settings.place)
+    room.ctx.addEventListener('statechange',regainSound)
   }
-  if(room.ctx.state==='suspended' && !room.ctx.startRendering)room.ctx.resume()
+  resumeSound()
+}
+// A call or another app can leave the context «interrupted», not only
+// «suspended». Resuming may be refused until the next gesture.
+function resumeSound(){
+  const c=room?.ctx
+  if(c&&c.state!=='running'&&c.state!=='closed'&&!c.startRendering)c.resume().catch(()=>{})
+}
+function regainSound(){
+  if(document.hidden)return
+  if(room.ctx.state==='running')wake()
+  else resumeSound()
 }
 function soundProfile(){
   if(studio?.legacy())return studio.shape()
@@ -43,14 +58,14 @@ function draw(t){
   for(const u of units){
     if(!u.pose.grip&&!u.impact&&(u.locked||u.key&&t-u.key>280)&&(!u.sung||t-u.sung>45))u.sing(.8,.51,t,!!u.locked)
     u.advance(t)
-    if(u.locked||u.key||t-u.last<12000||u.pose.needsFrame)wake()
-    else if(u.synth&&!u.pose.moving)u.damp()
+    if(u.locked||u.key||u.ringing(t)||u.pose.needsFrame)wake()
+    else if(u.quietAt>0)u.settle(t)
   }
   terrace.paint(t)
 }
 class Unit{
   constructor(i){
-    this.i=i;this.last=-Infinity;this.energy=0;this.pose=new Mallet();this.key=0;this.ripples=[]
+    this.i=i;this.last=this.quietAt=-Infinity;this.energy=0;this.pose=new Mallet();this.key=0;this.ripples=[]
     this.motion=new Motion()
     this.path=new RimPath()
     this.scroll=new ScrollTurn()
@@ -264,7 +279,7 @@ class Unit{
       }
       // After unlocking sound, an outward and back flick also works
       // without a button. Entering from the background alone is silent.
-      const fromBowl = room && room.ctx.state !== 'suspended' && this.hoverAt?.r <= 1.2
+      const fromBowl = room?.ctx.state === 'running' && this.hoverAt?.r <= 1.2
       const outside = p.screen > (fromBowl ? 2.1 : 1.34)
       const returning = outside && this.path.free && p.t-this.path.drawnAt<850 &&
         this.path.last && rimContact(this.path.last,p,this.path.contactRadius)
@@ -388,12 +403,26 @@ class Unit{
     studio?.event(this,0,r,strength,auto)
     unlock();this.voice().hit(Math.min(1,r),strength,this.pose.target)
     this.energy=Math.min(1,Math.hypot(this.level(t),strength*(.8+.2*r)))
-    this.last=t
+    this.last=t;this.ring(t)
     this.ripples.push({t,a:this.pose.target,v:strength})
     if(this.ripples.length>3)this.ripples.shift()
     wake()
   }
   level(t){return this.energy*Math.exp(-Math.max(0,t-this.last)/(3150-terrace.fill*620))}
+  ring(t){this.quietAt=t+this.synth.tail*1000}
+  // Both the metal and the ripples on the water have to come to rest.
+  ringing(t){return t<this.quietAt||this.level(t)>.004}
+  // The bowl fell silent by itself. That is not a gesture, so nothing goes
+  // on the tape and the next strike continues with the same voice.
+  settle(t){
+    if(this.synth?.tail>.03){
+      // The audio clock stood still for a while, during a call for example.
+      if(room.ctx.state==='running'){this.ring(t);wake()}
+      return
+    }
+    this.synth?.rest()
+    this.energy=0;this.quietAt=-Infinity;this.ripples=[]
+  }
   sing(v,s,t,auto=false,angle){
     if(angle!=null||auto||this.key){
       const elapsed = clip(t - this.pose.seen, 0, 110)
@@ -401,167 +430,15 @@ class Unit{
     }
     studio?.event(this,1,v,s,auto)
     this.sung=t;this.voice().rub(v,s,auto?this.pose.target:this.pose.angle)
-    this.energy=Math.max(this.level(t),v);this.last=t;wake()
+    this.energy=Math.max(this.level(t),v);this.last=t;this.ring(t);wake()
   }
   damp(){
     if(this.synth)studio?.event(this,2,0,0,true)
     this.up(true);this.key=0;this.locked=false;this.updateLock()
-    this.synth?.stop();this.synth=null;this.energy=0;this.last=-Infinity;this.ripples=[]
+    this.synth?.stop();this.synth=null;this.energy=0;this.last=this.quietAt=-Infinity;this.ripples=[]
     wake()
   }
 }
-// The pointer stays with the bowl it started on, even over another bowl.
-function closestBowl(e){
-  return units.reduce((a,b)=>a.locate(e).r<=b.locate(e).r?a:b)
-}
-const blocked=e=>e.target.closest('dialog,header,footer,.drawer,.tune')||document.querySelector('dialog[open]')||studio?.blocked()
-let lookDrag
-// A trackpad can reverse between animation frames. Preserve the peak of
-// that backswing on browsers that group multiple samples in one event.
-function moveMallet(u,e){
-  const samples=e.getCoalescedEvents?.()
-  if(samples?.length>1){
-    for(const sample of samples)u.move(sample)
-  }else u.move(e)
-}
-stage.addEventListener('pointerdown',e=>{
-  if(e.button!==0||blocked(e)||lookDrag)return
-  const u=units.find(u=>u.handleAt(e)>=0)||closestBowl(e)
-  if(e.isTrusted)stage.setPointerCapture(e.pointerId)
-  const p=u.locate(e)
-  if((e.shiftKey&&!terrace.still)||(u.handleAt(e)<0&&p.r>1.37&&p.screen>1.13&&!e.target.closest('.metal'))){
-    if(!contacts.size&&!terrace.still){
-      units.forEach(u=>u.leaveRim())
-      lookDrag={id:e.pointerId,x:e.clientX,y:e.clientY}
-    }
-    return
-  }
-  if(u.pose.grip)return
-  contacts.set(e.pointerId,u)
-  u.down(e)
-})
-document.addEventListener('pointermove',e=>{
-  if(lookDrag?.id===e.pointerId){
-    const target=gaze||settings
-    const [tilt,yaw]=turnView(terrace.state.camera,target.elevation*radians,target.yaw,
-      lookDrag.x,lookDrag.y,e.clientX,e.clientY)
-    lookDrag.x=e.clientX
-    lookDrag.y=e.clientY
-    turnHead(tilt/radians,yaw)
-    return
-  }
-  if(lookDrag)return
-  if(room?.ctx.state==='closed'||studio?.noRub())return
-  const active=contacts.get(e.pointerId)
-  if(active){moveMallet(active,e);return}
-  if(e.pointerType==='touch')return
-  const u=e.buttons||blocked(e)?null:closestBowl(e)
-  for(const other of units)if(other!==u)other.leaveRim()
-  if(u&&!u.pose.grip)moveMallet(u,e)
-})
-stage.addEventListener('pointerleave',e=>{
-  if(e.pointerType!=='touch')units.forEach(u=>u.leaveRim())
-})
-for(const name of ['pointerup','pointercancel','lostpointercapture']){
-  document.addEventListener(name,e=>{
-    if(lookDrag?.id===e.pointerId)lookDrag=null
-    const active=contacts.get(e.pointerId)
-    if(active){
-      // A fast trackpad gesture can end between two pointermove events.
-      if(name==='pointerup'&&active.pose.grip&&!studio?.noRub())active.move(e)
-      active.up(name!=='pointerup',e.timeStamp,e)
-    }
-    contacts.delete(e.pointerId)
-  })
-}
-// Keep a horizontal two-finger look gesture over the scenery even if
-// the rim passes under the cursor. A vertical scroll still zooms.
-let lastScrollHint=-Infinity, lastPan=-Infinity
-stage.addEventListener('wheel',e=>{
-  if(e.ctrlKey||e.metaKey||blocked(e)||contacts.size||lookDrag)return
-  e.preventDefault()
-  const u = closestBowl(e)
-  const p = u.locate(e)
-  const onBowl=p.screen<=1.20||u.handleAt(e)>=0||p.t-u.scroll.last<250
-  const horizontal=Math.abs(e.deltaX)>.32*Math.abs(e.deltaY)
-  if(!terrace.still&&e.deltaMode===0&&(p.t-lastPan<190||(!onBowl&&horizontal))){
-    if(p.t-lastPan>=190)units.forEach(u=>u.leaveRim())
-    lastPan=p.t
-    const target=gaze||settings
-    const [tilt,yaw]=turnView(terrace.state.camera,target.elevation*radians,target.yaw,0,0,-e.deltaX,-e.deltaY)
-    turnHead(tilt/radians,yaw)
-    return
-  }
-  if (onBowl && !studio?.noRub()) {
-    if ((!room || room.ctx.state === 'suspended') && navigator.userActivation?.hasBeenActive) unlock()
-    if (!room || room.ctx.state === 'suspended') {
-      if (p.t - lastScrollHint > 2400) notice('Нажмите на чашу один раз, чтобы включить звук')
-      lastScrollHint = p.t
-      return
-    }
-    u.roll(e)
-    return
-  }
-  changeView(settings.elevation,settings.yaw,settings.zoom-e.deltaY*.00072)
-},{passive:false})
-const input=$('frequency'),steps=$('steps')
-function showPitch(hz){
-  const i=nearest(hz)
-  steps.value=i
-  $('selected').textContent=(Math.abs(ladder[i].hz-hz)>.006?'≈ ':'')+ladder[i].name
-  steps.setAttribute('aria-valuetext',$('selected').textContent)
-  $('lower').disabled=hz/2<60
-  $('higher').disabled=hz*2>1100
-}
-function pick(i){
-  const hz=ladder[snap(i)].hz
-  input.value=Number(hz.toFixed(2))
-  showPitch(hz)
-}
-function openTuner(u){
-  editing=u
-  $('sustain').lastChild.textContent=u.locked?'Остановить пение':'Включить пение'
-  $('tunerTitle').textContent='Чаша '+(u.i+1)
-  input.value=Number(values[u.i].toFixed(2))
-  showPitch(values[u.i])
-  $('tuner').showModal()
-}
-steps.oninput=()=>pick(+steps.value)
-input.oninput=()=>{if(input.validity.valid)showPitch(input.valueAsNumber)}
-function octave(scale){
-  if(!input.reportValidity())return
-  const hz=frequency()*scale
-  if(hz<60||hz>1100)return
-  input.value=Number(hz.toFixed(2))
-  showPitch(hz)
-}
-$('stepDown').onclick=()=>pick(nearest(input.valueAsNumber||values[editing.i])-1)
-$('stepUp').onclick=()=>pick(nearest(input.valueAsNumber||values[editing.i])+1)
-$('sustain').onclick=()=>{
-  if(!editing.locked){
-    if(!input.reportValidity())return
-    editing.tune(frequency(),false)
-  }
-  editing.lock.click()
-  $('tuner').close()
-}
-$('lower').onclick=()=>octave(.5)
-$('higher').onclick=()=>octave(2)
-function frequency(){
-  const hz=input.valueAsNumber,exact=ladder[nearest(hz)].hz
-  return Math.abs(hz-exact)<.005?exact:hz
-}
-$('listen').onclick=()=>{
-  if(!input.reportValidity())return
-  unlock();preview?.stop();preview=new Bronze(room,frequency(),editing.i,soundProfile());preview.hit(.64)
-}
-$('tone').onsubmit=e=>{
-  e.preventDefault()
-  editing.tune(frequency())
-  $('tuner').close()
-}
-$('tuner').onclose=()=>{preview?.stop();preview=null}
-$('dismiss').onclick=()=>$('tuner').close()
 
 function layout(){
   terrace.compose(performance.now())
@@ -587,30 +464,5 @@ $('hush').onclick=hush
 $('help').onclick=()=>$('info').showModal()
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 if(!document.fullscreenEnabled)$('full').hidden=true
-document.onkeydown=e=>{
-  if(document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey)return
-  if(e.code==='Space'){
-    if(e.target.matches('button:not(.metal),input,select')&&e.target.matches(':focus-visible'))return
-    e.preventDefault()
-    if(!e.repeat){
-      if(studio)studio.silence()
-      else hush()
-    }
-    return
-  }
-  if(studio?.blocked())return
-  if(e.key==='Home'&&!e.target.matches('input,select,textarea')&&!contacts.size){
-    e.preventDefault()
-    lookDrag=null
-    centerView()
-    return
-  }
-  const u=units[+e.key-1]
-  if(u&&!e.repeat){cancelChimes();u.hit(.8);if(!studio?.noRub())u.key=performance.now()}
-}
-document.onkeyup=e=>{const u=units[+e.key-1];if(u)u.key=0}
-window.onblur=()=>{contacts.clear();lookDrag=null;units.forEach(u=>{u.up(true);u.key=0})}
-document.onvisibilitychange=()=>{if(document.hidden&&!studio?.background())hush()}
-count(1)
 if(window.ResizeObserver)new ResizeObserver(layout).observe(stage)
 else window.addEventListener('resize',layout)

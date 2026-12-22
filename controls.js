@@ -10,20 +10,28 @@ compact.addEventListener('change',moveModes)
 moveModes()
 
 let opened=null,hideInterface
-function closeDrawer(){
+// Return the focus only after a deliberate close. A press elsewhere has
+// already moved it. In a practice the button itself is hidden.
+function closeDrawer(back=false){
   if(!opened)return
+  const button=document.querySelector('[aria-controls="'+opened.id+'"]')
   opened.hidden=true
-  document.querySelector('[aria-controls="'+opened.id+'"]').setAttribute('aria-expanded','false')
+  button.setAttribute('aria-expanded','false')
   opened=null
+  if(!back)return
+  button.focus()
+  if(document.activeElement!==button)$('menuButton').focus()
 }
 function openDrawer(button){
   const el=$(button.getAttribute('aria-controls')),already=opened===el
-  closeDrawer()
+  closeDrawer(already)
   if(already)return
   el.hidden=false;opened=el;button.setAttribute('aria-expanded','true')
+  const first=el.querySelector('[aria-pressed=true]')||el.querySelector('input')
+  first.focus({preventScroll:true})
 }
 for(const b of document.querySelectorAll('footer [aria-controls]'))b.onclick=()=>openDrawer(b)
-for(const b of document.querySelectorAll('.drawer .close'))b.onclick=closeDrawer
+for(const b of document.querySelectorAll('.drawer .close'))b.onclick=()=>closeDrawer(true)
 $('placeMenu').onclick=()=>openDrawer($('placeButton'))
 document.addEventListener('pointerdown',e=>{
   if(e.target.closest('header,footer,dialog,.tune')&&!e.target.closest('[aria-controls]'))closeDrawer()
@@ -45,7 +53,9 @@ document.addEventListener('pointerup',e=>{
 document.addEventListener('pointercancel',()=>{
   if(body.dataset.draw)body.classList.add('touched')
 })
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer()})
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!document.querySelector('dialog[open]'))closeDrawer(true)
+})
 function reveal(e){
   if(e.type==='pointermove'&&contacts.size)return
   body.classList.remove('immersed')
@@ -206,7 +216,7 @@ $('cinema').onchange=e=>{settings.cinema=e.target.checked;rememberSpace();layout
 for(const [j,b] of [...document.querySelector('.scenery').children].entries())
   b.onclick=()=>{space(j);rememberSpace()}
 for(const [j,b] of [...$('mallets').children].entries())
-  b.onclick=()=>{chooseTool(j);rememberSpace();closeDrawer()}
+  b.onclick=()=>{chooseTool(j);rememberSpace();closeDrawer(true)}
 
 recallSpace({...settings,...load('room',{})})
 markView()

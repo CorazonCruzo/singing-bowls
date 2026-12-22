@@ -57,7 +57,7 @@
 <button id="tunings" aria-label="Чаши" aria-haspopup="dialog"><svg><use href="#bell"/></svg>Чаши</button>
 <button id="waterButton" aria-label="Вода" aria-controls="waterPanel" aria-expanded="false" title="Вода"><svg><use href="#drop"/></svg><span>Вода</span></button>
 <button id="toolButton" aria-label="Пестик" aria-controls="toolPanel" aria-expanded="false" title="Пестик"><svg><use href="#stick"/></svg><span>Пестик</span></button></div>
-<div class="guide">
+<div class="guide" aria-live="polite">
   <span class="pointerHint">Зажмите край для замаха. Для пения ведите по кругу или прокручивайте двумя пальцами.</span>
   <span class="touchHint">Зажмите край для замаха. Для пения ведите по кругу.</span>
   <span class="drawHint">Отведите пестик от края. Верните его к чаше или отпустите.</span>
@@ -78,7 +78,7 @@
   <label class="slider"><input type="range" id="level" min="0" max="100" value="76" aria-label="Уровень воды"></label>
   <div class="row"><button id="empty">Без воды</button><button id="pour">Наполнить</button></div>
 </aside>
-<aside class="drawer" id="placePanel" aria-label="Пространство" hidden>
+<aside class="drawer" id="placePanel" role="region" aria-label="Пространство" hidden>
   <div class="drawerTitle"><h2>Пространство</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
   <div class="scenery" role="group" aria-label="Окружение">
     <button><i></i>Озеро Фева</button><button><i></i>Аннапурна</button><button><i></i>Темнота</button>
@@ -100,7 +100,7 @@
   <label class="tilt"><input type="checkbox" id="motion" checked>Ветер и волны</label>
   <label class="tilt"><input type="checkbox" id="cinema">Движение камеры в «Слушать»</label>
 </aside>
-<aside class="drawer" id="toolPanel" aria-label="Пестик" hidden>
+<aside class="drawer" id="toolPanel" role="region" aria-label="Пестик" hidden>
   <div class="drawerTitle"><h2>Пестик</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
   <div id="mallets" role="group" aria-label="Материал">
     <button><i></i>Замша<small>Бархатное пение</small></button>
@@ -140,7 +140,8 @@
 <p><b>Слушать.</b> Выберите, как хочется себя чувствовать. Чаши начнут сами. Под каждой видны ближайшая нота и частота. Знак ≈ означает, что частота немного отличается от указанной ноты. Закладка вверху сохранит всё, что прозвучало с начала практики, до 30 минут.</p>
 <p><b>Присутствие.</b> В режиме «Играть» откройте меню и выберите «Присутствие». Попробуйте вернуться к ощущениям здесь и сейчас. Вы сами решаете, когда прозвучит следующая нота.</p>
 <p><b>Настройка.</b> Нажмите «Чаши», выберите количество, затем созвучие или «Свои частоты». Нота под чашей открывает настройку высоты и непрерывное пение.</p>
-<p><b>Тишина.</b> Удерживайте центр чаши, чтобы заглушить её. Кнопка «Тишина» или пробел остановит все чаши.</p>
+<p><b>Тишина.</b> Удерживайте центр чаши, чтобы заглушить её. Кнопка «Тишина» или пробел остановит все чаши. В «Слушать» и «Присутствии» пробел ставит практику на паузу и продолжает её.</p>
+<p><b>Наушники.</b> Динамик телефона почти не передаёт самые низкие ноты. Глубокие чаши лучше слушать в наушниках.</p>
 <p><b>Запись.</b> Нажмите ◉ рядом с громкостью, затем квадрат, чтобы сохранить до трёх минут игры. Чтобы сохранить только сочетание чаш, нажмите «Чаши» → «Сохранить чаши». Всё это можно найти в меню → «Сохранённое».</p>
 </dialog>
 <dialog id="tuner" aria-labelledby="tunerTitle">
@@ -159,10 +160,10 @@
 <div class="dialogTop"><h2 id="panelTitle"></h2><button id="closePanel" aria-label="Закрыть">×</button></div>
 <div id="content"></div>
 </dialog>
-<div id="notice" role="status" hidden></div>
+<div id="notice" role="status" aria-live="polite" hidden></div>
 <script src="vendor/geometry.js"></script><script src="assets/palette.js"></script>
 <script src="materials.js"></script><script src="scene.js"></script><script src="terrace.js"></script>
-<script src="gesture.js"></script><script src="mallet.js"></script><script src="sound.js"></script><script src="instrument.js"></script>
-<script src="scores.js"></script><script src="tape.js"></script><script src="studio.js"></script>
+<script src="gesture.js"></script><script src="mallet.js"></script><script src="sound.js"></script><script src="bowl.js"></script>
+<script src="pointer.js"></script><script src="scores.js"></script><script src="tape.js"></script><script src="studio.js"></script>
 <script src="controls.js"></script>
 </body></html>

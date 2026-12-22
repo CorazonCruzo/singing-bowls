@@ -28,7 +28,7 @@ function show(title){
 }
 let noticeTimer
 function notice(s){
-  const n=$('notice');n.textContent=s;n.hidden=false
+  const n=$('notice');n.hidden=false;n.textContent=s
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{n.hidden=true;noticeTimer=null},3500)
 }
 function load(key,fallback){
@@ -43,6 +43,8 @@ let prefs=load('ear',neutral),tracks=load('tracks',[]),ratings=load('ratings',{}
 let mode='play',practice=null,manual=null,continuing=false
 let recording=null,playing=null,testing=null
 let phrase=[],answer=null,respondAt=Infinity,held=null,dimTimer
+// «Вместе» needs at least two bowls. Remember a single one it replaced.
+let solo=null
 let lastRub=-Infinity
 function cue(state,text){
   if(guide.dataset.state===state&&guide.textContent===text)return
@@ -55,7 +57,7 @@ function clearPartner(){
 }
 function brighten(){
   body.classList.remove('dim');clearTimeout(dimTimer)
-  if(practice?.id===4&&!practice.paused)dimTimer=setTimeout(()=>body.classList.add('dim'),3300)
+  if([1,4].includes(practice?.id)&&!practice.paused)dimTimer=setTimeout(()=>body.classList.add('dim'),3300)
 }
 for(const name of ['pointerdown','pointermove','keydown'])document.addEventListener(name,brighten)
 function setNotes(notes){
@@ -63,8 +65,19 @@ function setNotes(notes){
   units.forEach((u,i)=>u.tune(notes[i],false))
 }
 const getNotes=()=>values.slice(0,units.length)
+// While a practice or a tape plays by itself, the bowls let the pointer
+// through to the stage. The player can look around but not strike.
+function holdBowls(){
+  const held=studio.blocked()
+  for(const u of units)u.el.inert=held
+}
 function switchMode(next){
   if(recording)endTape(false)
+  if(mode==='together'&&next!==mode){
+    const back=solo
+    solo=null
+    if(back&&back.given.join()===getNotes().join())setNotes(back.notes)
+  }
   if(mode==='sessions'&&manual){const notes=manual;manual=null;setNotes(notes)}
   if(next==='sessions')manual=getNotes()
   hush()
@@ -80,9 +93,14 @@ function switchMode(next){
   $('savePiece').hidden=mode!=='sessions'
   $('record').hidden=mode==='sessions'
   if(mode==='together'){
-    if(units.length===1)setNotes(shifted(chords[0][1],prefs))
+    if(units.length===1){
+      const notes=getNotes()
+      setNotes(shifted(chords[0][1],prefs))
+      solo={notes,given:getNotes()}
+    }
     clearPartner()
   }else guide.innerHTML=originalGuide
+  holdBowls()
   layout()
 }
 $('play').onclick=()=>switchMode('play')
@@ -171,14 +189,14 @@ function showTunings(n){
   }else{
     el('h3','Выберите созвучие',list)
     const custom=button('Свои частоты',()=>{
-      dialog.close()
+      dialog.close();solo=null
       count(n)
     },list,'customNotes')
     el('span','Настроить на экране игры',custom)
     for(const [name,notes,info] of chords){
       if(notes.length!==n)continue
       const item=choice(name,notes.map(hzText).join(' · ')+' Гц',info,()=>{
-        dialog.close();unlock();setNotes(notes)
+        dialog.close();solo=null;unlock();setNotes(notes)
         units.forEach((u,i)=>chimes.push(setTimeout(()=>u.hit(.35,.7-i*.13,true),i*1800)))
       },list)
       if(current&&notes.every((f,i)=>f===values[i]))item.setAttribute('aria-current','true')
@@ -213,8 +231,36 @@ $('saveSetup').onclick=()=>{
   notice(ok?'Чаши добавлены в «Сохранённое»':'Не удалось сохранить чаши на устройстве')
 }
 $('presence').onclick=()=>startPiece(4)
+// Two boxes about a finished practice. The answers stay in this browser.
+function askRating(id,parent,done){
+  const answers=['Мне понравилось',pieces[id][4]].map(text=>{
+    const label=el('label','',parent),box=el('input','',label)
+    box.type='checkbox';el('span',text,label);return box
+  })
+  return button('Запомнить',()=>{
+    const stats=ratings[id]??={liked:0}
+    stats.attempts=(stats.attempts||0)+1
+    stats.success=(stats.success||0)+Number(answers.at(-1).checked)
+    stats.liked=(stats.liked||0)+Number(answers[0].checked)
+    if(!save('ratings',ratings))notice('Оценка сохранена только до закрытия вкладки')
+    done()
+  },parent)
+}
+// «Перед сном» ends in the dark without a word. If the tab was closed
+// before the player came back, ask here on the next visit.
+function askLater(){
+  const id=load('pendingRating',null)
+  if(!pieces[id]||practice)return
+  const card=el('div','',content,'track'),bar=row(card)
+  const done=()=>{save('pendingRating',null);card.remove()}
+  card.prepend(el('strong','В прошлый раз: «'+pieces[id][0]+'»',card))
+  bar.append(askRating(id,card,done))
+  button('Пропустить',done,bar)
+  card.append(bar)
+}
 function choosePiece(){
   show('Как хочется себя чувствовать?')
+  askLater()
   const options=el('div','',content,'timing')
   const short=el('label','',options)
   const box=el('input','',short);box.type='checkbox'
@@ -258,30 +304,30 @@ function startPiece(id,short=false,custom=0){
   $('pause').textContent='Пауза'
   $('finish').textContent='Завершить'
   $('progress').hidden=duration===Infinity
-  stage.inert=id!==4
-  brighten();sessionTick(now());keepTime()
+  holdBowls();brighten();sessionTick(now());keepTime()
 }
 function sessionTick(t){
   const s=practice
-  if(!s||s.paused)return
-  const dt=t-s.base
-  if(dt>=s.duration){endPiece();return}
+  if(!s||s.paused||s.done)return
+  const dt=Math.min(t-s.base,s.duration)
+  // The time is up, but the last bowl is still ringing. Let it finish.
+  if(dt===s.duration&&!units.some(u=>u.ringing(performance.now()))){finishPiece();return}
   $('elapsed').textContent=clock(dt)+' / '+(s.duration===Infinity?'∞':clock(s.duration))
   $('progress').value=dt/s.duration
-  if(s.id===4||dt<s.next)return
+  if(s.id===4||dt<s.next||dt===s.duration)return
   const note=s.generate(dt,s.duration)
   if(note){playNote(note,t);s.next=dt+note.gap}
   else s.next=Infinity
 }
 function pausePiece(){
   const s=practice
-  if(!s)return
+  if(!s||s.done)return
   if(s.paused){
     unlock();s.base+=now()-s.paused;s.paused=false
   }else{
     s.paused=now()||.001;held=null;units.forEach(u=>u.damp())
   }
-  stage.inert=s.id!==4||!!s.paused
+  holdBowls()
   $('pause').textContent=s.paused?'Продолжить':'Пауза';brighten()
 }
 $('pause').onclick=pausePiece
@@ -290,17 +336,33 @@ function saveHeard(s){
   const t=s.tape
   if(!t.events.some(e=>e[2]!==2))return 'Сначала дайте чашам прозвучать'
   if(t.savedLength===t.events.length)return 'Уже сохранено. Откройте меню → «Сохранённое»'
-  const last=t.events.at(-1)[0]
-  const ms=Math.min(1811000,last+11000)
-  const track={name:pieces[s.id][0],notes:t.notes,shape:t.shape,events:t.events.slice(),ms}
+  const track={name:pieces[s.id][0],notes:t.notes,shape:t.shape,events:t.events.slice(),ms:tapeLength(t.events)}
   if(!validTape(track))return 'Не удалось собрать запись'
   t.savedLength=t.events.length
   return saveTrack(track)?'Запись в меню → «Сохранённое»':'Память заполнена. Скачайте запись из меню до закрытия вкладки'
 }
 $('savePiece').onclick=()=>{if(practice)notice(saveHeard(practice))}
+// The clock has run out by itself.
+function finishPiece(){
+  const s=practice
+  if(s.id!==1||s.short||document.querySelector('dialog[open]')){endPiece();return}
+  // Someone may be falling asleep. Leave the scene dark and quiet and keep
+  // the question until the next deliberate touch or the next visit.
+  s.done=true
+  save('pendingRating',s.id)
+  $('elapsed').textContent=clock(s.duration)+' / '+clock(s.duration)
+}
+function wakeUp(e){
+  if(!practice?.done||['Shift','Control','Alt','Meta'].includes(e.key))return
+  e.preventDefault();e.stopPropagation()
+  endPiece()
+}
+// A click arrives after the whole touch, so it cannot close the new panel.
+for(const name of ['click','keydown'])document.addEventListener(name,wakeUp,true)
 function endPiece(){
   const s=practice
   if(!s)return
+  if(s.done)save('pendingRating',null)
   switchMode('play')
   show(pieces[s.id][0])
   const buttons=row()
@@ -318,26 +380,16 @@ function endPiece(){
     return
   }
   el('p','Что изменилось? Отметьте то, что вам подходит.')
-  const answers=['Мне понравилось',pieces[s.id][4]].map(text=>{
-    const label=el('label',''),box=el('input','',label)
-    box.type='checkbox';el('span',text,label);return box
-  })
-  button('Запомнить',()=>{
-    const stats=ratings[s.id]??={liked:0}
-    stats.attempts=(stats.attempts||0)+1
-    stats.success=(stats.success||0)+Number(answers.at(-1).checked)
-    stats.liked=(stats.liked||0)+Number(answers[0].checked)
-    if(!save('ratings',ratings))notice('Оценка сохранена только до закрытия вкладки')
-    panel.close()
-  })
+  askRating(s.id,content,()=>panel.close())
 }
 function quiet(){
   clearPartner()
-  if(practice){practice=null;stage.inert=false;body.classList.remove('presence');brighten()}
+  if(practice){practice=null;body.classList.remove('presence');brighten()}
   if(playing)stopPlayback()
 }
+// The space bar and «Тишина». A practice is paused, not lost.
 function silence(){
-  if(mode==='sessions')switchMode('play')
+  if(mode==='sessions')pausePiece()
   else hush()
 }
 $('hush').onclick=silence
@@ -412,9 +464,12 @@ function testStep(j,p){
       heard.add(i);audition(j,direction,play)
       if(heard.size===2)answers.forEach(b=>b.disabled=false)
     },pair)
-    const b=button('Ближе '+label,()=>next(direction),actions)
+    const b=button('Ближе '+label,()=>next(direction))
     b.disabled=true;answers.push(b)
   }
+  const middle=button('Между ними',()=>next(0))
+  middle.disabled=true;answers.splice(1,0,middle)
+  actions.append(...answers)
   button('Пропустить',()=>next(0),actions)
 }
 $('ear').onclick=openEar
@@ -453,7 +508,7 @@ function endTape(open){
   if(!t.events.some(e=>e[2]!==2)){notice('Запись пуста. Попробуйте ударить по чаше');return}
   const tape={name:'Импровизация '+new Date().toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}),
     events:t.events,shape:t.shape,notes:t.notes,
-    ms:Math.min(192000,Math.ceil((now()-t.start)*1000)+11000)}
+    ms:tapeLength(t.events,(now()-t.start)*1000)}
   const ok=saveTrack(tape)
   if(open){hush();openLibrary()}
   if(ok&&!open)notice('Запись завершена и добавлена в «Сохранённое»')
@@ -473,7 +528,8 @@ $('record').onclick=()=>{
 }
 function stopPlayback(){
   const before=playing?.before
-  playing=null;stage.inert=false;setLock(false)
+  playing=null;setLock(false);holdBowls()
+  guide.setAttribute('aria-live','polite')
   if(before)recallSpace(before)
   $('record').hidden=false
   body.classList.remove('playing')
@@ -487,7 +543,9 @@ function startPlayback(tape,loop=false){
   if(amount!==undefined)recallSpace({amount,tool,place})
   else room.space(-1)
   body.classList.add('playing')
-  stage.inert=true;setLock(true);$('record').hidden=true
+  setLock(true);holdBowls();$('record').hidden=true
+  // The guide becomes a running clock. Do not read it out every second.
+  guide.setAttribute('aria-live','off')
   replayTick(now());keepTime()
 }
 function replayTick(t){
@@ -497,7 +555,8 @@ function replayTick(t){
     else hush()
     return
   }
-  guide.textContent=(player.loop?'∞  ':'')+tape.name+' · '+clock(dt/1000)+' / '+clock(tape.ms/1000)
+  const line=(player.loop?'∞  ':'')+tape.name+' · '+clock(dt/1000)+' / '+clock(tape.ms/1000)
+  if(guide.textContent!==line)guide.textContent=line
   while(player.next<tape.events.length&&tape.events[player.next][0]<=dt){
     const [ms,i,k,f,a,b,angle,amount,tool,place]=tape.events[player.next++],u=units[i]
     if(dt-ms>900)continue
@@ -575,15 +634,19 @@ function share(track){
   }
   button('К записям',openLibrary)
 }
-if(location.hash.startsWith('#music=')&&location.hash.length<=8000){
+// A link can also be opened in a tab where the instrument already runs.
+function openLink(){
+  if(!location.hash.startsWith('#music=')||location.hash.length>8000)return
   try{
     const t=JSON.parse(decodeURIComponent(location.hash.slice(7)))
-    if(validTape(t)){
-      t.name=String(t.name||'Музыкальная открытка').slice(0,52)
-      show(t.name);button('Слушать',()=>startPlayback(t),content,'primary')
-    }
+    if(!validTape(t))throw Error('Неверная запись')
+    t.name=String(t.name||'Музыкальная открытка').slice(0,52)
+    endTest();show(t.name)
+    button('Слушать',()=>startPlayback(t),content,'primary')
   }catch{notice('Ссылка повреждена')}
 }
+openLink()
+window.addEventListener('hashchange',openLink)
 // Stop the scheduler while the instrument is idle.
 let clockTimer
 function keepTime(){
@@ -595,7 +658,7 @@ function tick(){
   if(recording){
     const dt=t-recording.start
     $('stopRecord').querySelector('span').textContent='Стоп '+clock(dt)
-    if(dt>=180)endTape(true)
+    if(dt>=180)endTape(false)
   }
   if(playing)replayTick(t)
   else if(mode==='together')partnerTick(t)
@@ -604,5 +667,5 @@ function tick(){
     if(t>=held.until)held=null
     else held.u.sing(held.level*Math.min(1,.2+(t-held.start)*1.8),.42,performance.now(),true)
   }
-  if(recording||playing||practice||phrase.length||answer||held)keepTime()
+  if(recording||playing||practice&&!practice.done||phrase.length||answer||held)keepTime()
 }

@@ -1,0 +1,373 @@
+#!/usr/bin/env node
+// Minimal zero-dependency headless Chromium runner over CDP (Node 22+ built-in WebSocket).
+// Usage:
+//   node checks/browser.test.cjs               -> run audio.html + app smoke + WebGL + echo.html checks
+//   node checks/browser.test.cjs --shots DIR   -> also capture screenshots into DIR
+'use strict'
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const fs = require('node:fs')
+const http = require('node:http')
+const os = require('node:os')
+const path = require('node:path')
+
+const root = path.resolve(__dirname, '..')
+const shotsIdx = process.argv.indexOf('--shots')
+const shotsDir = shotsIdx >= 0 ? path.resolve(process.argv[shotsIdx + 1]) : null
+if (shotsDir) fs.mkdirSync(shotsDir, { recursive: true })
+
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.wav': 'audio/wav',
+  '.woff2': 'font/woff2',
+}
+
+function startServer() {
+  return new Promise(resolve => {
+    const server = http.createServer((req, res) => {
+      const clean = decodeURIComponent(req.url.split('?')[0])
+      const file = path.join(root, clean === '/' ? 'index.html' : clean)
+      if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+        res.writeHead(404); res.end('not found'); return
+      }
+      res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' })
+      fs.createReadStream(file).pipe(res)
+    })
+    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port }))
+  })
+}
+
+function findChromium() {
+  for (const bin of ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']) {
+    for (const dir of (process.env.PATH || '').split(':')) {
+      const full = path.join(dir, bin)
+      if (fs.existsSync(full)) return full
+    }
+  }
+  return null
+}
+
+async function launchChromium(bin) {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bowls-chrome-'))
+  const proc = spawn(bin, [
+    '--headless=new',
+    '--remote-debugging-port=0',
+    '--no-sandbox',
+    '--disable-gpu-sandbox',
+    '--enable-webgl',
+    '--ignore-gpu-blocklist',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--autoplay-policy=no-user-gesture-required',
+    '--window-size=1280,820',
+    '--user-data-dir=' + userDataDir,
+    'about:blank',
+  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+
+  const wsUrl = await new Promise((resolve, reject) => {
+    let stderr = ''
+    const timer = setTimeout(() => reject(new Error('Chromium startup timeout: ' + stderr)), 20000)
+    proc.stderr.on('data', chunk => {
+      stderr += chunk.toString()
+      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)
+      if (m) { clearTimeout(timer); resolve(m[1]) }
+    })
+    proc.on('exit', code => { clearTimeout(timer); reject(new Error('Chromium exited ' + code + ': ' + stderr)) })
+  })
+  return {
+    proc,
+    wsUrl,
+    async close() {
+      // Chromium writes to its profile until the very end.
+      const gone = new Promise(resolve => proc.once('exit', resolve))
+      proc.kill('SIGTERM')
+      await gone
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    },
+  }
+}
+
+class CDP {
+  constructor(url) {
+    this.url = url
+    this.id = 0
+    this.pending = new Map()
+    this.listeners = new Map()
+  }
+  async connect() {
+    this.ws = new WebSocket(this.url)
+    await new Promise((ok, fail) => {
+      this.ws.addEventListener('open', ok, { once: true })
+      this.ws.addEventListener('error', fail, { once: true })
+    })
+    this.ws.addEventListener('message', ev => {
+      const msg = JSON.parse(ev.data)
+      if (msg.id) {
+        const p = this.pending.get(msg.id)
+        if (p) {
+          this.pending.delete(msg.id)
+          if (msg.error) p.reject(new Error(msg.method + ': ' + msg.error.message))
+          else p.resolve(msg.result)
+        }
+      } else if (msg.method) {
+        for (const fn of this.listeners.get(msg.method) || []) fn(msg.params)
+      }
+    })
+  }
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, [])
+    this.listeners.get(method).push(fn)
+  }
+  send(method, params = {}) {
+    const id = ++this.id
+    this.ws.send(JSON.stringify({ id, method, params }))
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }))
+  }
+  async eval(expression) {
+    const res = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+    if (res.exceptionDetails) {
+      throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'JS error')
+    }
+    return res.result?.value
+  }
+  close() { this.ws?.close() }
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+async function openTab(browserWsUrl, url, width = 1280, height = 820) {
+  const bcdp = new CDP(browserWsUrl)
+  await bcdp.connect()
+  const { targetId } = await bcdp.send('Target.createTarget', { url: 'about:blank' })
+  const base = browserWsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*/, '')
+  const pages = await (await fetch(base + '/json/list')).json()
+  const page = pages.find(p => p.id === targetId)
+  const cdp = new CDP(page.webSocketDebuggerUrl)
+  await cdp.connect()
+  await cdp.send('Page.enable')
+  await cdp.send('Runtime.enable')
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 500 })
+  const errors = []
+  cdp.on('Runtime.exceptionThrown', e => errors.push(e.exceptionDetails.exception?.description || e.exceptionDetails.text))
+  cdp.on('Runtime.consoleAPICalled', e => {
+    if (e.type === 'error') errors.push(e.args.map(a => a.value ?? a.description).join(' '))
+  })
+  const loaded = new Promise(resolve => cdp.on('Page.loadEventFired', resolve))
+  await cdp.send('Page.navigate', { url })
+  await loaded
+  return {
+    cdp,
+    errors,
+    async screenshot(file) {
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
+      fs.writeFileSync(file, Buffer.from(data, 'base64'))
+    },
+    async close() {
+      cdp.close()
+      await bcdp.send('Target.closeTarget', { targetId }).catch(() => {})
+      bcdp.close()
+    },
+  }
+}
+
+async function run() {
+  const bin = findChromium()
+  if (!bin) {
+    console.log('SKIPPED: Chromium not found')
+    return
+  }
+  const { server, port } = await startServer()
+  const base = `http://127.0.0.1:${port}`
+  const chrome = await launchChromium(bin)
+  try {
+    // 1. checks/audio.html
+    {
+      const tab = await openTab(chrome.wsUrl, `${base}/checks/audio.html`)
+      let text = ''
+      for (let i = 0; i < 60; i++) {
+        text = await tab.cdp.eval('document.querySelector("#report").textContent')
+        if (text && !text.startsWith('Рендеринг')) break
+        await sleep(250)
+      }
+      assert(text.startsWith('OK'), 'checks/audio.html failed: ' + text)
+      assert.deepEqual(tab.errors, [], 'audio.html console errors: ' + tab.errors.join('; '))
+      console.log('OK audio.html:', text.replace(/\n/g, ' | '))
+      await tab.close()
+    }
+
+    // 2. index.html WebGL2 + shader compilation + optional baseline shots
+    {
+      const tab = await openTab(chrome.wsUrl, `${base}/index.html`)
+      for (let i = 0; i < 60; i++) {
+        const ready = await tab.cdp.eval('!!window.terrace?.ready || document.body.dataset.renderer === "webgl"')
+        if (ready) break
+        await sleep(200)
+      }
+      await sleep(500)
+      const info = await tab.cdp.eval(`({
+        renderer: document.body.dataset.renderer,
+        units: document.querySelectorAll('.unit').length,
+        canvasW: document.getElementById('scene').width,
+        canvasH: document.getElementById('scene').height,
+      })`)
+      assert.equal(info.renderer, 'webgl', 'Expected WebGL2 renderer, got ' + info.renderer)
+      assert.equal(info.units, 1)
+      assert(info.canvasW > 0 && info.canvasH > 0)
+      assert.deepEqual(tab.errors, [], 'index.html errors: ' + tab.errors.join('; '))
+      console.log('OK index.html:', JSON.stringify(info))
+
+      if (shotsDir) {
+        const combos = [
+          ['lake-night', 0, 'night'],
+          ['lake-dawn', 0, 'dawn'],
+          ['lake-day', 0, 'day'],
+          ['lake-sunset', 0, 'sunset'],
+          ['lake-dusk', 0, 'dusk'],
+          ['annapurna-dawn', 1, 'dawn'],
+          ['annapurna-day', 1, 'day'],
+          ['annapurna-night', 1, 'night'],
+        ]
+        for (const [name, place, light] of combos) {
+          await tab.cdp.eval(`(async () => {
+            settings.motion = false;
+            space(${place});
+            settings.daytime = ${JSON.stringify(light)};
+            syncLighting();
+            await new Promise(r => setTimeout(r, 450));
+            layout();
+            terrace.paint(performance.now());
+          })()`)
+          await sleep(250)
+          await tab.screenshot(path.join(shotsDir, name + '.png'))
+        }
+        console.log('Saved screenshots to', shotsDir)
+      }
+      await tab.close()
+    }
+
+    // 2b. Real input: looking around during a practice, focus and waking up
+    {
+      const tab = await openTab(chrome.wsUrl, `${base}/index.html`)
+      const { cdp } = tab
+      const until = async (code, what) => {
+        for (let i = 0; i < 80; i++) {
+          if (await cdp.eval(`!!(${code})`)) return
+          await sleep(50)
+        }
+        assert.fail(what + ': ' + code)
+      }
+      const mouse = (type, x, y, rest = {}) => cdp.send('Input.dispatchMouseEvent',
+        { type, x, y, button: 'left', clickCount: 1, ...rest })
+      const press = async (key, code = key, text) => {
+        const windowsVirtualKeyCode = { ' ': 32, Enter: 13, Escape: 27, Home: 36 }[key]
+        await cdp.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, text, windowsVirtualKeyCode })
+        await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode })
+      }
+      const bowl = () => cdp.eval('(({x,y})=>({x:Math.round(x),y:Math.round(y)}))(units[0].geom)')
+      await until('terrace.ready&&units[0].geom', 'scene')
+
+      await cdp.eval('startPiece(0)')
+      let at = await bowl()
+      await mouse('mousePressed', at.x, at.y)
+      for (let i = 1; i <= 8; i++) await mouse('mouseMoved', at.x + i * 25, at.y, { buttons: 1 })
+      await mouse('mouseReleased', at.x + 200, at.y)
+      await until('Math.abs(settings.yaw)>.05', 'a drag over a bowl turns the head during a practice')
+      assert.equal(await cdp.eval('contacts.size'), 0)
+      await mouse('mouseWheel', at.x, at.y, { deltaX: 0, deltaY: -200, button: 'none' })
+      await until('settings.zoom>1.05', 'the wheel changes the scale during a practice')
+      await press('Home')
+      await until('settings.yaw===0&&settings.zoom===1', 'Home centres the view during a practice')
+      await press(' ', 'Space', ' ')
+      await until('practice?.paused&&mode==="sessions"', 'the space bar pauses')
+      await press(' ', 'Space', ' ')
+      await until('practice&&!practice.paused', 'the space bar continues')
+
+      const focus = () => cdp.eval('document.activeElement.id')
+      await cdp.eval('$("menuButton").click();$("placeMenu").click()')
+      assert(await cdp.eval('$("placePanel").contains(document.activeElement)'))
+      await press('Escape')
+      assert.equal(await focus(), 'menuButton', 'the trigger is hidden during a practice')
+      await cdp.eval('switchMode("play");$("waterButton").focus()')
+      await press('Enter', 'Enter', '\r')
+      assert.equal(await focus(), 'level')
+      await press('Escape')
+      assert.equal(await focus(), 'waterButton')
+      assert(await cdp.eval('$("waterPanel").hidden'))
+
+      for (const touch of [false, true]) {
+        await cdp.eval('startPiece(1,false,180);practice.base-=400;units.forEach(u=>u.damp())')
+        await until('practice?.done', 'falling asleep')
+        assert(!await cdp.eval('panel.open'), 'no question in the dark')
+        at = await bowl()
+        if (touch) {
+          await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+          await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+        } else {
+          await mouse('mousePressed', at.x, at.y)
+          await mouse('mouseReleased', at.x, at.y)
+        }
+        await until('panel.open', 'the first touch asks, touch=' + touch)
+        await sleep(400)
+        assert(await cdp.eval('panel.open&&!practice&&mode==="play"'), 'the question stays open, touch=' + touch)
+        await cdp.eval('panel.close()')
+      }
+      at = await bowl()
+      await mouse('mousePressed', at.x + 60, at.y)
+      await mouse('mouseReleased', at.x + 60, at.y)
+      await until('units[0].synth?.strikes.size===1', 'a click plays the bowl again')
+      assert.equal(await cdp.eval('getComputedStyle($("notice")).zIndex'), '7', 'messages stay above the dimming')
+      assert.deepEqual(tab.errors, [], 'input errors: ' + tab.errors.join('; '))
+      console.log('OK input: looking around in a practice, pause, focus, waking up, strike')
+      await tab.close()
+    }
+
+    // 3. dist/singing-bowls.html (both HTTP and file://)
+    for (const url of [`${base}/dist/singing-bowls.html`, 'file://' + path.join(root, 'dist/singing-bowls.html')]) {
+      const tab = await openTab(chrome.wsUrl, url)
+      for (let i = 0; i < 60; i++) {
+        const r = await tab.cdp.eval('document.body.dataset.renderer')
+        if (r) break
+        await sleep(200)
+      }
+      await sleep(300)
+      const renderer = await tab.cdp.eval('document.body.dataset.renderer')
+      assert.equal(renderer, 'webgl', `Expected webgl on ${url}, got ${renderer}`)
+      assert.deepEqual(tab.errors, [], `${url} errors: ` + tab.errors.join('; '))
+      console.log('OK single-file:', url.startsWith('file://') ? 'file://dist/singing-bowls.html' : 'http/dist/singing-bowls.html')
+      await tab.close()
+    }
+
+    // 4. dist/echo.html
+    {
+      const tab = await openTab(chrome.wsUrl, `${base}/dist/echo.html`)
+      for (let i = 0; i < 60; i++) {
+        const r = await tab.cdp.eval('document.body.dataset.renderer')
+        if (r) break
+        await sleep(200)
+      }
+      await sleep(300)
+      const renderer = await tab.cdp.eval('document.body.dataset.renderer')
+      assert.equal(renderer, 'webgl')
+      assert.deepEqual(tab.errors, [], 'echo.html errors: ' + tab.errors.join('; '))
+      console.log('OK dist/echo.html')
+      await tab.close()
+    }
+  } finally {
+    await chrome.close()
+    server.close()
+  }
+}
+
+run().catch(err => {
+  console.error(err)
+  process.exit(1)
+})

@@ -18,13 +18,24 @@ function validTape(t){
     return k!==0||++hits<=2000
   })
 }
-function scheduleTape(ctx,tape,gain){
+// Leave room for the whole decay of every bowl still ringing at the end,
+// or until the recording was stopped. The limit is that of a valid tape.
+function tapeLength(events,stopped=0){
+  const ends=[0,0,0]
+  let end=stopped
+  for(const [ms,i,kind,f] of events){
+    ends[i]=kind===2?ms+200:Math.max(ends[i],ms+(kind?115:0)+1000*Bronze.ring(i,f))
+    end=Math.max(end,ms)
+  }
+  return Math.min(1811000,Math.ceil(Math.max(end,...ends)+300))
+}
+function scheduleTape(ctx,tape,gain,lead=0){
   const hall=new Room(ctx)
   hall.volume(gain)
   const shape={...tape.shape,count:tape.events[0].length===10?tape.notes.length:0}
   const voices=tape.notes.map((f,i)=>new Bronze(hall,f,i,shape))
   for(const [ms,i,k,f,a,b,angle,amount,tool,place] of tape.events){
-    hall.time=ms/1000
+    hall.time=lead+ms/1000
     if(amount!==undefined){
       hall.space(place)
       for(const voice of voices)voice.material(amount,tool)
@@ -35,14 +46,20 @@ function scheduleTape(ctx,tape,gain){
     if(k===1)v.rub(a,b,angle)
     if(k===2){v.stop();v.index=0}
   }
-  hall.time=tape.ms/1000-.28
+  hall.time=lead+tape.ms/1000-.28
   for(const v of voices)v.stop()
 }
+// After a context starts, its compressor holds the sound down for about a
+// fifth of a second. Let that pass in silence, then move the music back to
+// zero in place: half an hour of sound is too large for a second copy.
 async function renderTape(tape){
   if(!validTape(tape))throw Error('Не удалось прочитать запись')
-  const rate=32000,ctx=new OfflineAudioContext(2,Math.ceil(tape.ms*rate/1000),rate)
-  scheduleTape(ctx,tape,.72)
-  return ctx.startRendering()
+  const rate=32000,lead=.25,length=Math.ceil(tape.ms*rate/1000)
+  const ctx=new OfflineAudioContext(2,length+lead*rate,rate)
+  scheduleTape(ctx,tape,.72,lead)
+  const audio=await ctx.startRendering()
+  for(const ch of [0,1])audio.getChannelData(ch).copyWithin(0,lead*rate).fill(0,length)
+  return audio
 }
 function wavFile(audio){
   const size=audio.length*4,data=new DataView(new ArrayBuffer(44+size))
@@ -52,7 +69,7 @@ function wavFile(audio){
   u32(24,audio.sampleRate);u32(28,audio.sampleRate*4);u32(32,0x100004);ascii(36,'data');u32(40,size)
   for(let ch=0;ch<2;ch++){
     const samples=audio.getChannelData(ch)
-    for(let i=0;i<samples.length;i++)data.setInt16(44+i*4+ch*2,Math.round(samples[i]*32767),true)
+    for(let i=0;i<samples.length;i++)data.setInt16(44+i*4+ch*2,Math.round(Math.max(-1,Math.min(1,samples[i]))*32767),true)
   }
   return new Blob([data.buffer],{type:'audio/wav'})
 }

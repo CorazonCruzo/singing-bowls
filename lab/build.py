@@ -22,10 +22,8 @@ for image in (project / 'assets/still').glob('*.webp'):
     palette = palette.replace(str(image.relative_to(project)),
                               'data:image/webp;base64,'+base64.b64encode(image.read_bytes()).decode())
 parts = ['/*'+read('vendor/three.LICENSE')+'*/', read('vendor/geometry.js'),palette,
-         read('materials.js'),read('scene.js'),read('terrace.js'),read('gesture.js'),read('mallet.js'),read('sound.js')]
-js = read('instrument.js')
-parts += [js[:js.index('// The pointer stays')],js[js.index('function layout()'):js.index('const chimes=')],
-          js[js.index("$('volume').oninput"):js.index('document.onkeydown=')],read('lab/study.js')]
+         read('materials.js'),read('scene.js'),read('terrace.js'),read('gesture.js'),read('mallet.js'),read('sound.js'),
+         read('bowl.js'),read('lab/study.js')]
 page += '<script>\n'+';\n'.join(parts)+'\n</script></body></html>'
 (project / 'dist').mkdir(exist_ok=True)
 (project / 'dist/echo.html').write_text(page)

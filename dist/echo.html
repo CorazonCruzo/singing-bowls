@@ -260,7 +260,6 @@ body[data-mode=sessions] .toneLabel,.playing .toneLabel{
   .toneLabel span{font-size:14px}
   .toneLabel small{font-size:12px}
 }
-body[data-mode=sessions]:not(.presence) .metal{cursor:default}
 body[data-mode=sessions] footer{display:flex;flex-direction:column;gap:14px}
 #transport{gap:12px;position:relative;justify-content:center;flex-wrap:wrap;font-size:14px}
 #transport button{background:#ffffff0d;min-height:38px}
@@ -415,7 +414,6 @@ body[data-mode=sessions] .options{display:none}
 body.playing .guide{opacity:1}
 body.playing :is(#waterButton,#toolButton){visibility:hidden}
 body[data-mode=sessions] #placeMenu{display:flex}
-#notice{z-index:4}
 header,footer,.toneLabel,.tune{transition:opacity .55s}
 body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-within):not(:hover):not(.metal.keyFocus:focus ~ *){opacity:.12}
 @media(max-width:760px){
@@ -2379,6 +2377,10 @@ function sceneFrame(units,t,s,w,h){
   return {deck,trees,votive,flight,flags,bowls,layout:s}
 }
 ;
+// A display may refresh at 30 Hz to save power. Frames are then a steady 33 ms
+// apart with little work in each. Give up detail only below about 24 frames
+// a second, or when drawing itself takes most of a long frame.
+const overloaded=(dt,renderMs)=>dt>42||dt>29&&renderMs>22
 // Static views use the same models rendered from two camera positions. A
 // projected clip keeps the water behind the lip even when the level is low.
 class StillView{
@@ -2509,7 +2511,7 @@ class Terrace {
   constructor(){
     this.canvas=$('scene')
     this.fill=settings.amount;this.flow=0
-    this.last=0;this.pressure=0;this.quality=1;this.wind=0
+    this.last=0;this.pressure=0;this.renderMs=0;this.quality=1;this.wind=0
     this.art={}
     this.ready=false
   }
@@ -2710,17 +2712,17 @@ class Terrace {
     // Never skip the contact frame or throttle a live stroke during a decay.
     if(!moved&&dt<29&&(this.still||this.quality<.71)&&
       !units.some(u=>u.pose.needsFrame) &&
-      (this.running||units.some(u=>t-u.last<11500||u.pose.grip))){wake();return}
+      (this.running||units.some(u=>u.ringing(t)||u.pose.grip))){wake();return}
     // Restore full detail after a gesture. Deliberately spaced quiet
     // frames are not evidence of GPU pressure.
-    const playing=moved||this.running||units.some(u=>u.pose.needsFrame||t-u.last<12000)
+    const playing=moved||this.running||units.some(u=>u.pose.needsFrame||u.ringing(t))
     let reframe=moved||this.state.cinematic
     if(this.wasPlaying&&!playing&&this.quality<1&&!this.still){
       this.quality=1;this.pressure=0
       reframe=true
     }else if(this.wasPlaying&&playing&&dt>0&&t-this.last<500&&!this.still){
       // Hysteresis avoids resizing the buffer on an occasional long frame.
-      this.pressure=clip(this.pressure+(dt>29?1:-.38),0,16)
+      this.pressure=clip(this.pressure+(overloaded(dt,this.renderMs)?1:-.38),0,16)
       if(this.pressure>=16&&this.quality>.61){
         this.quality=Math.max(.6,this.quality*.84);this.pressure=0
         reframe=true
@@ -2743,7 +2745,9 @@ class Terrace {
     this.animateLandscape(t,outside,this.running||moved||!!frame)
     s.fill=this.fill;s.flow=this.flow
     const scene=sceneFrame(units,t,s,this.w,this.h)
+    const began=performance.now()
     this.backend.render(scene,units,t,s,this.w,this.h)
+    this.renderMs=mix(this.renderMs,performance.now()-began,.2)
     if(this.running||moved)wake()
   }
 }
@@ -3352,7 +3356,13 @@ class Room {
     const t=this.ctx.currentTime
     v.g.cancelScheduledValues(t);v.g.setTargetAtTime(0,t,.012);v.source.stop(t+.07)
   }
-  volume(v){this.master.gain.setTargetAtTime(v*.82/this.headroom,this.ctx.currentTime,.018)}
+  volume(v){
+    const gain=this.master.gain,level=v*.82/this.headroom,t=this.ctx.currentTime
+    // An export opens at full level, so a strike at zero keeps its attack.
+    // Live changes glide.
+    if(this.ctx.startRendering)gain.setValueAtTime(level,t)
+    else gain.setTargetAtTime(level,t,.018)
+  }
 }
 
 // Every strike has a separate envelope and phase, including on the same note.
@@ -3365,6 +3375,16 @@ class Bronze {
     this.strikes=new Set();this.sustain=null;this.index=0
   }
   get now(){return this.room.time??this.c.currentTime}
+  // How long a strike rings, in seconds. The fundamental outlives the rest.
+  static ring(id,f){
+    return .05+colors[id][1][0]*Math.sqrt(Math.min(1,Math.pow(220/f,.37)))*6.5
+  }
+  // Seconds until the last of the current voices falls silent.
+  get tail(){
+    let end=this.sustain?.until??0
+    for(const v of this.strikes)end=Math.max(end,v.until)
+    return Math.max(0,end-this.now)
+  }
   material(amount,tool){
     if(amount===this.amount&&tool===this.tool)return
     this.amount=amount;this.tool=tool
@@ -3464,7 +3484,7 @@ class Bronze {
       knock.source.stop(end)
     }
     voice.decay=voice.parts[0].tau*(1-.23*this.amount)
-    voice.until=t+.05+voice.parts[0].tau*6.5
+    voice.until=t+Bronze.ring(this.id,this.f)
     this.strikes.add(voice)
     for(const p of voice.parts){
       const brightness=this.count&&p.j ? .46+.74*strength : 1
@@ -3479,6 +3499,7 @@ class Bronze {
     const t=this.now
     this.sustain??=this.bank(true,t)
     this.position(this.sustain,angle,t)
+    this.sustain.until=t+.115+Bronze.ring(this.id,this.f)
     for(const p of this.sustain.parts){
       // Excite resonances alone. The moving point of contact changes
       // the mix of partials smoothly, without a broadband friction loop.
@@ -3505,12 +3526,18 @@ class Bronze {
   }
   stop(){
     for(const voice of this.strikes)this.fade(voice)
+    this.rest()
+  }
+  // Release the singing bank. Strikes stop by themselves.
+  rest(){
     if(this.sustain)this.fade(this.sustain)
     this.sustain=null
   }
 }
 ;
 'use strict'
+// The bowls themselves: sound on demand, animation frames and layout.
+// Shared by the instrument and by the study in lab/. Input is in pointer.js.
 const $=id=>document.getElementById(id),stage=$('stage')
 const names=['До','До♯','Ре','Ре♯','Ми','Фа','Фа♯','Соль','Соль♯','Ля','Ля♯','Си']
 const snap=n=>Math.min(48,Math.max(0,n))
@@ -3526,11 +3553,12 @@ const terrace=new Terrace()
 document.addEventListener('visibilitychange',()=>{
   clearTimeout(terrace.idle)
   terrace.tick=null
-  if(!document.hidden)wake()
+  if(!document.hidden){resumeSound();wake()}
 })
 let studio=null
 let room,units=[],frame,oldVolume=55,editing,preview
 const contacts=new Map()
+let lookDrag=null
 function volume(){
   const v=+$('volume').value
   if(v) oldVolume=v
@@ -3542,8 +3570,20 @@ function unlock(){
   if(!room){
     room=new Room(new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'}))
     volume();room.space(settings.place)
+    room.ctx.addEventListener('statechange',regainSound)
   }
-  if(room.ctx.state==='suspended' && !room.ctx.startRendering)room.ctx.resume()
+  resumeSound()
+}
+// A call or another app can leave the context «interrupted», not only
+// «suspended». Resuming may be refused until the next gesture.
+function resumeSound(){
+  const c=room?.ctx
+  if(c&&c.state!=='running'&&c.state!=='closed'&&!c.startRendering)c.resume().catch(()=>{})
+}
+function regainSound(){
+  if(document.hidden)return
+  if(room.ctx.state==='running')wake()
+  else resumeSound()
 }
 function soundProfile(){
   if(studio?.legacy())return studio.shape()
@@ -3555,14 +3595,14 @@ function draw(t){
   for(const u of units){
     if(!u.pose.grip&&!u.impact&&(u.locked||u.key&&t-u.key>280)&&(!u.sung||t-u.sung>45))u.sing(.8,.51,t,!!u.locked)
     u.advance(t)
-    if(u.locked||u.key||t-u.last<12000||u.pose.needsFrame)wake()
-    else if(u.synth&&!u.pose.moving)u.damp()
+    if(u.locked||u.key||u.ringing(t)||u.pose.needsFrame)wake()
+    else if(u.quietAt>0)u.settle(t)
   }
   terrace.paint(t)
 }
 class Unit{
   constructor(i){
-    this.i=i;this.last=-Infinity;this.energy=0;this.pose=new Mallet();this.key=0;this.ripples=[]
+    this.i=i;this.last=this.quietAt=-Infinity;this.energy=0;this.pose=new Mallet();this.key=0;this.ripples=[]
     this.motion=new Motion()
     this.path=new RimPath()
     this.scroll=new ScrollTurn()
@@ -3776,7 +3816,7 @@ class Unit{
       }
       // After unlocking sound, an outward and back flick also works
       // without a button. Entering from the background alone is silent.
-      const fromBowl = room && room.ctx.state !== 'suspended' && this.hoverAt?.r <= 1.2
+      const fromBowl = room?.ctx.state === 'running' && this.hoverAt?.r <= 1.2
       const outside = p.screen > (fromBowl ? 2.1 : 1.34)
       const returning = outside && this.path.free && p.t-this.path.drawnAt<850 &&
         this.path.last && rimContact(this.path.last,p,this.path.contactRadius)
@@ -3900,12 +3940,26 @@ class Unit{
     studio?.event(this,0,r,strength,auto)
     unlock();this.voice().hit(Math.min(1,r),strength,this.pose.target)
     this.energy=Math.min(1,Math.hypot(this.level(t),strength*(.8+.2*r)))
-    this.last=t
+    this.last=t;this.ring(t)
     this.ripples.push({t,a:this.pose.target,v:strength})
     if(this.ripples.length>3)this.ripples.shift()
     wake()
   }
   level(t){return this.energy*Math.exp(-Math.max(0,t-this.last)/(3150-terrace.fill*620))}
+  ring(t){this.quietAt=t+this.synth.tail*1000}
+  // Both the metal and the ripples on the water have to come to rest.
+  ringing(t){return t<this.quietAt||this.level(t)>.004}
+  // The bowl fell silent by itself. That is not a gesture, so nothing goes
+  // on the tape and the next strike continues with the same voice.
+  settle(t){
+    if(this.synth?.tail>.03){
+      // The audio clock stood still for a while, during a call for example.
+      if(room.ctx.state==='running'){this.ring(t);wake()}
+      return
+    }
+    this.synth?.rest()
+    this.energy=0;this.quietAt=-Infinity;this.ripples=[]
+  }
   sing(v,s,t,auto=false,angle){
     if(angle!=null||auto||this.key){
       const elapsed = clip(t - this.pose.seen, 0, 110)
@@ -3913,27 +3967,42 @@ class Unit{
     }
     studio?.event(this,1,v,s,auto)
     this.sung=t;this.voice().rub(v,s,auto?this.pose.target:this.pose.angle)
-    this.energy=Math.max(this.level(t),v);this.last=t;wake()
+    this.energy=Math.max(this.level(t),v);this.last=t;this.ring(t);wake()
   }
   damp(){
     if(this.synth)studio?.event(this,2,0,0,true)
     this.up(true);this.key=0;this.locked=false;this.updateLock()
-    this.synth?.stop();this.synth=null;this.energy=0;this.last=-Infinity;this.ripples=[]
+    this.synth?.stop();this.synth=null;this.energy=0;this.last=this.quietAt=-Infinity;this.ripples=[]
     wake()
   }
 }
-;
+
 function layout(){
   terrace.compose(performance.now())
   wake()
 }
-;
+const chimes=[]
+function cancelChimes(){
+  for(const timer of chimes)clearTimeout(timer)
+  chimes.length=0
+}
+stage.addEventListener('pointerdown',cancelChimes)
+stage.addEventListener('click',cancelChimes)
+function hush(){room?.endPour();studio?.quiet();cancelChimes();contacts.clear();lookDrag=null;preview?.stop();units.forEach(u=>u.damp())}
+function count(n){
+  if(units.length===n)return
+  hush();stage.replaceChildren();stage.classList.toggle('many',n>1)
+  units=Array.from({length:n},(_,i)=>new Unit(i))
+  layout()
+}
 $('volume').oninput=volume
 $('mute').onclick=()=>{$('volume').value=+$('volume').value?0:oldVolume;volume()}
 $('hush').onclick=hush
 $('help').onclick=()=>$('info').showModal()
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 if(!document.fullscreenEnabled)$('full').hidden=true
+if(window.ResizeObserver)new ResizeObserver(layout).observe(stage)
+else window.addEventListener('resize',layout)
 ;
 const say=text=>$('hint').textContent=text
 const welcome='Коснись двух или трёх чаш в своём ритме. Затем дай им ответить.'
@@ -4007,7 +4076,7 @@ units.forEach(u=>{
   u.btn.onclick=e=>{if(e.detail===0&&!e.pointerType)tap(u)}
 })
 $('volume').value=38;volume()
-say(welcome);layout();new ResizeObserver(layout).observe(stage)
+say(welcome);layout()
 terrace.init()
 
 </script></body></html>

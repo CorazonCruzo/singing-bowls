@@ -1,3 +1,7 @@
+// A display may refresh at 30 Hz to save power. Frames are then a steady 33 ms
+// apart with little work in each. Give up detail only below about 24 frames
+// a second, or when drawing itself takes most of a long frame.
+const overloaded=(dt,renderMs)=>dt>42||dt>29&&renderMs>22
 // Static views use the same models rendered from two camera positions. A
 // projected clip keeps the water behind the lip even when the level is low.
 class StillView{
@@ -128,7 +132,7 @@ class Terrace {
   constructor(){
     this.canvas=$('scene')
     this.fill=settings.amount;this.flow=0
-    this.last=0;this.pressure=0;this.quality=1;this.wind=0
+    this.last=0;this.pressure=0;this.renderMs=0;this.quality=1;this.wind=0
     this.art={}
     this.ready=false
   }
@@ -329,17 +333,17 @@ class Terrace {
     // Never skip the contact frame or throttle a live stroke during a decay.
     if(!moved&&dt<29&&(this.still||this.quality<.71)&&
       !units.some(u=>u.pose.needsFrame) &&
-      (this.running||units.some(u=>t-u.last<11500||u.pose.grip))){wake();return}
+      (this.running||units.some(u=>u.ringing(t)||u.pose.grip))){wake();return}
     // Restore full detail after a gesture. Deliberately spaced quiet
     // frames are not evidence of GPU pressure.
-    const playing=moved||this.running||units.some(u=>u.pose.needsFrame||t-u.last<12000)
+    const playing=moved||this.running||units.some(u=>u.pose.needsFrame||u.ringing(t))
     let reframe=moved||this.state.cinematic
     if(this.wasPlaying&&!playing&&this.quality<1&&!this.still){
       this.quality=1;this.pressure=0
       reframe=true
     }else if(this.wasPlaying&&playing&&dt>0&&t-this.last<500&&!this.still){
       // Hysteresis avoids resizing the buffer on an occasional long frame.
-      this.pressure=clip(this.pressure+(dt>29?1:-.38),0,16)
+      this.pressure=clip(this.pressure+(overloaded(dt,this.renderMs)?1:-.38),0,16)
       if(this.pressure>=16&&this.quality>.61){
         this.quality=Math.max(.6,this.quality*.84);this.pressure=0
         reframe=true
@@ -362,7 +366,9 @@ class Terrace {
     this.animateLandscape(t,outside,this.running||moved||!!frame)
     s.fill=this.fill;s.flow=this.flow
     const scene=sceneFrame(units,t,s,this.w,this.h)
+    const began=performance.now()
     this.backend.render(scene,units,t,s,this.w,this.h)
+    this.renderMs=mix(this.renderMs,performance.now()-began,.2)
     if(this.running||moved)wake()
   }
 }

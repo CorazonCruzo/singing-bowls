@@ -260,7 +260,6 @@ body[data-mode=sessions] .toneLabel,.playing .toneLabel{
   .toneLabel span{font-size:14px}
   .toneLabel small{font-size:12px}
 }
-body[data-mode=sessions]:not(.presence) .metal{cursor:default}
 body[data-mode=sessions] footer{display:flex;flex-direction:column;gap:14px}
 #transport{gap:12px;position:relative;justify-content:center;flex-wrap:wrap;font-size:14px}
 #transport button{background:#ffffff0d;min-height:38px}
@@ -415,7 +414,6 @@ body[data-mode=sessions] .options{display:none}
 body.playing .guide{opacity:1}
 body.playing :is(#waterButton,#toolButton){visibility:hidden}
 body[data-mode=sessions] #placeMenu{display:flex}
-#notice{z-index:4}
 header,footer,.toneLabel,.tune{transition:opacity .55s}
 body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-within):not(:hover):not(.metal.keyFocus:focus ~ *){opacity:.12}
 @media(max-width:760px){
@@ -478,7 +476,7 @@ body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-wit
 <button id="tunings" aria-label="Чаши" aria-haspopup="dialog"><svg><use href="#bell"/></svg>Чаши</button>
 <button id="waterButton" aria-label="Вода" aria-controls="waterPanel" aria-expanded="false" title="Вода"><svg><use href="#drop"/></svg><span>Вода</span></button>
 <button id="toolButton" aria-label="Пестик" aria-controls="toolPanel" aria-expanded="false" title="Пестик"><svg><use href="#stick"/></svg><span>Пестик</span></button></div>
-<div class="guide">
+<div class="guide" aria-live="polite">
   <span class="pointerHint">Зажмите край для замаха. Для пения ведите по кругу или прокручивайте двумя пальцами.</span>
   <span class="touchHint">Зажмите край для замаха. Для пения ведите по кругу.</span>
   <span class="drawHint">Отведите пестик от края. Верните его к чаше или отпустите.</span>
@@ -499,7 +497,7 @@ body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-wit
   <label class="slider"><input type="range" id="level" min="0" max="100" value="76" aria-label="Уровень воды"></label>
   <div class="row"><button id="empty">Без воды</button><button id="pour">Наполнить</button></div>
 </aside>
-<aside class="drawer" id="placePanel" aria-label="Пространство" hidden>
+<aside class="drawer" id="placePanel" role="region" aria-label="Пространство" hidden>
   <div class="drawerTitle"><h2>Пространство</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
   <div class="scenery" role="group" aria-label="Окружение">
     <button><i></i>Озеро Фева</button><button><i></i>Аннапурна</button><button><i></i>Темнота</button>
@@ -521,7 +519,7 @@ body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-wit
   <label class="tilt"><input type="checkbox" id="motion" checked>Ветер и волны</label>
   <label class="tilt"><input type="checkbox" id="cinema">Движение камеры в «Слушать»</label>
 </aside>
-<aside class="drawer" id="toolPanel" aria-label="Пестик" hidden>
+<aside class="drawer" id="toolPanel" role="region" aria-label="Пестик" hidden>
   <div class="drawerTitle"><h2>Пестик</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
   <div id="mallets" role="group" aria-label="Материал">
     <button><i></i>Замша<small>Бархатное пение</small></button>
@@ -561,7 +559,8 @@ body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-wit
 <p><b>Слушать.</b> Выберите, как хочется себя чувствовать. Чаши начнут сами. Под каждой видны ближайшая нота и частота. Знак ≈ означает, что частота немного отличается от указанной ноты. Закладка вверху сохранит всё, что прозвучало с начала практики, до 30 минут.</p>
 <p><b>Присутствие.</b> В режиме «Играть» откройте меню и выберите «Присутствие». Попробуйте вернуться к ощущениям здесь и сейчас. Вы сами решаете, когда прозвучит следующая нота.</p>
 <p><b>Настройка.</b> Нажмите «Чаши», выберите количество, затем созвучие или «Свои частоты». Нота под чашей открывает настройку высоты и непрерывное пение.</p>
-<p><b>Тишина.</b> Удерживайте центр чаши, чтобы заглушить её. Кнопка «Тишина» или пробел остановит все чаши.</p>
+<p><b>Тишина.</b> Удерживайте центр чаши, чтобы заглушить её. Кнопка «Тишина» или пробел остановит все чаши. В «Слушать» и «Присутствии» пробел ставит практику на паузу и продолжает её.</p>
+<p><b>Наушники.</b> Динамик телефона почти не передаёт самые низкие ноты. Глубокие чаши лучше слушать в наушниках.</p>
 <p><b>Запись.</b> Нажмите ◉ рядом с громкостью, затем квадрат, чтобы сохранить до трёх минут игры. Чтобы сохранить только сочетание чаш, нажмите «Чаши» → «Сохранить чаши». Всё это можно найти в меню → «Сохранённое».</p>
 </dialog>
 <dialog id="tuner" aria-labelledby="tunerTitle">
@@ -580,7 +579,7 @@ body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-wit
 <div class="dialogTop"><h2 id="panelTitle"></h2><button id="closePanel" aria-label="Закрыть">×</button></div>
 <div id="content"></div>
 </dialog>
-<div id="notice" role="status" hidden></div>
+<div id="notice" role="status" aria-live="polite" hidden></div>
 <script>/*
 The MIT License
 
@@ -2459,7 +2458,11 @@ function sceneFrame(units,t,s,w,h){
   const flight=trees&&day>.35&&s.motion?{...structure,model:id,layer:8}:null
   return {deck,trees,votive,flight,flags,bowls,layout:s}
 }
-</script><script>// Static views use the same models rendered from two camera positions. A
+</script><script>// A display may refresh at 30 Hz to save power. Frames are then a steady 33 ms
+// apart with little work in each. Give up detail only below about 24 frames
+// a second, or when drawing itself takes most of a long frame.
+const overloaded=(dt,renderMs)=>dt>42||dt>29&&renderMs>22
+// Static views use the same models rendered from two camera positions. A
 // projected clip keeps the water behind the lip even when the level is low.
 class StillView{
   constructor(canvas,art){
@@ -2589,7 +2592,7 @@ class Terrace {
   constructor(){
     this.canvas=$('scene')
     this.fill=settings.amount;this.flow=0
-    this.last=0;this.pressure=0;this.quality=1;this.wind=0
+    this.last=0;this.pressure=0;this.renderMs=0;this.quality=1;this.wind=0
     this.art={}
     this.ready=false
   }
@@ -2790,17 +2793,17 @@ class Terrace {
     // Never skip the contact frame or throttle a live stroke during a decay.
     if(!moved&&dt<29&&(this.still||this.quality<.71)&&
       !units.some(u=>u.pose.needsFrame) &&
-      (this.running||units.some(u=>t-u.last<11500||u.pose.grip))){wake();return}
+      (this.running||units.some(u=>u.ringing(t)||u.pose.grip))){wake();return}
     // Restore full detail after a gesture. Deliberately spaced quiet
     // frames are not evidence of GPU pressure.
-    const playing=moved||this.running||units.some(u=>u.pose.needsFrame||t-u.last<12000)
+    const playing=moved||this.running||units.some(u=>u.pose.needsFrame||u.ringing(t))
     let reframe=moved||this.state.cinematic
     if(this.wasPlaying&&!playing&&this.quality<1&&!this.still){
       this.quality=1;this.pressure=0
       reframe=true
     }else if(this.wasPlaying&&playing&&dt>0&&t-this.last<500&&!this.still){
       // Hysteresis avoids resizing the buffer on an occasional long frame.
-      this.pressure=clip(this.pressure+(dt>29?1:-.38),0,16)
+      this.pressure=clip(this.pressure+(overloaded(dt,this.renderMs)?1:-.38),0,16)
       if(this.pressure>=16&&this.quality>.61){
         this.quality=Math.max(.6,this.quality*.84);this.pressure=0
         reframe=true
@@ -2823,7 +2826,9 @@ class Terrace {
     this.animateLandscape(t,outside,this.running||moved||!!frame)
     s.fill=this.fill;s.flow=this.flow
     const scene=sceneFrame(units,t,s,this.w,this.h)
+    const began=performance.now()
     this.backend.render(scene,units,t,s,this.w,this.h)
+    this.renderMs=mix(this.renderMs,performance.now()-began,.2)
     if(this.running||moved)wake()
   }
 }
@@ -3430,7 +3435,13 @@ class Room {
     const t=this.ctx.currentTime
     v.g.cancelScheduledValues(t);v.g.setTargetAtTime(0,t,.012);v.source.stop(t+.07)
   }
-  volume(v){this.master.gain.setTargetAtTime(v*.82/this.headroom,this.ctx.currentTime,.018)}
+  volume(v){
+    const gain=this.master.gain,level=v*.82/this.headroom,t=this.ctx.currentTime
+    // An export opens at full level, so a strike at zero keeps its attack.
+    // Live changes glide.
+    if(this.ctx.startRendering)gain.setValueAtTime(level,t)
+    else gain.setTargetAtTime(level,t,.018)
+  }
 }
 
 // Every strike has a separate envelope and phase, including on the same note.
@@ -3443,6 +3454,16 @@ class Bronze {
     this.strikes=new Set();this.sustain=null;this.index=0
   }
   get now(){return this.room.time??this.c.currentTime}
+  // How long a strike rings, in seconds. The fundamental outlives the rest.
+  static ring(id,f){
+    return .05+colors[id][1][0]*Math.sqrt(Math.min(1,Math.pow(220/f,.37)))*6.5
+  }
+  // Seconds until the last of the current voices falls silent.
+  get tail(){
+    let end=this.sustain?.until??0
+    for(const v of this.strikes)end=Math.max(end,v.until)
+    return Math.max(0,end-this.now)
+  }
   material(amount,tool){
     if(amount===this.amount&&tool===this.tool)return
     this.amount=amount;this.tool=tool
@@ -3542,7 +3563,7 @@ class Bronze {
       knock.source.stop(end)
     }
     voice.decay=voice.parts[0].tau*(1-.23*this.amount)
-    voice.until=t+.05+voice.parts[0].tau*6.5
+    voice.until=t+Bronze.ring(this.id,this.f)
     this.strikes.add(voice)
     for(const p of voice.parts){
       const brightness=this.count&&p.j ? .46+.74*strength : 1
@@ -3557,6 +3578,7 @@ class Bronze {
     const t=this.now
     this.sustain??=this.bank(true,t)
     this.position(this.sustain,angle,t)
+    this.sustain.until=t+.115+Bronze.ring(this.id,this.f)
     for(const p of this.sustain.parts){
       // Excite resonances alone. The moving point of contact changes
       // the mix of partials smoothly, without a broadband friction loop.
@@ -3583,11 +3605,17 @@ class Bronze {
   }
   stop(){
     for(const voice of this.strikes)this.fade(voice)
+    this.rest()
+  }
+  // Release the singing bank. Strikes stop by themselves.
+  rest(){
     if(this.sustain)this.fade(this.sustain)
     this.sustain=null
   }
 }
 </script><script>'use strict'
+// The bowls themselves: sound on demand, animation frames and layout.
+// Shared by the instrument and by the study in lab/. Input is in pointer.js.
 const $=id=>document.getElementById(id),stage=$('stage')
 const names=['До','До♯','Ре','Ре♯','Ми','Фа','Фа♯','Соль','Соль♯','Ля','Ля♯','Си']
 const snap=n=>Math.min(48,Math.max(0,n))
@@ -3603,11 +3631,12 @@ const terrace=new Terrace()
 document.addEventListener('visibilitychange',()=>{
   clearTimeout(terrace.idle)
   terrace.tick=null
-  if(!document.hidden)wake()
+  if(!document.hidden){resumeSound();wake()}
 })
 let studio=null
 let room,units=[],frame,oldVolume=55,editing,preview
 const contacts=new Map()
+let lookDrag=null
 function volume(){
   const v=+$('volume').value
   if(v) oldVolume=v
@@ -3619,8 +3648,20 @@ function unlock(){
   if(!room){
     room=new Room(new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'}))
     volume();room.space(settings.place)
+    room.ctx.addEventListener('statechange',regainSound)
   }
-  if(room.ctx.state==='suspended' && !room.ctx.startRendering)room.ctx.resume()
+  resumeSound()
+}
+// A call or another app can leave the context «interrupted», not only
+// «suspended». Resuming may be refused until the next gesture.
+function resumeSound(){
+  const c=room?.ctx
+  if(c&&c.state!=='running'&&c.state!=='closed'&&!c.startRendering)c.resume().catch(()=>{})
+}
+function regainSound(){
+  if(document.hidden)return
+  if(room.ctx.state==='running')wake()
+  else resumeSound()
 }
 function soundProfile(){
   if(studio?.legacy())return studio.shape()
@@ -3632,14 +3673,14 @@ function draw(t){
   for(const u of units){
     if(!u.pose.grip&&!u.impact&&(u.locked||u.key&&t-u.key>280)&&(!u.sung||t-u.sung>45))u.sing(.8,.51,t,!!u.locked)
     u.advance(t)
-    if(u.locked||u.key||t-u.last<12000||u.pose.needsFrame)wake()
-    else if(u.synth&&!u.pose.moving)u.damp()
+    if(u.locked||u.key||u.ringing(t)||u.pose.needsFrame)wake()
+    else if(u.quietAt>0)u.settle(t)
   }
   terrace.paint(t)
 }
 class Unit{
   constructor(i){
-    this.i=i;this.last=-Infinity;this.energy=0;this.pose=new Mallet();this.key=0;this.ripples=[]
+    this.i=i;this.last=this.quietAt=-Infinity;this.energy=0;this.pose=new Mallet();this.key=0;this.ripples=[]
     this.motion=new Motion()
     this.path=new RimPath()
     this.scroll=new ScrollTurn()
@@ -3853,7 +3894,7 @@ class Unit{
       }
       // After unlocking sound, an outward and back flick also works
       // without a button. Entering from the background alone is silent.
-      const fromBowl = room && room.ctx.state !== 'suspended' && this.hoverAt?.r <= 1.2
+      const fromBowl = room?.ctx.state === 'running' && this.hoverAt?.r <= 1.2
       const outside = p.screen > (fromBowl ? 2.1 : 1.34)
       const returning = outside && this.path.free && p.t-this.path.drawnAt<850 &&
         this.path.last && rimContact(this.path.last,p,this.path.contactRadius)
@@ -3977,12 +4018,26 @@ class Unit{
     studio?.event(this,0,r,strength,auto)
     unlock();this.voice().hit(Math.min(1,r),strength,this.pose.target)
     this.energy=Math.min(1,Math.hypot(this.level(t),strength*(.8+.2*r)))
-    this.last=t
+    this.last=t;this.ring(t)
     this.ripples.push({t,a:this.pose.target,v:strength})
     if(this.ripples.length>3)this.ripples.shift()
     wake()
   }
   level(t){return this.energy*Math.exp(-Math.max(0,t-this.last)/(3150-terrace.fill*620))}
+  ring(t){this.quietAt=t+this.synth.tail*1000}
+  // Both the metal and the ripples on the water have to come to rest.
+  ringing(t){return t<this.quietAt||this.level(t)>.004}
+  // The bowl fell silent by itself. That is not a gesture, so nothing goes
+  // on the tape and the next strike continues with the same voice.
+  settle(t){
+    if(this.synth?.tail>.03){
+      // The audio clock stood still for a while, during a call for example.
+      if(room.ctx.state==='running'){this.ring(t);wake()}
+      return
+    }
+    this.synth?.rest()
+    this.energy=0;this.quietAt=-Infinity;this.ripples=[]
+  }
   sing(v,s,t,auto=false,angle){
     if(angle!=null||auto||this.key){
       const elapsed = clip(t - this.pose.seen, 0, 110)
@@ -3990,21 +4045,52 @@ class Unit{
     }
     studio?.event(this,1,v,s,auto)
     this.sung=t;this.voice().rub(v,s,auto?this.pose.target:this.pose.angle)
-    this.energy=Math.max(this.level(t),v);this.last=t;wake()
+    this.energy=Math.max(this.level(t),v);this.last=t;this.ring(t);wake()
   }
   damp(){
     if(this.synth)studio?.event(this,2,0,0,true)
     this.up(true);this.key=0;this.locked=false;this.updateLock()
-    this.synth?.stop();this.synth=null;this.energy=0;this.last=-Infinity;this.ripples=[]
+    this.synth?.stop();this.synth=null;this.energy=0;this.last=this.quietAt=-Infinity;this.ripples=[]
     wake()
   }
 }
+
+function layout(){
+  terrace.compose(performance.now())
+  wake()
+}
+const chimes=[]
+function cancelChimes(){
+  for(const timer of chimes)clearTimeout(timer)
+  chimes.length=0
+}
+stage.addEventListener('pointerdown',cancelChimes)
+stage.addEventListener('click',cancelChimes)
+function hush(){room?.endPour();studio?.quiet();cancelChimes();contacts.clear();lookDrag=null;preview?.stop();units.forEach(u=>u.damp())}
+function count(n){
+  if(units.length===n)return
+  hush();stage.replaceChildren();stage.classList.toggle('many',n>1)
+  units=Array.from({length:n},(_,i)=>new Unit(i))
+  layout()
+}
+$('volume').oninput=volume
+$('mute').onclick=()=>{$('volume').value=+$('volume').value?0:oldVolume;volume()}
+$('hush').onclick=hush
+$('help').onclick=()=>$('info').showModal()
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+if(!document.fullscreenEnabled)$('full').hidden=true
+if(window.ResizeObserver)new ResizeObserver(layout).observe(stage)
+else window.addEventListener('resize',layout)
+</script>
+<script>'use strict'
+// Pointer, wheel, tuner and keyboard of the main instrument.
 // The pointer stays with the bowl it started on, even over another bowl.
 function closestBowl(e){
   return units.reduce((a,b)=>a.locate(e).r<=b.locate(e).r?a:b)
 }
-const blocked=e=>e.target.closest('dialog,header,footer,.drawer,.tune')||document.querySelector('dialog[open]')||studio?.blocked()
-let lookDrag
+// Controls keep the whole gesture. A practice or a tape that plays by itself
+// (studio.blocked) only keeps the bowls, the player can still look around.
+const overControls=e=>e.target.closest('dialog,header,footer,.drawer,.tune')||document.querySelector('dialog[open]')
 // A trackpad can reverse between animation frames. Preserve the peak of
 // that backswing on browsers that group multiple samples in one event.
 function moveMallet(u,e){
@@ -4014,11 +4100,11 @@ function moveMallet(u,e){
   }else u.move(e)
 }
 stage.addEventListener('pointerdown',e=>{
-  if(e.button!==0||blocked(e)||lookDrag)return
+  if(e.button!==0||overControls(e)||lookDrag)return
   const u=units.find(u=>u.handleAt(e)>=0)||closestBowl(e)
   if(e.isTrusted)stage.setPointerCapture(e.pointerId)
   const p=u.locate(e)
-  if((e.shiftKey&&!terrace.still)||(u.handleAt(e)<0&&p.r>1.37&&p.screen>1.13&&!e.target.closest('.metal'))){
+  if(studio?.blocked()||(e.shiftKey&&!terrace.still)||(u.handleAt(e)<0&&p.r>1.37&&p.screen>1.13&&!e.target.closest('.metal'))){
     if(!contacts.size&&!terrace.still){
       units.forEach(u=>u.leaveRim())
       lookDrag={id:e.pointerId,x:e.clientX,y:e.clientY}
@@ -4044,7 +4130,7 @@ document.addEventListener('pointermove',e=>{
   const active=contacts.get(e.pointerId)
   if(active){moveMallet(active,e);return}
   if(e.pointerType==='touch')return
-  const u=e.buttons||blocked(e)?null:closestBowl(e)
+  const u=e.buttons||overControls(e)?null:closestBowl(e)
   for(const other of units)if(other!==u)other.leaveRim()
   if(u&&!u.pose.grip)moveMallet(u,e)
 })
@@ -4059,6 +4145,8 @@ for(const name of ['pointerup','pointercancel','lostpointercapture']){
       // A fast trackpad gesture can end between two pointermove events.
       if(name==='pointerup'&&active.pose.grip&&!studio?.noRub())active.move(e)
       active.up(name!=='pointerup',e.timeStamp,e)
+      // On a touch screen only the release counts as permission for sound.
+      if(name==='pointerup')unlock()
     }
     contacts.delete(e.pointerId)
   })
@@ -4067,11 +4155,11 @@ for(const name of ['pointerup','pointercancel','lostpointercapture']){
 // the rim passes under the cursor. A vertical scroll still zooms.
 let lastScrollHint=-Infinity, lastPan=-Infinity
 stage.addEventListener('wheel',e=>{
-  if(e.ctrlKey||e.metaKey||blocked(e)||contacts.size||lookDrag)return
+  if(e.ctrlKey||e.metaKey||overControls(e)||contacts.size||lookDrag)return
   e.preventDefault()
   const u = closestBowl(e)
   const p = u.locate(e)
-  const onBowl=p.screen<=1.20||u.handleAt(e)>=0||p.t-u.scroll.last<250
+  const onBowl=!studio?.blocked()&&(p.screen<=1.20||u.handleAt(e)>=0||p.t-u.scroll.last<250)
   const horizontal=Math.abs(e.deltaX)>.32*Math.abs(e.deltaY)
   if(!terrace.still&&e.deltaMode===0&&(p.t-lastPan<190||(!onBowl&&horizontal))){
     if(p.t-lastPan>=190)units.forEach(u=>u.leaveRim())
@@ -4082,8 +4170,8 @@ stage.addEventListener('wheel',e=>{
     return
   }
   if (onBowl && !studio?.noRub()) {
-    if ((!room || room.ctx.state === 'suspended') && navigator.userActivation?.hasBeenActive) unlock()
-    if (!room || room.ctx.state === 'suspended') {
+    if (room?.ctx.state !== 'running' && navigator.userActivation?.hasBeenActive) unlock()
+    if (room?.ctx.state !== 'running') {
       if (p.t - lastScrollHint > 2400) notice('Нажмите на чашу один раз, чтобы включить звук')
       lastScrollHint = p.t
       return
@@ -4151,31 +4239,6 @@ $('tone').onsubmit=e=>{
 }
 $('tuner').onclose=()=>{preview?.stop();preview=null}
 $('dismiss').onclick=()=>$('tuner').close()
-
-function layout(){
-  terrace.compose(performance.now())
-  wake()
-}
-const chimes=[]
-function cancelChimes(){
-  for(const timer of chimes)clearTimeout(timer)
-  chimes.length=0
-}
-stage.addEventListener('pointerdown',cancelChimes)
-stage.addEventListener('click',cancelChimes)
-function hush(){room?.endPour();studio?.quiet();cancelChimes();contacts.clear();lookDrag=null;preview?.stop();units.forEach(u=>u.damp())}
-function count(n){
-  if(units.length===n)return
-  hush();stage.replaceChildren();stage.classList.toggle('many',n>1)
-  units=Array.from({length:n},(_,i)=>new Unit(i))
-  layout()
-}
-$('volume').oninput=volume
-$('mute').onclick=()=>{$('volume').value=+$('volume').value?0:oldVolume;volume()}
-$('hush').onclick=hush
-$('help').onclick=()=>$('info').showModal()
-$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
-if(!document.fullscreenEnabled)$('full').hidden=true
 document.onkeydown=e=>{
   if(document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey)return
   if(e.code==='Space'){
@@ -4187,13 +4250,13 @@ document.onkeydown=e=>{
     }
     return
   }
-  if(studio?.blocked())return
   if(e.key==='Home'&&!e.target.matches('input,select,textarea')&&!contacts.size){
     e.preventDefault()
     lookDrag=null
     centerView()
     return
   }
+  if(studio?.blocked())return
   const u=units[+e.key-1]
   if(u&&!e.repeat){cancelChimes();u.hit(.8);if(!studio?.noRub())u.key=performance.now()}
 }
@@ -4201,10 +4264,7 @@ document.onkeyup=e=>{const u=units[+e.key-1];if(u)u.key=0}
 window.onblur=()=>{contacts.clear();lookDrag=null;units.forEach(u=>{u.up(true);u.key=0})}
 document.onvisibilitychange=()=>{if(document.hidden&&!studio?.background())hush()}
 count(1)
-if(window.ResizeObserver)new ResizeObserver(layout).observe(stage)
-else window.addEventListener('resize',layout)
-</script>
-<script>// Frequency ratios refer to the centres of the lowest split modes.
+</script><script>// Frequency ratios refer to the centres of the lowest split modes.
 const chords=[
   ['Горизонт',[144,216,288],'Когда хочется выдохнуть и почувствовать больше простора.'],
   ['Тёплый свет',[144,180,216],'Для минут, когда особенно хочется тепла и уюта.'],
@@ -4311,13 +4371,24 @@ function validTape(t){
     return k!==0||++hits<=2000
   })
 }
-function scheduleTape(ctx,tape,gain){
+// Leave room for the whole decay of every bowl still ringing at the end,
+// or until the recording was stopped. The limit is that of a valid tape.
+function tapeLength(events,stopped=0){
+  const ends=[0,0,0]
+  let end=stopped
+  for(const [ms,i,kind,f] of events){
+    ends[i]=kind===2?ms+200:Math.max(ends[i],ms+(kind?115:0)+1000*Bronze.ring(i,f))
+    end=Math.max(end,ms)
+  }
+  return Math.min(1811000,Math.ceil(Math.max(end,...ends)+300))
+}
+function scheduleTape(ctx,tape,gain,lead=0){
   const hall=new Room(ctx)
   hall.volume(gain)
   const shape={...tape.shape,count:tape.events[0].length===10?tape.notes.length:0}
   const voices=tape.notes.map((f,i)=>new Bronze(hall,f,i,shape))
   for(const [ms,i,k,f,a,b,angle,amount,tool,place] of tape.events){
-    hall.time=ms/1000
+    hall.time=lead+ms/1000
     if(amount!==undefined){
       hall.space(place)
       for(const voice of voices)voice.material(amount,tool)
@@ -4328,14 +4399,20 @@ function scheduleTape(ctx,tape,gain){
     if(k===1)v.rub(a,b,angle)
     if(k===2){v.stop();v.index=0}
   }
-  hall.time=tape.ms/1000-.28
+  hall.time=lead+tape.ms/1000-.28
   for(const v of voices)v.stop()
 }
+// After a context starts, its compressor holds the sound down for about a
+// fifth of a second. Let that pass in silence, then move the music back to
+// zero in place: half an hour of sound is too large for a second copy.
 async function renderTape(tape){
   if(!validTape(tape))throw Error('Не удалось прочитать запись')
-  const rate=32000,ctx=new OfflineAudioContext(2,Math.ceil(tape.ms*rate/1000),rate)
-  scheduleTape(ctx,tape,.72)
-  return ctx.startRendering()
+  const rate=32000,lead=.25,length=Math.ceil(tape.ms*rate/1000)
+  const ctx=new OfflineAudioContext(2,length+lead*rate,rate)
+  scheduleTape(ctx,tape,.72,lead)
+  const audio=await ctx.startRendering()
+  for(const ch of [0,1])audio.getChannelData(ch).copyWithin(0,lead*rate).fill(0,length)
+  return audio
 }
 function wavFile(audio){
   const size=audio.length*4,data=new DataView(new ArrayBuffer(44+size))
@@ -4345,7 +4422,7 @@ function wavFile(audio){
   u32(24,audio.sampleRate);u32(28,audio.sampleRate*4);u32(32,0x100004);ascii(36,'data');u32(40,size)
   for(let ch=0;ch<2;ch++){
     const samples=audio.getChannelData(ch)
-    for(let i=0;i<samples.length;i++)data.setInt16(44+i*4+ch*2,Math.round(samples[i]*32767),true)
+    for(let i=0;i<samples.length;i++)data.setInt16(44+i*4+ch*2,Math.round(Math.max(-1,Math.min(1,samples[i]))*32767),true)
   }
   return new Blob([data.buffer],{type:'audio/wav'})
 }
@@ -4413,7 +4490,7 @@ function show(title){
 }
 let noticeTimer
 function notice(s){
-  const n=$('notice');n.textContent=s;n.hidden=false
+  const n=$('notice');n.hidden=false;n.textContent=s
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{n.hidden=true;noticeTimer=null},3500)
 }
 function load(key,fallback){
@@ -4428,6 +4505,8 @@ let prefs=load('ear',neutral),tracks=load('tracks',[]),ratings=load('ratings',{}
 let mode='play',practice=null,manual=null,continuing=false
 let recording=null,playing=null,testing=null
 let phrase=[],answer=null,respondAt=Infinity,held=null,dimTimer
+// «Вместе» needs at least two bowls. Remember a single one it replaced.
+let solo=null
 let lastRub=-Infinity
 function cue(state,text){
   if(guide.dataset.state===state&&guide.textContent===text)return
@@ -4440,7 +4519,7 @@ function clearPartner(){
 }
 function brighten(){
   body.classList.remove('dim');clearTimeout(dimTimer)
-  if(practice?.id===4&&!practice.paused)dimTimer=setTimeout(()=>body.classList.add('dim'),3300)
+  if([1,4].includes(practice?.id)&&!practice.paused)dimTimer=setTimeout(()=>body.classList.add('dim'),3300)
 }
 for(const name of ['pointerdown','pointermove','keydown'])document.addEventListener(name,brighten)
 function setNotes(notes){
@@ -4448,8 +4527,19 @@ function setNotes(notes){
   units.forEach((u,i)=>u.tune(notes[i],false))
 }
 const getNotes=()=>values.slice(0,units.length)
+// While a practice or a tape plays by itself, the bowls let the pointer
+// through to the stage. The player can look around but not strike.
+function holdBowls(){
+  const held=studio.blocked()
+  for(const u of units)u.el.inert=held
+}
 function switchMode(next){
   if(recording)endTape(false)
+  if(mode==='together'&&next!==mode){
+    const back=solo
+    solo=null
+    if(back&&back.given.join()===getNotes().join())setNotes(back.notes)
+  }
   if(mode==='sessions'&&manual){const notes=manual;manual=null;setNotes(notes)}
   if(next==='sessions')manual=getNotes()
   hush()
@@ -4465,9 +4555,14 @@ function switchMode(next){
   $('savePiece').hidden=mode!=='sessions'
   $('record').hidden=mode==='sessions'
   if(mode==='together'){
-    if(units.length===1)setNotes(shifted(chords[0][1],prefs))
+    if(units.length===1){
+      const notes=getNotes()
+      setNotes(shifted(chords[0][1],prefs))
+      solo={notes,given:getNotes()}
+    }
     clearPartner()
   }else guide.innerHTML=originalGuide
+  holdBowls()
   layout()
 }
 $('play').onclick=()=>switchMode('play')
@@ -4556,14 +4651,14 @@ function showTunings(n){
   }else{
     el('h3','Выберите созвучие',list)
     const custom=button('Свои частоты',()=>{
-      dialog.close()
+      dialog.close();solo=null
       count(n)
     },list,'customNotes')
     el('span','Настроить на экране игры',custom)
     for(const [name,notes,info] of chords){
       if(notes.length!==n)continue
       const item=choice(name,notes.map(hzText).join(' · ')+' Гц',info,()=>{
-        dialog.close();unlock();setNotes(notes)
+        dialog.close();solo=null;unlock();setNotes(notes)
         units.forEach((u,i)=>chimes.push(setTimeout(()=>u.hit(.35,.7-i*.13,true),i*1800)))
       },list)
       if(current&&notes.every((f,i)=>f===values[i]))item.setAttribute('aria-current','true')
@@ -4598,8 +4693,36 @@ $('saveSetup').onclick=()=>{
   notice(ok?'Чаши добавлены в «Сохранённое»':'Не удалось сохранить чаши на устройстве')
 }
 $('presence').onclick=()=>startPiece(4)
+// Two boxes about a finished practice. The answers stay in this browser.
+function askRating(id,parent,done){
+  const answers=['Мне понравилось',pieces[id][4]].map(text=>{
+    const label=el('label','',parent),box=el('input','',label)
+    box.type='checkbox';el('span',text,label);return box
+  })
+  return button('Запомнить',()=>{
+    const stats=ratings[id]??={liked:0}
+    stats.attempts=(stats.attempts||0)+1
+    stats.success=(stats.success||0)+Number(answers.at(-1).checked)
+    stats.liked=(stats.liked||0)+Number(answers[0].checked)
+    if(!save('ratings',ratings))notice('Оценка сохранена только до закрытия вкладки')
+    done()
+  },parent)
+}
+// «Перед сном» ends in the dark without a word. If the tab was closed
+// before the player came back, ask here on the next visit.
+function askLater(){
+  const id=load('pendingRating',null)
+  if(!pieces[id]||practice)return
+  const card=el('div','',content,'track'),bar=row(card)
+  const done=()=>{save('pendingRating',null);card.remove()}
+  card.prepend(el('strong','В прошлый раз: «'+pieces[id][0]+'»',card))
+  bar.append(askRating(id,card,done))
+  button('Пропустить',done,bar)
+  card.append(bar)
+}
 function choosePiece(){
   show('Как хочется себя чувствовать?')
+  askLater()
   const options=el('div','',content,'timing')
   const short=el('label','',options)
   const box=el('input','',short);box.type='checkbox'
@@ -4643,30 +4766,30 @@ function startPiece(id,short=false,custom=0){
   $('pause').textContent='Пауза'
   $('finish').textContent='Завершить'
   $('progress').hidden=duration===Infinity
-  stage.inert=id!==4
-  brighten();sessionTick(now());keepTime()
+  holdBowls();brighten();sessionTick(now());keepTime()
 }
 function sessionTick(t){
   const s=practice
-  if(!s||s.paused)return
-  const dt=t-s.base
-  if(dt>=s.duration){endPiece();return}
+  if(!s||s.paused||s.done)return
+  const dt=Math.min(t-s.base,s.duration)
+  // The time is up, but the last bowl is still ringing. Let it finish.
+  if(dt===s.duration&&!units.some(u=>u.ringing(performance.now()))){finishPiece();return}
   $('elapsed').textContent=clock(dt)+' / '+(s.duration===Infinity?'∞':clock(s.duration))
   $('progress').value=dt/s.duration
-  if(s.id===4||dt<s.next)return
+  if(s.id===4||dt<s.next||dt===s.duration)return
   const note=s.generate(dt,s.duration)
   if(note){playNote(note,t);s.next=dt+note.gap}
   else s.next=Infinity
 }
 function pausePiece(){
   const s=practice
-  if(!s)return
+  if(!s||s.done)return
   if(s.paused){
     unlock();s.base+=now()-s.paused;s.paused=false
   }else{
     s.paused=now()||.001;held=null;units.forEach(u=>u.damp())
   }
-  stage.inert=s.id!==4||!!s.paused
+  holdBowls()
   $('pause').textContent=s.paused?'Продолжить':'Пауза';brighten()
 }
 $('pause').onclick=pausePiece
@@ -4675,17 +4798,33 @@ function saveHeard(s){
   const t=s.tape
   if(!t.events.some(e=>e[2]!==2))return 'Сначала дайте чашам прозвучать'
   if(t.savedLength===t.events.length)return 'Уже сохранено. Откройте меню → «Сохранённое»'
-  const last=t.events.at(-1)[0]
-  const ms=Math.min(1811000,last+11000)
-  const track={name:pieces[s.id][0],notes:t.notes,shape:t.shape,events:t.events.slice(),ms}
+  const track={name:pieces[s.id][0],notes:t.notes,shape:t.shape,events:t.events.slice(),ms:tapeLength(t.events)}
   if(!validTape(track))return 'Не удалось собрать запись'
   t.savedLength=t.events.length
   return saveTrack(track)?'Запись в меню → «Сохранённое»':'Память заполнена. Скачайте запись из меню до закрытия вкладки'
 }
 $('savePiece').onclick=()=>{if(practice)notice(saveHeard(practice))}
+// The clock has run out by itself.
+function finishPiece(){
+  const s=practice
+  if(s.id!==1||s.short||document.querySelector('dialog[open]')){endPiece();return}
+  // Someone may be falling asleep. Leave the scene dark and quiet and keep
+  // the question until the next deliberate touch or the next visit.
+  s.done=true
+  save('pendingRating',s.id)
+  $('elapsed').textContent=clock(s.duration)+' / '+clock(s.duration)
+}
+function wakeUp(e){
+  if(!practice?.done||['Shift','Control','Alt','Meta'].includes(e.key))return
+  e.preventDefault();e.stopPropagation()
+  endPiece()
+}
+// A click arrives after the whole touch, so it cannot close the new panel.
+for(const name of ['click','keydown'])document.addEventListener(name,wakeUp,true)
 function endPiece(){
   const s=practice
   if(!s)return
+  if(s.done)save('pendingRating',null)
   switchMode('play')
   show(pieces[s.id][0])
   const buttons=row()
@@ -4703,26 +4842,16 @@ function endPiece(){
     return
   }
   el('p','Что изменилось? Отметьте то, что вам подходит.')
-  const answers=['Мне понравилось',pieces[s.id][4]].map(text=>{
-    const label=el('label',''),box=el('input','',label)
-    box.type='checkbox';el('span',text,label);return box
-  })
-  button('Запомнить',()=>{
-    const stats=ratings[s.id]??={liked:0}
-    stats.attempts=(stats.attempts||0)+1
-    stats.success=(stats.success||0)+Number(answers.at(-1).checked)
-    stats.liked=(stats.liked||0)+Number(answers[0].checked)
-    if(!save('ratings',ratings))notice('Оценка сохранена только до закрытия вкладки')
-    panel.close()
-  })
+  askRating(s.id,content,()=>panel.close())
 }
 function quiet(){
   clearPartner()
-  if(practice){practice=null;stage.inert=false;body.classList.remove('presence');brighten()}
+  if(practice){practice=null;body.classList.remove('presence');brighten()}
   if(playing)stopPlayback()
 }
+// The space bar and «Тишина». A practice is paused, not lost.
 function silence(){
-  if(mode==='sessions')switchMode('play')
+  if(mode==='sessions')pausePiece()
   else hush()
 }
 $('hush').onclick=silence
@@ -4797,9 +4926,12 @@ function testStep(j,p){
       heard.add(i);audition(j,direction,play)
       if(heard.size===2)answers.forEach(b=>b.disabled=false)
     },pair)
-    const b=button('Ближе '+label,()=>next(direction),actions)
+    const b=button('Ближе '+label,()=>next(direction))
     b.disabled=true;answers.push(b)
   }
+  const middle=button('Между ними',()=>next(0))
+  middle.disabled=true;answers.splice(1,0,middle)
+  actions.append(...answers)
   button('Пропустить',()=>next(0),actions)
 }
 $('ear').onclick=openEar
@@ -4838,7 +4970,7 @@ function endTape(open){
   if(!t.events.some(e=>e[2]!==2)){notice('Запись пуста. Попробуйте ударить по чаше');return}
   const tape={name:'Импровизация '+new Date().toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}),
     events:t.events,shape:t.shape,notes:t.notes,
-    ms:Math.min(192000,Math.ceil((now()-t.start)*1000)+11000)}
+    ms:tapeLength(t.events,(now()-t.start)*1000)}
   const ok=saveTrack(tape)
   if(open){hush();openLibrary()}
   if(ok&&!open)notice('Запись завершена и добавлена в «Сохранённое»')
@@ -4858,7 +4990,8 @@ $('record').onclick=()=>{
 }
 function stopPlayback(){
   const before=playing?.before
-  playing=null;stage.inert=false;setLock(false)
+  playing=null;setLock(false);holdBowls()
+  guide.setAttribute('aria-live','polite')
   if(before)recallSpace(before)
   $('record').hidden=false
   body.classList.remove('playing')
@@ -4872,7 +5005,9 @@ function startPlayback(tape,loop=false){
   if(amount!==undefined)recallSpace({amount,tool,place})
   else room.space(-1)
   body.classList.add('playing')
-  stage.inert=true;setLock(true);$('record').hidden=true
+  setLock(true);holdBowls();$('record').hidden=true
+  // The guide becomes a running clock. Do not read it out every second.
+  guide.setAttribute('aria-live','off')
   replayTick(now());keepTime()
 }
 function replayTick(t){
@@ -4882,7 +5017,8 @@ function replayTick(t){
     else hush()
     return
   }
-  guide.textContent=(player.loop?'∞  ':'')+tape.name+' · '+clock(dt/1000)+' / '+clock(tape.ms/1000)
+  const line=(player.loop?'∞  ':'')+tape.name+' · '+clock(dt/1000)+' / '+clock(tape.ms/1000)
+  if(guide.textContent!==line)guide.textContent=line
   while(player.next<tape.events.length&&tape.events[player.next][0]<=dt){
     const [ms,i,k,f,a,b,angle,amount,tool,place]=tape.events[player.next++],u=units[i]
     if(dt-ms>900)continue
@@ -4960,15 +5096,19 @@ function share(track){
   }
   button('К записям',openLibrary)
 }
-if(location.hash.startsWith('#music=')&&location.hash.length<=8000){
+// A link can also be opened in a tab where the instrument already runs.
+function openLink(){
+  if(!location.hash.startsWith('#music=')||location.hash.length>8000)return
   try{
     const t=JSON.parse(decodeURIComponent(location.hash.slice(7)))
-    if(validTape(t)){
-      t.name=String(t.name||'Музыкальная открытка').slice(0,52)
-      show(t.name);button('Слушать',()=>startPlayback(t),content,'primary')
-    }
+    if(!validTape(t))throw Error('Неверная запись')
+    t.name=String(t.name||'Музыкальная открытка').slice(0,52)
+    endTest();show(t.name)
+    button('Слушать',()=>startPlayback(t),content,'primary')
   }catch{notice('Ссылка повреждена')}
 }
+openLink()
+window.addEventListener('hashchange',openLink)
 // Stop the scheduler while the instrument is idle.
 let clockTimer
 function keepTime(){
@@ -4980,7 +5120,7 @@ function tick(){
   if(recording){
     const dt=t-recording.start
     $('stopRecord').querySelector('span').textContent='Стоп '+clock(dt)
-    if(dt>=180)endTape(true)
+    if(dt>=180)endTape(false)
   }
   if(playing)replayTick(t)
   else if(mode==='together')partnerTick(t)
@@ -4989,7 +5129,7 @@ function tick(){
     if(t>=held.until)held=null
     else held.u.sing(held.level*Math.min(1,.2+(t-held.start)*1.8),.42,performance.now(),true)
   }
-  if(recording||playing||practice||phrase.length||answer||held)keepTime()
+  if(recording||playing||practice&&!practice.done||phrase.length||answer||held)keepTime()
 }
 </script>
 <script>'use strict'
@@ -5004,20 +5144,28 @@ compact.addEventListener('change',moveModes)
 moveModes()
 
 let opened=null,hideInterface
-function closeDrawer(){
+// Return the focus only after a deliberate close. A press elsewhere has
+// already moved it. In a practice the button itself is hidden.
+function closeDrawer(back=false){
   if(!opened)return
+  const button=document.querySelector('[aria-controls="'+opened.id+'"]')
   opened.hidden=true
-  document.querySelector('[aria-controls="'+opened.id+'"]').setAttribute('aria-expanded','false')
+  button.setAttribute('aria-expanded','false')
   opened=null
+  if(!back)return
+  button.focus()
+  if(document.activeElement!==button)$('menuButton').focus()
 }
 function openDrawer(button){
   const el=$(button.getAttribute('aria-controls')),already=opened===el
-  closeDrawer()
+  closeDrawer(already)
   if(already)return
   el.hidden=false;opened=el;button.setAttribute('aria-expanded','true')
+  const first=el.querySelector('[aria-pressed=true]')||el.querySelector('input')
+  first.focus({preventScroll:true})
 }
 for(const b of document.querySelectorAll('footer [aria-controls]'))b.onclick=()=>openDrawer(b)
-for(const b of document.querySelectorAll('.drawer .close'))b.onclick=closeDrawer
+for(const b of document.querySelectorAll('.drawer .close'))b.onclick=()=>closeDrawer(true)
 $('placeMenu').onclick=()=>openDrawer($('placeButton'))
 document.addEventListener('pointerdown',e=>{
   if(e.target.closest('header,footer,dialog,.tune')&&!e.target.closest('[aria-controls]'))closeDrawer()
@@ -5039,7 +5187,9 @@ document.addEventListener('pointerup',e=>{
 document.addEventListener('pointercancel',()=>{
   if(body.dataset.draw)body.classList.add('touched')
 })
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer()})
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!document.querySelector('dialog[open]'))closeDrawer(true)
+})
 function reveal(e){
   if(e.type==='pointermove'&&contacts.size)return
   body.classList.remove('immersed')
@@ -5200,7 +5350,7 @@ $('cinema').onchange=e=>{settings.cinema=e.target.checked;rememberSpace();layout
 for(const [j,b] of [...document.querySelector('.scenery').children].entries())
   b.onclick=()=>{space(j);rememberSpace()}
 for(const [j,b] of [...$('mallets').children].entries())
-  b.onclick=()=>{chooseTool(j);rememberSpace();closeDrawer()}
+  b.onclick=()=>{chooseTool(j);rememberSpace();closeDrawer(true)}
 
 recallSpace({...settings,...load('room',{})})
 markView()

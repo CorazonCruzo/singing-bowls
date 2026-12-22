@@ -72,7 +72,13 @@ class Room {
     const t=this.ctx.currentTime
     v.g.cancelScheduledValues(t);v.g.setTargetAtTime(0,t,.012);v.source.stop(t+.07)
   }
-  volume(v){this.master.gain.setTargetAtTime(v*.82/this.headroom,this.ctx.currentTime,.018)}
+  volume(v){
+    const gain=this.master.gain,level=v*.82/this.headroom,t=this.ctx.currentTime
+    // An export opens at full level, so a strike at zero keeps its attack.
+    // Live changes glide.
+    if(this.ctx.startRendering)gain.setValueAtTime(level,t)
+    else gain.setTargetAtTime(level,t,.018)
+  }
 }
 
 // Every strike has a separate envelope and phase, including on the same note.
@@ -85,6 +91,16 @@ class Bronze {
     this.strikes=new Set();this.sustain=null;this.index=0
   }
   get now(){return this.room.time??this.c.currentTime}
+  // How long a strike rings, in seconds. The fundamental outlives the rest.
+  static ring(id,f){
+    return .05+colors[id][1][0]*Math.sqrt(Math.min(1,Math.pow(220/f,.37)))*6.5
+  }
+  // Seconds until the last of the current voices falls silent.
+  get tail(){
+    let end=this.sustain?.until??0
+    for(const v of this.strikes)end=Math.max(end,v.until)
+    return Math.max(0,end-this.now)
+  }
   material(amount,tool){
     if(amount===this.amount&&tool===this.tool)return
     this.amount=amount;this.tool=tool
@@ -184,7 +200,7 @@ class Bronze {
       knock.source.stop(end)
     }
     voice.decay=voice.parts[0].tau*(1-.23*this.amount)
-    voice.until=t+.05+voice.parts[0].tau*6.5
+    voice.until=t+Bronze.ring(this.id,this.f)
     this.strikes.add(voice)
     for(const p of voice.parts){
       const brightness=this.count&&p.j ? .46+.74*strength : 1
@@ -199,6 +215,7 @@ class Bronze {
     const t=this.now
     this.sustain??=this.bank(true,t)
     this.position(this.sustain,angle,t)
+    this.sustain.until=t+.115+Bronze.ring(this.id,this.f)
     for(const p of this.sustain.parts){
       // Excite resonances alone. The moving point of contact changes
       // the mix of partials smoothly, without a broadband friction loop.
@@ -225,6 +242,10 @@ class Bronze {
   }
   stop(){
     for(const voice of this.strikes)this.fade(voice)
+    this.rest()
+  }
+  // Release the singing bank. Strikes stop by themselves.
+  rest(){
     if(this.sustain)this.fade(this.sustain)
     this.sustain=null
   }

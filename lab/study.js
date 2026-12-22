@@ -70,5 +70,5 @@ units.forEach(u=>{
   u.btn.onclick=e=>{if(e.detail===0&&!e.pointerType)tap(u)}
 })
 $('volume').value=38;volume()
-say(welcome);layout();new ResizeObserver(layout).observe(stage)
+say(welcome);layout()
 terrace.init()

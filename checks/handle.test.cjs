@@ -3,16 +3,18 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const read = name => fs.readFileSync(path.join(__dirname,'..',name),'utf8')
-const input = read('instrument.js')
 let now = 0
-// Use the instrument's pointer handlers and the projected scene together.
+// Use the instrument's own gestures and the projected scene together.
 // Substitute a clock and a log of actual contacts for the browser and audio.
+const element = () => ({value:0,style:{},classList:{toggle() {}},addEventListener() {},
+  querySelector: element,setAttribute() {}})
+const document = {hidden:false,fullscreenEnabled:true,getElementById:element,addEventListener() {}}
+const window = {addEventListener() {}}
 const api = vm.runInNewContext(
-  ['vendor/geometry.js','scene.js','gesture.js','mallet.js'].map(read).join(';\n') +
-  ';const room={ctx:{state:"running"}},studio=null,units=[1],terrace={},wake=()=>{},unlock=()=>{};\n' +
-  input.slice(input.indexOf('class Unit{'),input.indexOf('// The pointer stays')) +
-  ';({Unit,Mallet,RimPath,ScrollTurn,Motion,headCamera,sceneFrame,settings,terrace,seated})',
-  {performance:{now:()=>now},clearTimeout}
+  ['vendor/geometry.js','scene.js','terrace.js','gesture.js','mallet.js','bowl.js'].map(read).join(';\n') +
+  ';room={ctx:{state:"running"}};units=[1];wake=unlock=()=>{};\n' +
+  '({Unit,Mallet,RimPath,ScrollTurn,Motion,headCamera,sceneFrame,settings,terrace,seated})',
+  {performance:{now:()=>now},clearTimeout,document,window,matchMedia:()=>({matches:false})}
 )
 function take({portrait=false,angle=null,elevation=api.seated,yaw=0,wood=.69}={}) {
   const {Unit,Mallet,RimPath,ScrollTurn,Motion,headCamera,sceneFrame,settings,terrace} = api

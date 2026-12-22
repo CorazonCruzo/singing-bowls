@@ -72,7 +72,6 @@ body[data-mode=sessions] .toneLabel,.playing .toneLabel{
   .toneLabel span{font-size:14px}
   .toneLabel small{font-size:12px}
 }
-body[data-mode=sessions]:not(.presence) .metal{cursor:default}
 body[data-mode=sessions] footer{display:flex;flex-direction:column;gap:14px}
 #transport{gap:12px;position:relative;justify-content:center;flex-wrap:wrap;font-size:14px}
 #transport button{background:#ffffff0d;min-height:38px}
@@ -227,7 +226,6 @@ body[data-mode=sessions] .options{display:none}
 body.playing .guide{opacity:1}
 body.playing :is(#waterButton,#toolButton){visibility:hidden}
 body[data-mode=sessions] #placeMenu{display:flex}
-#notice{z-index:4}
 header,footer,.toneLabel,.tune{transition:opacity .55s}
 body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-within):not(:hover):not(.metal.keyFocus:focus ~ *){opacity:.12}
 @media(max-width:760px){
