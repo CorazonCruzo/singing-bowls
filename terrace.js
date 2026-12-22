@@ -120,6 +120,7 @@ class StillView{
     const [x,y]=view.point(vec(...a.tip)),[ex,ey]=view.point(vec(...a.handle))
     const len=Math.hypot(ex-x,ey-y)
     g.save();g.translate(x,y);g.rotate(Math.atan2(ey-y,ex-x))
+    if(s.multi)g.globalAlpha=u.pose.shown
     if(u.pose.lift<.99){
       g.shadowColor='rgba(0,0,0,'+(1-u.pose.lift)+')'
       g.shadowBlur=r*.06;g.shadowOffsetY=r*.048;g.shadowOffsetX=r*.034

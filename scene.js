@@ -616,12 +616,13 @@ class BowlGL {
         default:gl.uniform1f(loc,v)
       }
     }
-    if(mesh==='stream'){
+    const blended=mesh==='stream'||u.shown<1
+    if(blended){
       gl.enable(gl.BLEND)
       gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
     }
     gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0)
-    if(mesh==='stream')gl.disable(gl.BLEND)
+    if(blended)gl.disable(gl.BLEND)
   }
   render(frame){
     const gl=this.gl
@@ -924,15 +925,15 @@ function sceneFrame(units,t,s,w,h){
     const compact=w<h*1.13
     const j=u.i,i=j*4
     if(!u.pose.rest)u.pose.advance(t,s.multi?ensembleRest:compact?narrowRest:wideRest)
-    const active=!s.multi||u.pose.moving
+    const shown=s.multi?u.pose.shown:1,active=shown>0
     const rod=striker(u.pose,s,compact)
     u.geom.rod=rod
-    u.geom.stick=active&&view.depth(rod.tip)>0&&view.depth(rod.end)>0?[view.point(rod.tip),view.point(rod.end)]:null
+    u.geom.stick=shown>.3&&view.depth(rod.tip)>0&&view.depth(rod.end)>0?[view.point(rod.tip),view.point(rod.end)]:null
     const [cx,cz,scale]=place
     deck.seats.splice(i,4,cx,cz,scale,1)
     deck.rear=Math.max(deck.rear,1.38*scale-cz)
     for(const [point,list] of [[rod.tip,deck.starts],[rod.end,deck.ends]]){
-      list.splice(i,4,cx+point.x*scale,cz+point.z*scale,active?point.y:100,0)
+      list.splice(i,4,cx+point.x*scale,cz+point.z*scale,point.y,shown)
     }
     const energy=u.level(t),water=waterY(s.fill),wet=wetRadius(water)
     const knocks=[]
@@ -965,7 +966,7 @@ function sceneFrame(units,t,s,w,h){
         }
       }
     }
-    if(active)queue.push(['mallet',{...uniforms,model:rod.model}])
+    if(active)queue.push(['mallet',{...uniforms,model:rod.model,shown}])
     bowls.push(queue)
   }
   const span=[2.56,1.71]

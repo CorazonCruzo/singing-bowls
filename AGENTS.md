@@ -34,5 +34,6 @@ node checks/scene.test.cjs
 node checks/handle.test.cjs
 node checks/v1-audio.test.cjs
 node checks/slice0.test.cjs
+node checks/slice1.test.cjs
 node checks/browser.test.cjs
 ```

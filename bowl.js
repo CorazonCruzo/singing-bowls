@@ -1,6 +1,7 @@
 'use strict'
 // The bowls themselves: sound on demand, animation frames and layout.
-// Shared by the instrument and by the study in lab/. Input is in pointer.js.
+// Shared by the instrument and by the study in lab/. Input is in pointer.js,
+// music without a hand in ahead.js.
 const $=id=>document.getElementById(id),stage=$('stage')
 const names=['До','До♯','Ре','Ре♯','Ми','Фа','Фа♯','Соль','Соль♯','Ля','Ля♯','Си']
 const snap=n=>Math.min(48,Math.max(0,n))
@@ -31,7 +32,7 @@ function volume(){
 }
 function unlock(){
   if(!room){
-    room=new Room(new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'}))
+    room=new Room(new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})).open()
     volume();room.space(settings.place)
     room.ctx.addEventListener('statechange',regainSound)
   }
@@ -44,6 +45,7 @@ function resumeSound(){
   if(c&&c.state!=='running'&&c.state!=='closed'&&!c.startRendering)c.resume().catch(()=>{})
 }
 function regainSound(){
+  room.clock.reset()
   if(document.hidden)return
   if(room.ctx.state==='running')wake()
   else resumeSound()
@@ -55,17 +57,17 @@ function soundProfile(){
 function wake(){if(!frame)frame=requestAnimationFrame(draw)}
 function draw(t){
   frame=0
+  conduct(t)
   for(const u of units){
-    if(!u.pose.grip&&!u.impact&&(u.locked||u.key&&t-u.key>280)&&(!u.sung||t-u.sung>45))u.sing(.8,.51,t,!!u.locked)
     u.advance(t)
     if(u.locked||u.key||u.ringing(t)||u.pose.needsFrame)wake()
-    else if(u.quietAt>0)u.settle(t)
+    else u.settle()
   }
   terrace.paint(t)
 }
 class Unit{
   constructor(i){
-    this.i=i;this.last=this.quietAt=-Infinity;this.energy=0;this.pose=new Mallet();this.key=0;this.ripples=[]
+    this.i=i;this.pose=new Mallet();this.key=0;this.ripples=[]
     this.motion=new Motion()
     this.path=new RimPath()
     this.scroll=new ScrollTurn()
@@ -83,7 +85,7 @@ class Unit{
     lock.onclick=()=>{
       unlock();this.locked=!this.locked
       this.updateLock()
-      if(this.locked)this.sing(.8,.51,performance.now(),true)
+      keepTime();conduct(performance.now())
     }
     this.label=el.querySelector('.toneLabel')
     this.tuning=el.querySelector('.pitch')
@@ -123,16 +125,19 @@ class Unit{
   prepareHit(r, strength, t, moving = false) {
     if (this.impact) this.contact()
     this.pose.windUp(t, moving)
-    this.impact = {r, strength, touch:this.touch,at:this.pose.swing.end}
+    // The sound is due when the pad arrives. Let the device have it now
+    // instead of after the next frame.
+    const at = this.pose.swing.end
+    this.impact = {r, strength, touch:this.touch, at, voice:this.strike(r, strength, this.pose.target, at)}
     wake()
   }
   contact() {
     // A second press can arrive before the next animation frame. Finish
     // the previous downswing before moving the mallet to the new point.
-    const {r, strength, touch} = this.impact
+    const {r, strength, touch, voice} = this.impact
     this.impact = null
     if (!this.pose.touching) this.pose.land()
-    this.knock(r, strength, false, touch)
+    this.knock(r, strength, voice, touch)
   }
   roll(e) {
     if (this.pose.grip || this.impact || this.locked || this.key) return
@@ -198,6 +203,7 @@ class Unit{
     const hand = this.pose
     this.touch = e.pointerType === 'touch'
     unlock()
+    studio?.giveWay()
     this.origin = {x:e.clientX, y:e.clientY, stamp:e.timeStamp}
     this.reach = null
     this.driftAt = null
@@ -350,6 +356,7 @@ class Unit{
       }
     }
     if (cancelled) {
+      if (this.impact?.voice) this.synth?.cancel(this.impact.voice)
       this.impact = null
       this.pose.swing = null
     }
@@ -374,7 +381,13 @@ class Unit{
     wake()
   }
   tune(hz,play=true){
+    this.unhum()
     this.synth?.retune(hz)
+    this.name(hz)
+    if(play)this.hit(.55)
+    if(this.locked)conduct(performance.now())
+  }
+  name(hz){
     values[this.i]=hz;this.index=nearest(hz)
     const note=ladder[this.index]
     const name=(Math.abs(note.hz-hz)>.006?'≈ ':'')+note.name
@@ -384,58 +397,110 @@ class Unit{
     this.btn.ariaLabel='Чаша '+(this.i+1)+', '+name+', '+hzText(hz)+' Гц'
     this.tuning.title='Настроить частоту · '+name+' · '+hzText(hz)+' Гц'
     this.tuning.ariaLabel='Настроить частоту, '+this.btn.ariaLabel
-    if(play)this.hit(.55)
-    if(this.locked)this.sing(.8,.51,performance.now(),true)
   }
   voice(){
     return this.synth??=new Bronze(room,values[this.i],this.i,soundProfile())
   }
-  hit(r,strength=1,auto=false,angle){
-    const t=performance.now()
-    const fixed = angle != null || auto || !this.pose.grip && t - this.pose.seen > 420
-    this.point(fixed ? angle ?? -.4 + this.i * .63 : this.pose.target, t)
-    this.knock(r,strength,auto,false)
+  // Hand a strike to the audio device for the moment `t` of the page.
+  strike(r,strength,angle,t){
+    unlock()
+    return this.voice().hit(Math.min(1,r),strength,angle,Math.max(room.soon,room.clock.audioAt(t)))
   }
-  knock(r,strength,auto,touch){
+  // An immediate strike from the keyboard. The mallet catches up.
+  hit(r,strength=1){
     const t=performance.now()
+    const fixed = !this.pose.grip && t - this.pose.seen > 420
+    this.point(fixed ? this.bearing : this.pose.target, t)
+    this.knock(r,strength,this.strike(r,strength,this.pose.target,t))
+  }
+  get bearing(){return -.4 + this.i * .63}
+  // The contact itself: what the eye sees and what the tape remembers.
+  knock(r,strength,voice,touch=false,auto=false){
+    const t=performance.now(),angle=voice?.angle??this.pose.target
     if(touch&&!reduce)navigator.vibrate?.(7)
     this.pose.strike(strength)
-    studio?.event(this,0,r,strength,auto)
-    unlock();this.voice().hit(Math.min(1,r),strength,this.pose.target)
-    this.energy=Math.min(1,Math.hypot(this.level(t),strength*(.8+.2*r)))
-    this.last=t;this.ring(t)
-    this.ripples.push({t,a:this.pose.target,v:strength})
+    studio?.event(this,0,r,strength,auto,voice?.at,angle)
+    this.ripples.push({t,a:angle,v:strength})
     if(this.ripples.length>3)this.ripples.shift()
     wake()
   }
-  level(t){return this.energy*Math.exp(-Math.max(0,t-this.last)/(3150-terrace.fill*620))}
-  ring(t){this.quietAt=t+this.synth.tail*1000}
-  // Both the metal and the ripples on the water have to come to rest.
-  ringing(t){return t<this.quietAt||this.level(t)>.004}
+  // The water and the light follow the voices themselves, beats included.
+  level(t){return this.synth?clip(this.synth.state.read(room.clock.audioAt(t)).level):0}
+  ringing(t){
+    return !!this.synth&&room.ctx.state==='running'&&room.clock.audioAt(t)<this.synth.state.quietAt
+  }
   // The bowl fell silent by itself. That is not a gesture, so nothing goes
   // on the tape and the next strike continues with the same voice.
-  settle(t){
-    if(this.synth?.tail>.03){
-      // The audio clock stood still for a while, during a call for example.
-      if(room.ctx.state==='running'){this.ring(t);wake()}
+  settle(){
+    if(!this.synth?.state.voices.length||room.ctx.state!=='running')return
+    this.synth.rest()
+    this.synth.state.forget(room.ctx.currentTime)
+    this.ripples=[]
+  }
+  // The hand is leading the pad along the rim right now.
+  sing(v,s){
+    const t=performance.now(),{angle}=this.pose
+    this.sung=t
+    studio?.event(this,1,v,s,false,room.soon,angle)
+    this.voice().rub(v,s,angle)
+    wake()
+  }
+  // Steady singing of a locked bowl or under a held key.
+  hum(now,until){
+    if(this.pose.grip||this.impact||!(this.locked||this.key&&performance.now()-this.key>280)){
+      this.unhum()
       return
     }
-    this.synth?.rest()
-    this.energy=0;this.quietAt=-Infinity;this.ripples=[]
-  }
-  sing(v,s,t,auto=false,angle){
-    if(angle!=null||auto||this.key){
-      const elapsed = clip(t - this.pose.seen, 0, 110)
-      this.point(angle ?? wrapAngle(this.pose.target + elapsed * .00165), t)
+    this.drone??={at:now,angle:this.pose.moving?this.pose.target:this.bearing}
+    const d=this.drone
+    for(d.at=Math.max(d.at,now);d.at<=until;d.at+=stride){
+      announce({at:d.at,drone:true,auto:!!this.locked,line:[0,this.i,1,null,.8,.51,wrapAngle(d.angle)]})
+      d.angle+=circling*stride
     }
-    studio?.event(this,1,v,s,auto)
-    this.sung=t;this.voice().rub(v,s,auto?this.pose.target:this.pose.angle)
-    this.energy=Math.max(this.level(t),v);this.last=t;this.ring(t);wake()
+  }
+  unhum(){
+    if(!this.drone)return
+    this.drone=null
+    withdraw(e=>e.drone&&e.line[1]===this.i)
+  }
+  // Follow the next planned contact with the mallet.
+  expect(entry,t){
+    const hand=this.pose
+    if(!entry||hand.grip||this.impact)return
+    const wait=room.clock.perfAt(entry.at)-t
+    if(wait>rising)return
+    if(hand.hover)this.leaveRim()
+    const angle=this.bearingOf(entry)
+    if(entry.line[2]===0)hand.prepare(angle,strikeGap(entry.line[5]),t,t+wait)
+    else if(this.singingBefore(entry.at)){
+      // Rubs follow each other several frames apart. Glide between them.
+      const {at,angle:from}=this.rubbed
+      hand.aim(wrapAngle(from+wrapAngle(angle-from)*clip(1-wait/1000/(entry.at-at))),t)
+    }else{
+      hand.aim(angle,t)
+      hand.awaited=true
+    }
+    wake()
+  }
+  // A planned rub is heard now.
+  glide(v,s,entry){
+    const angle=this.bearingOf(entry)
+    this.rubbed={at:entry.at,angle}
+    this.pose.awaited=false
+    studio?.event(this,1,v,s,entry.auto!==false,entry.at,angle)
+    wake()
+  }
+  singingBefore(at){return !!this.rubbed&&at-this.rubbed.at<.3&&at>=this.rubbed.at}
+  // The oldest tapes keep no angle. Let the mallet circle by itself.
+  bearingOf({at,line:[,,kind,,,,angle]}){
+    if(angle!=null)return angle
+    return kind===1&&this.singingBefore(at)?wrapAngle(this.rubbed.angle+circling*(at-this.rubbed.at)):this.bearing
   }
   damp(){
+    this.up(true);this.key=0;this.locked=false;this.updateLock();this.drone=null
+    withdraw(e=>e.line[1]===this.i)
     if(this.synth)studio?.event(this,2,0,0,true)
-    this.up(true);this.key=0;this.locked=false;this.updateLock()
-    this.synth?.stop();this.synth=null;this.energy=0;this.last=this.quietAt=-Infinity;this.ripples=[]
+    this.synth?.stop();this.synth=null;this.ripples=[]
     wake()
   }
 }
@@ -444,14 +509,11 @@ function layout(){
   terrace.compose(performance.now())
   wake()
 }
-const chimes=[]
-function cancelChimes(){
-  for(const timer of chimes)clearTimeout(timer)
-  chimes.length=0
-}
+// A chord introduces itself after it is chosen, until the player joins in.
+const cancelChimes=()=>withdraw(e=>e.chime)
 stage.addEventListener('pointerdown',cancelChimes)
 stage.addEventListener('click',cancelChimes)
-function hush(){room?.endPour();studio?.quiet();cancelChimes();contacts.clear();lookDrag=null;preview?.stop();units.forEach(u=>u.damp())}
+function hush(){room?.endPour();studio?.quiet();withdraw();contacts.clear();lookDrag=null;preview?.stop();units.forEach(u=>u.damp())}
 function count(n){
   if(units.length===n)return
   hush();stage.replaceChildren();stage.classList.toggle('many',n>1)

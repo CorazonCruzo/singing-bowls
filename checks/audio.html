@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <title>Проверка звука</title>
 <pre id="report">Рендеринг…</pre>
+<script src="../modes.js"></script>
 <script src="../sound.js"></script>
 <script src="../tape.js"></script>
 <script>
@@ -46,6 +47,102 @@ async function dynamics(){
   if(!(tone>.01 && Math.sqrt(residual/16000)<.001*tone))throw Error('Посторонний шум при пении')
   return 'начало '+onset.toFixed(2)+' дБ · размах '+range.toFixed(1)+' дБ · повторный удар +'+gain.toFixed(1)+' дБ'
 }
+const dB=x=>20*Math.log10(x)
+// A bowl without a room, straight into the output. The knock is left out and
+// the higher singing modes stay in the middle: the model has no noise or pan.
+function bare(ctx,f,id,shape,live){
+  const param={setValueAtTime(){},linearRampToValueAtTime(){},setTargetAtTime(){}}
+  const room={ctx,bus:ctx.destination,live,soon:0,rustle:()=>({g:param,source:{stop(){}}})}
+  const bowl=new Bronze(room,f,id,shape)
+  bowl.position=()=>{};bowl.state.forget=()=>{}
+  return bowl
+}
+// How far the sound of the real nodes is from the model of modes.js. Two
+// seconds are enough: later the oscillators of Firefox drift in phase, by about
+// a thousandth of a radian every second, and only that drift would be measured.
+async function residual(play,live=true,hold=true){
+  const rate=32000,ctx=new OfflineAudioContext(1,2*rate,rate)
+  const own=AudioParam.prototype.cancelAndHoldAtTime
+  if(!hold)delete AudioParam.prototype.cancelAndHoldAtTime
+  let voices
+  try{voices=play((f,id,shape)=>bare(ctx,f,id,{count:1,...shape},live))}
+  finally{if(own)AudioParam.prototype.cancelAndHoldAtTime=own}
+  const sound=(await ctx.startRendering()).getChannelData(0)
+  let error=0,power=0
+  for(let i=0;i<sound.length;i+=3){
+    const v=voices.reduce((sum,voice)=>sum+sampleVoice(voice,i/rate),0)*Math.SQRT1_2
+    // A panner in the middle gives each side an equal share of the power.
+    error+=(sound[i]-v)**2;power+=v*v
+  }
+  if(!(power>1))throw Error('Модель молчит')
+  return 10*Math.log10(error/power)
+}
+async function model(){
+  const strike=make=>{
+    const b=make(144,0,{amount:.62,tool:1})
+    return [b.hit(.9,.95,.3,.1),b.hit(.4,.6,-1,.83),b.hit(1,.9,2,1.2171)]
+  }
+  const sing=(make,last=1.8,then)=>{
+    const b=make(216,1,{amount:.3})
+    for(let t=.1;t<last;t+=.09)b.rub(.5+.3*Math.sin(3*t),.5,t*1.65,t)
+    const {song}=b.state
+    then?.(b);return [song]
+  }
+  const cases={
+    'удары':[strike],
+    'удары в экспорте':[strike,false],
+    'пение':[sing],
+    'пение без cancelAndHold':[sing,true,false],
+    'пение в экспорте':[sing,false],
+    'снятое с плана пение':[make=>sing(make,1.8,b=>b.cut(1.034))],
+    'глушение':[make=>{
+      const b=make(144,2),v=b.hit(1,1,0,.1);b.rub(.8,.5,0,.4)
+      const {song}=b.state;b.stop(.9);return [v,song]
+    }]
+  }
+  const found=[]
+  for(const [name,args] of Object.entries(cases)){
+    const left=await residual(...args)
+    found.push(name+' '+left.toFixed(0))
+    if(!(left<=-50))throw Error('Модель расходится со звуком, '+name+': '+left.toFixed(1)+' дБ')
+  }
+  return 'остаток модели, дБ: '+found.join(' · ')
+}
+// The compressor looks ahead. The clock of the page has to know how far.
+async function latency(){
+  const rate=48000,ctx=new OfflineAudioContext(1,rate,rate),room=new Room(ctx)
+  const src=ctx.createConstantSource(),gain=ctx.createGain()
+  gain.gain.value=0;gain.gain.setValueAtTime(.01,.5)
+  src.connect(gain).connect(room.comp);src.start()
+  room.comp.connect(ctx.destination)
+  const sound=(await ctx.startRendering()).getChannelData(0)
+  const delay=(sound.findIndex(v=>v>.005)-.5*rate)/rate,{delay:known}=new AudioClock(ctx)
+  if(!(Math.abs(delay-known)<.001))throw Error('Задержка компрессора '+(1000*delay).toFixed(2)+' мс')
+  return 'задержка компрессора '+(1000*delay).toFixed(1)+' мс'
+}
+// The first strike after the sound is switched on is as loud as any other.
+async function firstStrike(at,open=room=>room.open()){
+  const rate=48000,ctx=new OfflineAudioContext(1,1.6*rate,rate)
+  // Pass for a live context: the volume glides from zero.
+  Object.defineProperty(ctx,'startRendering',{value:undefined})
+  const room=new Room(ctx);open(room);room.volume(.55)
+  new Bronze(room,144,0,{count:1,amount:.76}).hit(1,.9,.3,at)
+  const sound=(await OfflineAudioContext.prototype.startRendering.call(ctx)).getChannelData(0)
+  const from=Math.round((at+room.clock.delay)*rate)
+  const level=(a,b)=>Math.sqrt(sound.subarray(from+a*48,from+b*48).reduce((s,v)=>s+v*v,0)/(b-a)/48)
+  return [level(0,30),level(30,150),level(150,400)]
+}
+async function warmUp(){
+  const usual=await firstStrike(.8)
+  const loss=async(at,open)=>(await firstStrike(at,open)).map((v,i)=>dB(v/usual[i]))
+  // A pointer strikes at least 50 ms after the press that opened the sound.
+  // A key strikes at once and meets the fade-in of the volume as well.
+  const press=await loss(.05),key=await loss(.006)
+  const plain=await loss(.05,room=>{room.open();room.comp.release.cancelScheduledValues(0);room.comp.release.value=.22})
+  if(!press.every(v=>Math.abs(v)<1.5))throw Error('Первый удар отличается от остальных: '+press)
+  const text=list=>list.map(v=>v.toFixed(1)).join('/')
+  return 'первый удар, дБ: касание '+text(press)+' · клавиша '+text(key)+' · касание без разогрева '+text(plain)
+}
 async function check(){
   const tape={notes:[144,216],shape:{rich:1,pulse:1},ms:2000,events:[
     [0,0,0,144,.83,.91,2.31,.62,1,0],
@@ -63,7 +160,7 @@ async function check(){
   if(!left.some((v,i)=>Math.abs(v-right[i])>.001))throw Error('Нет стерео')
   if(wavFile(audio).size!==44+audio.length*4)throw Error('Размер WAV')
   if(postcard(tape).size<1000)throw Error('Открытка')
-  const measured=await dynamics()
+  const measured=[await dynamics(),await model(),await latency(),await warmUp()].join('\n')
   report.textContent='OK · удар '+attack.toFixed(3)+' · пение '+rub.toFixed(3)+' · глушение · стерео · WAV · HTML\n'+measured
 }
 check().catch(e=>report.textContent=String(e))

@@ -1,128 +1,11 @@
 // Run with node checks/slice0.test.cjs. The whole instrument on a virtual
-// clock, with a minimal page and an audio device that only keeps the time.
+// clock, see instrument.cjs.
 'use strict'
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
-const vm = require('node:vm')
-const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
-const files = ['vendor/geometry.js','scene.js','terrace.js','gesture.js','mallet.js','sound.js',
-  'bowl.js','pointer.js','scores.js','tape.js','studio.js']
-
-class Element {
-  constructor(page) {
-    Object.assign(this, {page,children:[],style:{setProperty() {}},dataset:{},attributes:{},
-      listeners:[],parts:{},text:'',value:'',hidden:false,open:false,validity:{valid:true}})
-    const names = this.names = new Set()
-    this.classList = {
-      add:n => names.add(n), remove:n => names.delete(n), contains:n => names.has(n),
-      toggle(n, on = !names.has(n)) { on ? names.add(n) : names.delete(n) }
-    }
-  }
-  get textContent() { return this.text + this.children.map(c => c.textContent).join('') }
-  set textContent(s) { this.text = String(s); this.children = [] }
-  get innerHTML() { return this.text }
-  set innerHTML(s) { this.textContent = s }
-  get firstElementChild() { return this.querySelector('first') }
-  get lastChild() { return this.querySelector('last') }
-  querySelector(name) { return this.parts[name] ??= new Element(this.page) }
-  querySelectorAll() { return [] }
-  detach(items) { for (const c of items) c.remove() }
-  append(...items) {
-    this.detach(items)
-    for (const c of items) c.parentNode = this
-    this.children.push(...items)
-  }
-  prepend(...items) { this.append(...items); this.children.unshift(...this.children.splice(-items.length)) }
-  replaceChildren(...items) { this.textContent = ''; this.append(...items) }
-  remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this) }
-  setAttribute(name, value) { this.attributes[name] = value }
-  removeAttribute(name) { delete this.attributes[name] }
-  addEventListener(type, fn, capture = false) { this.listeners.push({type,fn,capture}) }
-  closest() { return null }
-  matches() { return false }
-  focus() {}
-  setPointerCapture() {}
-  showModal() { this.open = true }
-  close() { this.open = false; this.onclose?.() }
-  find(label) {
-    for (const c of this.children) {
-      if (c.onclick && c.textContent === label) return c
-      const inner = c.find(label)
-      if (inner) return inner
-    }
-  }
-}
-
-function instrument({storage = {}, hash = ''} = {}) {
-  let now = 1000, serial = 0
-  const jobs = new Map()
-  const later = (fn, ms = 0) => { jobs.set(++serial, {at:now + Math.max(1,ms), fn}); return serial }
-  const elements = {}
-  const document = new Element()
-  Object.assign(document, {hidden:false, fullscreenEnabled:true, body:new Element(),
-    getElementById:id => elements[id] ??= new Element(),
-    createElement:() => new Element()})
-  const any = document.querySelector.bind(document)
-  document.querySelector = name => name === 'dialog[open]' ?
-    Object.values(elements).find(e => e.open) ?? null : any(name)
-  // Capture listeners first, then the rest unless the event was stopped.
-  function fire(type, event = {}) {
-    let stopped = false
-    const e = {type, target:document.body, preventDefault() {}, stopPropagation() { stopped = true }, ...event}
-    for (const l of document.listeners) if (l.capture && l.type === type) l.fn(e)
-    if (stopped) return
-    for (const l of document.listeners) if (!l.capture && l.type === type) l.fn(e)
-    document['on' + type]?.(e)
-  }
-  const param = () => ({value:0, target:null, setValueAtTime(v) { this.value = v; this.set = v },
-    linearRampToValueAtTime() {}, cancelScheduledValues() {},
-    setTargetAtTime(v) { this.target = v }})
-  const contexts = []
-  class AudioContext {
-    constructor() { this.state = 'running'; this.sampleRate = 48000; this.resumed = 0; this.on = []; contexts.push(this) }
-    get currentTime() { return (now - 1000) / 1000 }
-    addEventListener(type, fn) { this.on.push(fn) }
-    become(state) { this.state = state; for (const fn of this.on) fn() }
-    resume() { this.resumed++; return this.refuse ? Promise.reject(Error('gesture')) : Promise.resolve() }
-    createBuffer(channels, length) { return {getChannelData:() => new Float32Array(length)} }
-  }
-  for (const kind of ['Gain','DynamicsCompressor','WaveShaper','Delay','StereoPanner','BiquadFilter','BufferSource','Oscillator']) {
-    AudioContext.prototype['create' + kind] = () => ({
-      connect:next => next, disconnect() {}, addEventListener() {}, start() {}, stop(t) { this.end = t },
-      setPeriodicWave() {}, gain:param(), frequency:param(), Q:param(), pan:param(), delayTime:param(),
-      threshold:param(), ratio:param(), knee:param(), attack:param(), release:param()
-    })
-  }
-  AudioContext.prototype.createPeriodicWave = () => ({})
-  const window = {AudioContext, listeners:{}, addEventListener(type, fn) { this.listeners[type] = fn }}
-  const location = {hash, protocol:'http:', href:'http://localhost/'}
-  const context = vm.createContext({
-    document, window, location, console, AudioContext, performance:{now:() => now}, navigator:{},
-    matchMedia:() => ({matches:false, addEventListener() {}}),
-    localStorage:{getItem:k => storage[k] ?? null, setItem(k, v) { storage[k] = v }},
-    setTimeout:later, clearTimeout:id => jobs.delete(id), clearInterval:id => jobs.delete(id),
-    setInterval:(fn, ms) => later(fn, ms), requestAnimationFrame:fn => later(() => fn(now), 16),
-    Blob:class { constructor(parts) { this.parts = parts } }
-  })
-  for (const name of files) vm.runInContext(read(name), context, {filename:name})
-  const run = code => vm.runInContext(code, context)
-  function advance(ms) {
-    const end = now + ms
-    for (;;) {
-      let next
-      for (const [id, job] of jobs) if (job.at <= end && (!next || job.at < next[1].at)) next = [id, job]
-      if (!next) break
-      jobs.delete(next[0])
-      now = Math.max(now, next[1].at)
-      next[1].fn()
-    }
-    now = end
-  }
-  return {run, advance, fire, window, location, storage, contexts, $:id => elements[id],
-    body:document.body, move:ms => { now += ms }, get now() { return now }}
-}
+const {instrument} = require('./instrument.cjs')
 const space = {code:'Space', key:' '}
+// Seconds until the first bowl falls silent.
+const left = s => s.run('units[0].synth.state.quietAt-room.ctx.currentTime')
 
 // Б1. A strike rings to its natural end. Silence is not a gesture.
 {
@@ -130,22 +13,22 @@ const space = {code:'Space', key:' '}
   s.run('units[0].tune(108,false)')
   s.$('record').onclick()
   s.run('units[0].hit(1,.9)')
-  const [synth, voice] = s.run('[units[0].synth,[...units[0].synth.strikes][0]]')
+  const [synth, voice] = s.run('[units[0].synth,units[0].synth.state.voices[0]]')
   s.advance(20000)
   assert.equal(s.run('units[0].synth'), synth)
-  assert(synth.strikes.has(voice) && synth.tail > 5, 'the voice must be alive after 20 seconds')
+  assert(synth.state.voices.includes(voice) && left(s) > 1, 'the voice must be alive after 20 seconds')
   assert.equal(voice.gate.gain.target, null, 'nobody may fade the voice')
   assert(s.run('frame') > 0, 'the water still moves')
   s.advance(8000)
-  assert.equal(synth.tail, 0)
+  assert(left(s) < 0)
   assert.equal(s.run('frame'), 0, 'frames stop when the bowl is silent')
   assert.equal(s.run('units[0].synth'), synth)
-  s.run('for(let i=0;i<30;i++)units[0].sing(.8,.5,performance.now())')
-  assert(synth.sustain)
-  s.advance(20000)
-  assert(synth.sustain, 'singing also rings after 12 seconds')
-  s.advance(10000)
-  assert.equal(synth.sustain, null, 'a silent bank is released')
+  s.run('for(let i=0;i<30;i++)units[0].sing(.8,.5)')
+  assert(synth.state.song)
+  s.advance(17000)
+  assert(synth.state.song, 'singing also rings until 60 dB below a strike')
+  s.advance(13000)
+  assert.equal(synth.state.song, null, 'a silent bank is released')
   assert.equal(s.run('frame'), 0)
   assert.deepEqual([...s.run('recording.events.map(e=>e[2])')].filter(k => k === 2), [], 'no false damping on the tape')
   // A deliberate damping is still recorded.
@@ -161,16 +44,18 @@ const space = {code:'Space', key:' '}
   s.advance(500)
   s.$('stopRecord').onclick()
   const tape = s.run('tracks[0]')
-  assert(tape.ms > 1000 * s.run('Bronze.ring(0,108)') && tape.ms < 27000)
+  assert(tape.ms > 1000 * s.run('ringTime(0,108)') && tape.ms < 27000)
   assert(s.run('validTape(tracks[0])'))
   const length = (events, stopped) => s.run(`tapeLength(${JSON.stringify(events)},${stopped})`)
   assert.equal(length([[0,0,0,108,1,1],[900,0,2,108,0,0]], 1000), 1400)
   assert.equal(length([[0,0,0,108,1,1]], 60000), 60300)
   assert.equal(length([[1800000,0,0,60,1,1]], 0), 1811000)
-  // The estimate and the voice share one deadline at every pitch.
+  // The estimate and the voice share one deadline at every pitch. The water
+  // rests a little earlier, when the bowl can no longer be heard.
   for (const id of [0,1,2]) for (const f of [60,144,440,1100]) {
-    const [tail, ring] = s.run(`unlock();(()=>{const b=new Bronze(room,${f},${id},{count:3});b.hit(1,1);return [b.tail,Bronze.ring(${id},${f})]})()`)
+    const [tail, ring, quiet] = s.run(`unlock();(()=>{const b=new Bronze(room,${f},${id},{count:3});const v=b.hit(1,1);return [v.end-v.at,ringTime(${id},${f}),b.state.quietAt-v.at]})()`)
     assert(Math.abs(tail - ring) < 1e-9)
+    assert(quiet > .6 * ring && quiet <= ring + 1e-9)
   }
 }
 
@@ -189,7 +74,8 @@ const space = {code:'Space', key:' '}
   s.fire('keydown', space)
   assert(!practice.paused)
   s.advance(1000)
-  assert.equal(s.$('elapsed').textContent, '0:21 / 3:00')
+  // The music starts .6 s after the button, when the mallet has risen.
+  assert.equal(s.$('elapsed').textContent, '0:20 / 3:00')
   // In free play it still silences the bowls.
   s.run("switchMode('play');units[0].hit(1,.9)")
   s.fire('keydown', space)
@@ -217,7 +103,7 @@ const space = {code:'Space', key:' '}
 {
   const s = instrument()
   s.run('startPiece(0)')
-  s.advance(180500)
+  s.advance(181000)
   assert(s.run('practice') && s.run('units.some(u=>u.ringing(performance.now()))'))
   assert.equal(s.$('elapsed').textContent, '3:00 / 3:00')
   assert(!s.$('panel').open)
@@ -234,7 +120,7 @@ const space = {code:'Space', key:' '}
   s.advance(210000)
   assert(s.run('practice.done') && dark() && !s.$('panel').open)
   assert.equal(s.storage['bowls2.pendingRating'], '1')
-  assert.equal(s.run('clockTimer'), 0, 'the scheduler sleeps too')
+  assert.equal(s.run('beat'), 0, 'the scheduler sleeps too')
   s.fire('pointermove', {pointerId:1})
   assert(!dark() && !s.$('panel').open)
   s.advance(3400)
@@ -311,14 +197,14 @@ for (const limit of ['time', 'hits', 'events']) {
   if (limit === 'time') {
     s.advance(179950)
     s.run('units[0].hit(1,.9)')
-    s.advance(100)
+    s.advance(250)
   } else {
     s.run('units[0].hit(1,.9)')
     s.run(limit === 'hits' ? 'recording.hits=600' : 'while(recording.events.length<10999)recording.events.push([0,0,0,144,1,1,0,0,0,0])')
     s.run('units[0].hit(1,.9)')
   }
   assert.equal(s.run('recording'), null, limit)
-  assert(s.run('units[0].synth.tail') > 10, limit)
+  assert(left(s) > 10, limit)
   assert(!s.$('panel').open, limit)
   assert.equal(s.run('tracks.length'), 1)
   if (limit === 'time') assert(s.run('validTape(tracks[0])&&tracks[0].ms') > 200000)

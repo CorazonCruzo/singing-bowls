@@ -1109,7 +1109,7 @@ void main(){
   frag=vec4(col,1.);
 }`
 const mallet=shared+`
-uniform float tool;
+uniform float tool,shown;
 void main(){
   vec3 n=normalize(N),v=normalize(eye-P);
   
@@ -1132,7 +1132,7 @@ void main(){
   }
   if(t>.655&&t<.692)col=honey*(.19+.64*diffuse+1.27*shine+.77*top+.41*fres);
   col+=pearl*fres*.21;
-  frag=vec4(finish(col)*(.43+.57*smoothstep(.0,.126,P.y)),1.);
+  frag=vec4(finish(col)*(.43+.57*smoothstep(.0,.126,P.y)),shown);
 }`
 const drops=shared+`
 uniform float jet;
@@ -1251,8 +1251,8 @@ void main(){
   float shadow=1.;
   for(int j=0;j<3;j++){
     vec4 seat=seats[j];
-    if(seat.z<=0.||starts[j].z>5.)continue;
     vec4 a=starts[j],b=ends[j];
+    if(seat.z<=0.||a.w<=0.)continue;
     vec2 start=a.xy+castDirection()*a.z*seat.z;
     vec2 end=b.xy+castDirection()*b.z*seat.z;
     vec2 tangent=end-start;
@@ -1260,8 +1260,8 @@ void main(){
     float ht=mix(a.z,b.z,u);
     float dst=length(p-start-tangent*u)/seat.z;
     float contact=length(p-mix(a.xy,b.xy,u))/seat.z;
-    shadow*=1.-.82*exp(-ht*2.23-sq(contact/(.099+ht*.34)));
-    shadow*=1.-(.39+.21*day)*exp(-ht-sq(dst/(.136+ht*.39)));
+    shadow*=1.-a.w*.82*exp(-ht*2.23-sq(contact/(.099+ht*.34)));
+    shadow*=1.-a.w*(.39+.21*day)*exp(-ht-sq(dst/(.136+ht*.39)));
   }
   frag=vec4(mix(world,surface.rgb*shadow,surface.a),1.);
 }`
@@ -2007,12 +2007,13 @@ class BowlGL {
         default:gl.uniform1f(loc,v)
       }
     }
-    if(mesh==='stream'){
+    const blended=mesh==='stream'||u.shown<1
+    if(blended){
       gl.enable(gl.BLEND)
       gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
     }
     gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0)
-    if(mesh==='stream')gl.disable(gl.BLEND)
+    if(blended)gl.disable(gl.BLEND)
   }
   render(frame){
     const gl=this.gl
@@ -2315,15 +2316,15 @@ function sceneFrame(units,t,s,w,h){
     const compact=w<h*1.13
     const j=u.i,i=j*4
     if(!u.pose.rest)u.pose.advance(t,s.multi?ensembleRest:compact?narrowRest:wideRest)
-    const active=!s.multi||u.pose.moving
+    const shown=s.multi?u.pose.shown:1,active=shown>0
     const rod=striker(u.pose,s,compact)
     u.geom.rod=rod
-    u.geom.stick=active&&view.depth(rod.tip)>0&&view.depth(rod.end)>0?[view.point(rod.tip),view.point(rod.end)]:null
+    u.geom.stick=shown>.3&&view.depth(rod.tip)>0&&view.depth(rod.end)>0?[view.point(rod.tip),view.point(rod.end)]:null
     const [cx,cz,scale]=place
     deck.seats.splice(i,4,cx,cz,scale,1)
     deck.rear=Math.max(deck.rear,1.38*scale-cz)
     for(const [point,list] of [[rod.tip,deck.starts],[rod.end,deck.ends]]){
-      list.splice(i,4,cx+point.x*scale,cz+point.z*scale,active?point.y:100,0)
+      list.splice(i,4,cx+point.x*scale,cz+point.z*scale,point.y,shown)
     }
     const energy=u.level(t),water=waterY(s.fill),wet=wetRadius(water)
     const knocks=[]
@@ -2356,7 +2357,7 @@ function sceneFrame(units,t,s,w,h){
         }
       }
     }
-    if(active)queue.push(['mallet',{...uniforms,model:rod.model}])
+    if(active)queue.push(['mallet',{...uniforms,model:rod.model,shown}])
     bowls.push(queue)
   }
   const span=[2.56,1.71]
@@ -2499,6 +2500,7 @@ class StillView{
     const [x,y]=view.point(vec(...a.tip)),[ex,ey]=view.point(vec(...a.handle))
     const len=Math.hypot(ex-x,ey-y)
     g.save();g.translate(x,y);g.rotate(Math.atan2(ey-y,ex-x))
+    if(s.multi)g.globalAlpha=u.pose.shown
     if(u.pose.lift<.99){
       g.shadowColor='rgba(0,0,0,'+(1-u.pose.lift)+')'
       g.shadowBlur=r*.06;g.shadowOffsetY=r*.048;g.shadowOffsetX=r*.034
@@ -3098,6 +3100,8 @@ class Mallet {
     this.lift = this.rise = this.wrist = this.turn = 0
     this.pull = this.gap = this.outward = 0
     this.recoil = this.kick = 0
+    this.shown = 0
+    this.awaited = false
   }
   aim(angle, t, pull = 0, direct = false) {
     if (!this.moving) {
@@ -3155,6 +3159,24 @@ class Mallet {
     const arrival = this.flight ? this.flight.start + this.flight.duration : t
     this.swing = {gap, duration, end:Math.max(t + duration, arrival)}
   }
+  // A strike announced ahead of time. Pick the mallet up, draw it back and
+  // reach the rim exactly at `end`, however many frames there are until then.
+  prepare(angle, pull, t, end) {
+    const gap = Math.max(.018, this.gap + this.recoil)
+    const duration = this.swing?.duration ?? 29 + Math.min(52, gap * 142)
+    this.aim(angle, t, pull)
+    this.awaited = true
+    if (end - t > duration) this.swing = null
+    else this.swing = {gap:this.swing?.gap ?? gap, duration, end}
+  }
+  // The announced strike will not come. Put the mallet down in silence.
+  lower(t) {
+    if (this.grip || this.hover || !this.awaited) return
+    this.awaited = false
+    this.swing = null
+    this.pull = 0
+    this.seen = Math.min(this.seen, t - 1450)
+  }
   drop(t,duration=115) {
     if (this.carry) {
       this.carry.start = t
@@ -3163,6 +3185,7 @@ class Mallet {
   }
   land() {
     this.swing = this.flight = this.carry = null
+    this.awaited = false
     this.angle = this.previousTarget = this.target
     this.lift = 1
     this.gap = this.outward = this.kick = this.recoil = 0
@@ -3202,6 +3225,9 @@ class Mallet {
     }
     if (steps) this.previousTarget = this.target
     if(held && this.direct && elapsed>=.1)this.angle+=wrapAngle(this.target-this.angle)
+    // In an ensemble the mallets are put away between phrases. One appears
+    // while it leaves the mat and disappears while it is laid down.
+    this.shown = Math.min(this.shown + elapsed/.14, held || this.carry ? 1 : ease(clip(this.lift*3.2)))
     if (this.flight) {
       this.flight.progress = clip((t - this.flight.start) / this.flight.duration)
       if (this.flight.progress === 1) this.flight = null
@@ -3231,7 +3257,7 @@ class Mallet {
     if (!held && !this.carry && this.lift < .001 && Math.abs(wrapAngle(this.angle - rest.angle)) < .001) {
       this.angle = rest.angle
       this.lift = this.rise = this.speed = this.wrist = this.turn = 0
-      this.gap = this.outward = this.recoil = this.kick = 0
+      this.gap = this.outward = this.recoil = this.kick = this.shown = 0
       this.moving = false
     }
   }
@@ -3282,6 +3308,11 @@ class Mallet {
   }
 }
 ;
+// A bowl as plain numbers, without a page or an audio device. A gesture is
+// first planned here as a voice: which partials, when, how strong and for how
+// long. sound.js builds its nodes from that voice and the water reads the same
+// one, so the eye and the ear cannot drift apart.
+
 // Inácio, Henrique & Antunes, Table I. Each pair is one split mode, Hz.
 // Only the relative positions come from measurements. See MUSIC.md.
 const spectra=[
@@ -3294,11 +3325,261 @@ const colors=[
   [[.33,.119,.043,.011,.004], [3.24,2.54,1.32,.68,.4]],
   [[.30,.101,.067,.029,.009], [2.95,2.3,1.86,.98,.49]]
 ]
+// Seconds. A rub feeds the metal for `hold` and is repeated before it ends.
+const timing={attack:.009,build:.16,hold:.115,fade:.028,cut:.2}
+const hush60=.001 // -60 dB against a full strike
+
+// Every partial of the bowl before a gesture gives it energy.
+function partials(bowl,drift=0){
+  const {id,f,rich,pulse,amount,count}=bowl
+  const response=Math.min(1,Math.pow(220/f,.37))
+  const row=spectra[id],[amps,decay]=colors[id],list=[]
+  for(const [j,[lo,hi]] of row.entries()){
+    const ratio=(lo+hi)/(row[0][0]+row[0][1])
+    const split=Math.min(.8+j*.8,(hi-lo)*2*f/(row[0][0]+row[0][1]))*.72*pulse
+    const base=f*ratio*(1+(j||!count?drift:0))
+    // Keep even the highest notes soft and avoid folding modes past Nyquist.
+    if(base>Math.min(8500,bowl.rate*.46))continue
+    const weight=amps[j]*(j?rich:1)*(j?response/(1+(base/2700)**2):response)
+    const natural=decay[j]*Math.sqrt(response)
+    for(const side of pulse?[-1,1]:[0]){
+      const pitch=base+side*split*.5
+      list.push({j,side,base:pitch,hz:pitch*(j?1+.018*amount:1),
+        level:weight*(side===1?.39:side===0?1.07:1),natural,life:.05+natural*6.5})
+    }
+  }
+  return list
+}
+// Material and water colour everything above the fundamental.
+const colorOf=(bowl,j)=>j&&bowl.count?[.94,1.53,.42][bowl.tool]*(1-.31*bowl.amount):1
+const dampingOf=bowl=>1-.23*bowl.amount
+// How long a strike can ring, in seconds. The fundamental outlives the rest.
+function ringTime(id,f){
+  return .05+colors[id][1][0]*Math.sqrt(Math.min(1,Math.pow(220/f,.37)))*6.5
+}
+
+// Every strike has a separate envelope and phase, including on the same note.
+function planHit(bowl,at,{r,force,angle}){
+  at=bowl.snap(at)
+  const phase=bowl.count?bowl.phaseAt(at):0
+  const parts=partials(bowl,.0012*Math.sin(bowl.index*2.4))
+  for(const p of parts){
+    const brightness=bowl.count&&p.j?.46+.74*force:1
+    p.peak=force*p.level*brightness*colorOf(bowl,p.j)*(p.j?.18+.82*r*r:.81+.17*r)
+    p.phase=p.j?0:phase
+    p.attack=timing.attack
+    p.tau=p.natural*dampingOf(bowl)
+  }
+  return {at,angle,force,phase,f:bowl.f,index:bowl.index,parts,end:at+parts[0].life}
+}
+// The continuous voice has its own bank so a strike never resets the singing.
+function planSong(bowl,at){
+  const parts=partials(bowl)
+  for(const p of parts)Object.assign(p,{phase:0,lines:[]})
+  return {at:bowl.snap(at),phase:0,f:bowl.f,parts,song:true,touches:[],end:Infinity}
+}
+// Excite resonances alone. The moving point of contact changes the mix of
+// partials smoothly, without a broadband friction loop.
+function planRub(bowl,song,at,{force,speed,angle}){
+  at=bowl.snap(at)
+  return {at,until:at+timing.hold,force,angle,damping:dampingOf(bowl),
+    targets:song.parts.map(p=>{
+      const color=p.j&&angle!=null?1+.18*Math.cos((p.j+2)*angle):1
+      return p.level*force*[1,.34,.11,.035,.014][p.j]*color*colorOf(bowl,p.j)*(p.j?.55+speed*.85:1.19)
+    })}
+}
+
+// The latest entry of a list in time that has already begun.
+function current(list,t){
+  let from=0,to=list.length
+  while(from<to){
+    const i=(from+to)>>1
+    if(list[i].at<=t)from=i+1
+    else to=i
+  }
+  return list[from-1]
+}
+// Envelope of one partial, before a hand on the metal damps the voice.
+function envelope(voice,p,t){
+  if(voice.song){
+    const line=current(p.lines,t)
+    if(!line)return 0
+    const {at,from,to,tau}=line
+    return to+(from-to)*Math.exp((at-t)/tau)
+  }
+  const dt=t-voice.at
+  if(dt<0||dt>p.life)return 0
+  return dt<p.attack?p.peak*dt/p.attack:p.peak*Math.exp((p.attack-dt)/p.tau)
+}
+function damping(voice,t){
+  if(voice.fade==null||t<=voice.fade)return 1
+  return t<voice.fade+timing.cut?Math.exp((voice.fade-t)/timing.fade):0
+}
+// The sound pressure of a voice at one instant. Used to compare the model
+// with the nodes in checks/audio.html.
+function sampleVoice(voice,t){
+  if(t<voice.at||t>voice.end)return 0
+  const dim=damping(voice,t)
+  return voice.parts.reduce((sum,p)=>sum+envelope(voice,p,t)*dim*
+    Math.sin(2*Math.PI*p.hz*(t-voice.at)+p.phase),0)
+}
+// Four antinodes stand around the rim, so angles repeat every quarter turn.
+const quarter=a=>Math.atan2(Math.sin(4*a),Math.cos(4*a))/4
+
+class BowlState{
+  constructor(id,f,{rich=1,pulse=1,amount=0,tool=0,count=0}={},rate=48000){
+    Object.assign(this,{id,f,rich,pulse,amount,tool,count,rate})
+    this.voices=[];this.song=null;this.index=0
+  }
+  // A partial starts at zero exactly on a sample, as its oscillator does.
+  snap(t){return Math.round(t*this.rate)/this.rate}
+  get strikes(){return this.voices.filter(v=>!v.song)}
+  // Voices that nobody has damped before this moment.
+  heard(t){return this.voices.filter(v=>v.at<=t&&v.end>t&&!(v.fade<=t))}
+  add(voice){
+    this.voices.push(voice)
+    if(voice.song)this.song=voice
+    else this.index=voice.index+1
+    return voice
+  }
+  // Estimate the fundamental still ringing at the instant of contact.
+  // If the next impulse would nearly cancel it, start that pair in
+  // quadrature. Never change the phase or envelope of an earlier hit.
+  phaseAt(t){
+    let x=0,y=0
+    for(const v of this.voices){
+      if(v.song||v.f!==this.f||v.at>t||v.end<=t||v.fade<=t)continue
+      const dt=t-v.at
+      for(const p of v.parts){
+        if(p.j)break
+        const a=2*Math.PI*p.base*dt+v.phase
+        const level=p.peak*Math.exp(-dt/p.tau)
+        x+=level*Math.cos(a)
+        y+=level*Math.sin(a)
+      }
+    }
+    if(x>=-.35*Math.hypot(x,y))return 0
+    return y<0?-Math.PI/2:Math.PI/2
+  }
+  // Write a rub into the singing voice. It replaces everything later.
+  rub(plan){
+    const {at,until}=plan,{parts,touches}=this.song
+    for(const [i,p] of parts.entries()){
+      const from=envelope(this.song,p,at),to=plan.targets[i]
+      while(p.lines.at(-1)?.at>=at)p.lines.pop()
+      const top=to+(from-to)*Math.exp((at-until)/timing.build)
+      p.lines.push({at,from,to,tau:timing.build},{at:until,from:top,to:0,tau:p.natural*plan.damping})
+    }
+    while(touches.at(-1)?.at>=at)touches.pop()
+    touches.push(plan)
+  }
+  // Drop everything planned after this moment. What already sounds rings on.
+  cancelAfter(t){
+    for(const v of this.voices.filter(v=>v.at>t))this.cancel(v)
+    this.cut(t)
+  }
+  // The same for singing alone. A rub in progress ends by itself as if no
+  // other had been planned.
+  cut(t){
+    if(this.song?.at>t)this.cancel(this.song)
+    const touches=this.song?.touches
+    if(!(touches?.at(-1).at>t))return
+    this.rub(current(touches,t))
+  }
+  cancel(voice){
+    this.voices=this.voices.filter(v=>v!==voice)
+    if(this.song===voice)this.song=null
+    if(!voice.song)this.index=Math.min(this.index,voice.index)
+  }
+  // A hand on the metal. Voices planned for later never start.
+  damp(t){
+    for(const v of this.voices)if(v.at>t)this.cancel(v)
+    for(const v of this.heard(t))this.release(v,t)
+  }
+  release(voice,t){
+    voice.fade=Math.min(voice.fade??Infinity,t)
+    voice.end=Math.min(voice.end,voice.fade+timing.cut)
+    if(this.song===voice)this.song=null
+  }
+  // Release the memory of what can no longer be heard.
+  forget(t){
+    this.voices=this.voices.filter(v=>v.end>t)
+    const song=this.song
+    if(!song)return
+    for(const p of song.parts)while(p.lines[1]?.at<=t)p.lines.shift()
+    while(song.touches[1]?.at<=t)song.touches.shift()
+  }
+  // Loudness of a full strike on this note: of the pair and of everything.
+  get full(){
+    const key=[this.f,this.pulse,this.rich].join()
+    if(this.fullKey!==key){
+      this.fullKey=key
+      const parts=partials(this),sum=list=>list.reduce((s,p)=>s+p.level,0)
+      this.fullStrike={pair:.98*sum(parts.filter(p=>!p.j)),all:sum(parts)}
+    }
+    return this.fullStrike
+  }
+  // When the sum of the envelopes falls 60 dB below a full strike.
+  get quietAt(){
+    const limit=hush60*this.full.all
+    return this.voices.reduce((latest,v)=>{
+      const [p]=v.parts,line=p.lines?.at(-1)
+      const start=v.song?line?.at??v.at:v.at+p.attack
+      const sum=v.parts.reduce((s,q)=>s+(v.song?q.lines.at(-1)?.from??0:q.peak),0)
+      const tau=v.song?line?.tau??0:p.tau
+      return Math.max(latest,Math.min(v.end,start+tau*Math.log(Math.max(1,sum/limit))))
+    },-Infinity)
+  }
+  // The bowl at one moment of the audio clock.
+  //   peak     all envelopes added up, without beats, 1 is a full strike
+  //   level    the fundamental with its real beats, 1 is a full strike
+  //   antinode bearing of a crest of the standing wave, within a quarter turn
+  //   contrast 0 when the crest moves all around, 1 for a clear standing wave
+  //   contact  how firmly the mallet feeds the metal right now
+  //   quietAt  when the bowl falls silent if nobody touches it again
+  read(t){
+    let peak=0,x=0,y=0,contact=0,touch=null,song
+    // Complex amplitudes of the two shapes cos 2θ and sin 2θ.
+    const c=[0,0],s=[0,0]
+    for(const v of this.voices){
+      if(t<v.at||t>=v.end)continue
+      const dim=damping(v,t)
+      if(v.song){
+        song=current(v.touches,t)
+        if(t<song?.until&&dim===1){
+          touch=song
+          contact=Math.max(contact,touch.force)
+        }
+      }else if(t<v.at+.034)contact=Math.max(contact,v.force)
+      const angle=v.song?song?.angle:v.angle
+      for(const p of v.parts){
+        const level=envelope(v,p,t)*dim
+        peak+=level
+        if(p.j)continue
+        const phase=2*Math.PI*p.hz*(t-v.at)+p.phase
+        const re=level*Math.cos(phase),im=level*Math.sin(phase)
+        x+=re;y+=im
+        // The unequal pair adds up to a crest under the mallet at contact.
+        const axis=2*((angle??0)-(this.pulse?.5*Math.atan(.39):0))
+        const k=p.side===1?-Math.sin(axis):Math.cos(axis)
+        const n=p.side===1?Math.cos(axis):Math.sin(axis)
+        c[0]+=k*re;c[1]+=k*im;s[0]+=n*re;s[1]+=n*im
+      }
+    }
+    const a2=c[0]**2+c[1]**2,b2=s[0]**2+s[1]**2,cross=2*(c[0]*s[0]+c[1]*s[1])
+    const {pair,all}=this.full,sum=a2+b2
+    return {peak:peak/all,level:Math.hypot(x,y)/pair,contact,
+      antinode:touch?quarter(touch.angle??0):sum?Math.atan2(cross,a2-b2)/4:0,
+      contrast:touch?1:sum?Math.hypot(a2-b2,cross)/sum:0,quietAt:this.quietAt}
+  }
+}
+;
+// Audio nodes for the voices planned in modes.js.
 class Room {
   constructor(context){
     this.ctx=context
     const c=context, bus=this.bus=c.createGain()
-    const comp=c.createDynamicsCompressor()
+    const comp=this.comp=c.createDynamicsCompressor()
     comp.threshold.value=-10;comp.ratio.value=2.6;comp.knee.value=8
     comp.attack.value=.008;comp.release.value=.22
     const master=this.master=c.createGain()
@@ -3325,10 +3606,24 @@ class Room {
       channel[j]=seed/2147483648-1
     }
   }
-  space(place){
+  // A room that plays now, unlike an export. The compressor of Chromium takes
+  // its own empty meter for a loud sound and starts ducked. A short release
+  // lets it recover before the first strike. In Firefox this changes nothing.
+  open(){
+    this.live=true
+    this.clock=new AudioClock(this.ctx)
+    this.comp.release.value=.001
+    this.comp.release.setValueAtTime(.22,.015)
+    return this
+  }
+  // The earliest moment that still leaves the whole attack in the future.
+  get soon(){return this.ctx.currentTime+(this.live?.006:0)}
+  space(place,at=this.ctx.currentTime){
     if(place===this.place)return
     this.place=place
-    this.wet.gain.setTargetAtTime([.049,.079,.009][place]??0,this.time??this.ctx.currentTime,.04)
+    // A stopped tape may have planned another place for later.
+    if(this.live)this.wet.gain.cancelScheduledValues(at)
+    this.wet.gain.setTargetAtTime([.049,.079,.009][place]??0,at,.04)
   }
   rustle(output,frequency,t){
     const c=this.ctx,source=c.createBufferSource(),filter=c.createBiquadFilter(),v=c.createGain()
@@ -3365,179 +3660,323 @@ class Room {
   }
 }
 
-// Every strike has a separate envelope and phase, including on the same note.
-// The continuous voice has its own bank so a strike never resets the singing.
+// The page and the audio device keep separate clocks. Compare them on every
+// frame to know which moment of the music is being heard at a moment of the
+// page, and the other way round.
+class AudioClock{
+  constructor(ctx){
+    this.ctx=ctx;this.marks=[];this.offset=null
+    // The compressor looks ahead by this much. See checks/audio.html.
+    this.delay=.006
+  }
+  reset(){this.marks.length=0;this.offset=null}
+  sample(t=performance.now()){
+    const c=this.ctx
+    if(c.state!=='running'){this.reset();return}
+    const behind=c.currentTime-t/1000
+    let offset=behind-(c.outputLatency||c.baseLatency||0)
+    // The timestamp already counts the way to the loudspeaker. Some devices
+    // return zeros or another time base, then trust the latency instead.
+    const {contextTime,performanceTime}=c.getOutputTimestamp?.()??{}
+    if(contextTime>0&&performanceTime>0){
+      const measured=contextTime-performanceTime/1000
+      if(behind-measured>-.02&&behind-measured<1)offset=measured
+    }
+    if(this.offset!=null&&Math.abs(offset-this.offset)>.05)this.reset()
+    this.marks.push(offset)
+    if(this.marks.length>16)this.marks.shift()
+    this.offset=[...this.marks].sort((a,b)=>a-b)[this.marks.length>>1]
+  }
+  audioAt(t){
+    if(this.ctx.state!=='running')return this.ctx.currentTime
+    if(this.offset==null)this.sample()
+    return t/1000+this.offset-this.delay
+  }
+  perfAt(at){
+    if(this.offset==null)this.sample()
+    return 1000*(at+this.delay-(this.offset??0))
+  }
+}
+
+// Builds the voices of one bowl and keeps them in step with its state.
 class Bronze {
   constructor(room,f,id=0,shape={}){
-    this.id=id;this.shape=shape
-    this.c=room.ctx;this.room=room;this.f=f
-    this.amount=shape.amount??0;this.tool=shape.tool??0;this.count=shape.count??0
-    this.strikes=new Set();this.sustain=null;this.index=0
+    this.c=room.ctx;this.room=room
+    this.state=new BowlState(id,f,shape,room.ctx.sampleRate)
   }
-  get now(){return this.room.time??this.c.currentTime}
-  // How long a strike rings, in seconds. The fundamental outlives the rest.
-  static ring(id,f){
-    return .05+colors[id][1][0]*Math.sqrt(Math.min(1,Math.pow(220/f,.37)))*6.5
-  }
-  // Seconds until the last of the current voices falls silent.
-  get tail(){
-    let end=this.sustain?.until??0
-    for(const v of this.strikes)end=Math.max(end,v.until)
-    return Math.max(0,end-this.now)
-  }
-  material(amount,tool){
-    if(amount===this.amount&&tool===this.tool)return
-    this.amount=amount;this.tool=tool
-    for(const voice of [...this.strikes,this.sustain]){
-      if(!voice)continue
+  get f(){return this.state.f}
+  material(amount,tool,t=this.c.currentTime){
+    const s=this.state
+    if(amount===s.amount&&tool===s.tool)return
+    s.amount=amount;s.tool=tool
+    for(const voice of [...s.strikes,s.song]){
+      if(!voice||voice.fade<=t||voice.end<=t)continue
       for(const p of voice.parts){
-        if(p.ratio!==1)p.osc.frequency.setTargetAtTime(p.base*(1+.018*amount),this.now,.12)
+        if(p.j)p.osc.frequency.setTargetAtTime(p.base*(1+.018*amount),t,.12)
       }
     }
   }
-  tone(p){
-    return p.ratio===1?1:[.94,1.53,.42][this.tool]*(1-.31*this.amount)
-  }
-  // Estimate the fundamental still ringing at the instant of contact.
-  // If the next impulse would nearly cancel it, start that pair in
-  // quadrature. Never change the phase or envelope of an earlier hit.
-  strikePhase(t){
-    let x=0,y=0
-    for(const v of this.strikes){
-      if(v.f!==this.f)continue
-      const dt=t-v.start
-      for(const p of v.parts){
-        if(p.ratio!==1)break
-        const a=2*Math.PI*p.base*dt+v.phase
-        const level=p.peak*Math.exp(-dt/v.decay)
-        x+=level*Math.cos(a)
-        y+=level*Math.sin(a)
-      }
-    }
-    if(x>=-.35*Math.hypot(x,y))return 0
-    return y<0?-Math.PI/2:Math.PI/2
-  }
-  bank(singing,t){
-    const c=this.c,gate=c.createGain(),out=c.createStereoPanner()
-    out.pan.value=this.count>1?(this.id/(this.count-1)-.5)*.46:0
+  build(voice){
+    const c=this.c,{id,count}=this.state,t=voice.at
+    const gate=voice.gate=c.createGain(),out=voice.out=c.createStereoPanner()
+    out.pan.value=count>1?(id/(count-1)-.5)*.46:0
     out.connect(gate).connect(this.room.bus)
     // The body stays in place. Only the knock or the higher singing
     // modes follow the contact around the bowl.
-    const pad=this.count?c.createStereoPanner():null
+    const pad=voice.pad=count?c.createStereoPanner():null
     if(pad){
       pad.pan.value=out.pan.value
       pad.connect(gate)
     }
-    const phase=singing||!this.count?0:this.strikePhase(t)
-    const parts=[],f=this.f
-    const drift=singing?0:.0012*Math.sin(this.index++*2.4)
-    const response=Math.min(1,Math.pow(220/f,.37))
-    const row=spectra[this.id], [amps,decay]=colors[this.id]
-    const {rich=1,pulse=1}=this.shape
-    for(const [j,[lo,hi]] of row.entries()){
-      const ratio=(lo+hi)/(row[0][0]+row[0][1])
-      const amp=amps[j]*(j?rich:1),tau=decay[j],bow=[1,.34,.11,.035,.014][j]
-      const split=Math.min(.8+j*.8,(hi-lo)*2*f/(row[0][0]+row[0][1]))*.72*pulse
-      const base=f*ratio*(1+(j||!this.count ? drift : 0))
-      // Keep even the highest notes soft and avoid folding modes past Nyquist.
-      if(base>Math.min(8500,c.sampleRate*.46))continue
-      for(const side of pulse?[-1,1]:[0]){
-        const osc=c.createOscillator(),gain=c.createGain()
-        if(!j&&phase){
-          // Share the two single-harmonic waves across all bowls.
-          const waves=this.room.waves??={}
-          waves[phase]??=c.createPeriodicWave(Float32Array.of(0,Math.sign(phase)),new Float32Array(2),{disableNormalization:true})
-          osc.setPeriodicWave(waves[phase])
-        }
-        const pitch=base+side*split*.5
-        osc.frequency.value=pitch*(j?1+.018*this.amount:1)
-        gain.gain.value=0
-        osc.connect(gain).connect(singing&&j&&pad?pad:out);osc.start(t)
-        const weight=ratio===1?response:response/(1+(base/2700)**2)
-        parts.push({osc,base:pitch,g:gain.gain,level:amp*weight*(side===1?.39:side===0?1.07:1),tau:tau*Math.sqrt(response),bow,ratio,j})
+    for(const p of voice.parts){
+      const osc=p.osc=c.createOscillator(),gain=c.createGain()
+      if(p.phase){
+        // Share the two single-harmonic waves across all bowls.
+        const waves=this.room.waves??={}
+        waves[p.phase]??=c.createPeriodicWave(Float32Array.of(0,Math.sign(p.phase)),new Float32Array(2),{disableNormalization:true})
+        osc.setPeriodicWave(waves[p.phase])
       }
+      osc.frequency.value=p.hz
+      gain.gain.value=0
+      osc.connect(gain).connect(voice.song&&p.j&&pad?pad:out);osc.start(t)
+      p.g=gain.gain
     }
-    const voice={parts,gate,out,pad,f,start:t,phase,until:Infinity}
-    parts[0].osc.onended=()=>{
-      this.strikes.delete(voice)
-      pad?.disconnect();out.disconnect();gate.disconnect()
-    }
+    voice.parts[0].osc.onended=()=>this.dismantle(voice)
     return voice
+  }
+  dismantle(voice){
+    voice.pad?.disconnect();voice.out.disconnect();voice.gate.disconnect()
   }
   position(voice,angle,t){
     if(!voice.pad||angle==null)return
-    const pan=voice.out.pan.value+Math.cos(angle)*(this.count>1?.12:.24)
-    voice.pad.pan.setTargetAtTime(pan,t,voice===this.sustain ? .045 : .001)
+    const pan=voice.out.pan.value+Math.cos(angle)*(this.state.count>1?.12:.24)
+    voice.pad.pan.setTargetAtTime(pan,t,voice.song ? .045 : .001)
   }
-  hit(r,strength=1,angle){
-    const t=this.now
-    for(const v of this.strikes)if(v.until<=t)this.strikes.delete(v)
-    if(this.strikes.size>=12)this.fade(this.strikes.values().next().value)
-    const voice=this.bank(false,t)
-    if(this.count){
+  hit(r,strength=1,angle,at=this.room.soon){
+    const s=this.state
+    s.forget(this.room.live?Math.min(at,this.c.currentTime-1):at)
+    const ringing=s.heard(at).filter(v=>!v.song)
+    if(ringing.length>=12)this.fade(ringing[0],at)
+    const voice=s.add(planHit(s,at,{r,force:strength,angle})),t=voice.at
+    this.build(voice)
+    if(s.count){
       this.position(voice,angle,t)
-      const knock=this.room.rustle(voice.pad,[870,1730,510][this.tool],t)
-      const end=t+[.034,.024,.042][this.tool]
+      const knock=this.room.rustle(voice.pad,[870,1730,510][s.tool],t)
+      const end=t+[.034,.024,.042][s.tool]
       knock.g.setValueAtTime(0,t)
-      knock.g.linearRampToValueAtTime(strength*[.076,.15,.036][this.tool],t+.001)
+      knock.g.linearRampToValueAtTime(strength*[.076,.15,.036][s.tool],t+.001)
       knock.g.setTargetAtTime(0,t+.001,(end-t)/6)
       knock.source.stop(end)
     }
-    voice.decay=voice.parts[0].tau*(1-.23*this.amount)
-    voice.until=t+Bronze.ring(this.id,this.f)
-    this.strikes.add(voice)
     for(const p of voice.parts){
-      const brightness=this.count&&p.j ? .46+.74*strength : 1
-      p.peak=strength*p.level*brightness*(this.count?this.tone(p):1)*(p.ratio===1?.81+.17*r:.18+.82*r*r)
       p.g.setValueAtTime(0,t)
-      p.g.linearRampToValueAtTime(p.peak,t+.009)
-      p.g.setTargetAtTime(0,t+.009,p.tau*(1-.23*this.amount))
-      p.osc.stop(t+.05+p.tau*6.5)
+      p.g.linearRampToValueAtTime(p.peak,t+p.attack)
+      p.g.setTargetAtTime(0,t+p.attack,p.tau)
+      p.osc.stop(t+p.life)
     }
+    return voice
   }
-  rub(v,speed,angle){
-    const t=this.now
-    this.sustain??=this.bank(true,t)
-    this.position(this.sustain,angle,t)
-    this.sustain.until=t+.115+Bronze.ring(this.id,this.f)
-    for(const p of this.sustain.parts){
-      // Excite resonances alone. The moving point of contact changes
-      // the mix of partials smoothly, without a broadband friction loop.
-      const color=p.j&&angle!=null?1+.18*Math.cos((p.j+2)*angle):1
-      const target=p.level*v*p.bow*color*(this.count?this.tone(p):1)*(p.ratio===1?1.19:.55+speed*.85)
-      p.g.cancelScheduledValues(t)
+  rub(force,speed,angle,at=this.room.soon){
+    const s=this.state
+    s.forget(this.room.live?Math.min(at,this.c.currentTime-1):at)
+    if(at<s.song?.at)this.cancel(s.song)
+    const song=s.song??this.build(s.add(planSong(s,at)))
+    const plan=planRub(s,song,at,{force,speed,angle}),t=plan.at
+    this.position(song,angle,t)
+    s.rub(plan)
+    for(const [i,p] of song.parts.entries()){
+      this.hold(p,t)
       // At time zero cancellation can also remove the initial gain in
       // Firefox. Start every partial from silence, including on export.
-      if(t===this.sustain.start)p.g.setValueAtTime(0,t)
-      p.g.setTargetAtTime(target,t,.16)
-      p.g.setTargetAtTime(0,t+.115,p.tau*(1-.23*this.amount))
+      if(t===song.at)p.g.setValueAtTime(0,t)
+      p.g.setTargetAtTime(plan.targets[i],t,timing.build)
+      p.g.setTargetAtTime(0,plan.until,p.natural*plan.damping)
+    }
+    return plan
+  }
+  // Clear the plans of a singing partial from this moment. A tape clears them
+  // before anything sounds. Live, the current level has to be held as well.
+  // Without cancelAndHoldAtTime (Firefox) it comes from the model.
+  hold(p,t){
+    if(!this.room.live)p.g.cancelScheduledValues(t)
+    else if(p.g.cancelAndHoldAtTime)p.g.cancelAndHoldAtTime(t)
+    else{
+      p.g.cancelScheduledValues(t)
+      p.g.setValueAtTime(envelope(this.state.song,p,t),t)
     }
   }
-  fade(voice){
-    this.strikes.delete(voice)
-    const t=this.now
-    voice.gate.gain.setTargetAtTime(0,t,.028)
-    for(const p of voice.parts)p.osc.stop(t+.2)
+  // Take back the singing planned after this moment without a click.
+  cut(t=this.c.currentTime){
+    const s=this.state,song=s.song
+    if(song?.at>t){this.cancel(song,t);return}
+    if(!(song?.touches.at(-1).at>t))return
+    s.cut(t)
+    const {until,damping,targets}=song.touches.at(-1)
+    song.pad?.pan.cancelScheduledValues(t)
+    for(const [i,p] of song.parts.entries()){
+      this.hold(p,t)
+      if(t<until)p.g.setTargetAtTime(targets[i],t,timing.build)
+      p.g.setTargetAtTime(0,Math.max(t,until),p.natural*damping)
+    }
   }
-  retune(hz){
-    if(this.sustain)this.fade(this.sustain)
-    this.sustain=null
-    this.f=hz
+  // A planned strike disappears without a sound, a started one fades.
+  cancel(voice,t=this.c.currentTime){
+    if(voice.at<=t){this.fade(voice,t);return}
+    this.state.cancel(voice)
+    for(const p of voice.parts)p.osc.stop(t)
+    this.dismantle(voice)
   }
-  stop(){
-    for(const voice of this.strikes)this.fade(voice)
-    this.rest()
+  fade(voice,t=this.c.currentTime){
+    this.state.release(voice,t)
+    voice.gate.gain.setTargetAtTime(0,t,timing.fade)
+    for(const p of voice.parts)p.osc.stop(t+timing.cut)
+  }
+  retune(hz,t){
+    if(this.state.song)this.fade(this.state.song,t)
+    this.state.f=hz
+  }
+  stop(t=this.c.currentTime){
+    for(const v of this.state.voices)if(v.at>t)this.cancel(v,t)
+    for(const v of this.state.heard(t))if(!v.song)this.fade(v,t)
+    this.rest(t)
   }
   // Release the singing bank. Strikes stop by themselves.
-  rest(){
-    if(this.sustain)this.fade(this.sustain)
-    this.sustain=null
+  rest(t){
+    if(this.state.song)this.fade(this.state.song,t)
   }
+}
+// One line of a tape on the audio clock, for an export and for the live
+// bowls: [ms, bowl, strike/rub/damp, Hz, radius/pressure, level/speed,
+// (angle, water, mallet, scene)]. Without Hz the bowl keeps its note.
+function perform(hall,voices,[,i,kind,f,a,b,angle,amount,tool,place],at){
+  if(amount!==undefined){
+    hall.space(place,at)
+    for(const voice of voices)voice.material(amount,tool,at)
+  }
+  const v=voices[i]
+  if(f&&v.f!==f)v.retune(f,at)
+  if(kind===0)return v.hit(a,b,angle,at)
+  if(kind===1)return v.rub(a,b,angle,at)
+  v.stop(at)
+  v.state.index=0
+}
+;
+'use strict'
+// Everything the bowls do without a hand: a practice, a reply, a tape, a
+// locked bowl. Each step is one line of a tape with a time on the audio clock.
+// The mallet starts to rise first, then the sound is handed to the audio
+// device, and the contact is seen and written down at the moment it is heard.
+// A busy page can be late with the picture but not with the music.
+const rising=600                 // ms from the first movement to the contact
+const booking=.4                 // s of sound the device always has in hand
+const longest=75,crowd=32        // a hidden page: seconds and notes
+const limit=2600                 // lines, enough for three singing bowls
+const stride=.09                 // s between the rubs of steady singing
+const circling=1.65              // rad/s of an unattended mallet
+const plan=[]
+
+// {at, line, note, ...}. `begins` marks a strike or the first rub of a song.
+function announce(entry){
+  let i=plan.length
+  while(i&&plan[i-1].at>entry.at)i--
+  plan.splice(i,0,entry)
+  keepTime()
+}
+// How far ahead sound is booked. Timers of a hidden page may sleep for a
+// minute, so give the device much more, within reason.
+const reach=()=>document.hidden?longest:booking
+// Take back what has not been heard yet, all of it or a part. Entries that
+// the device has already begun are finished as played. Returns the rest.
+function withdraw(which=()=>true){
+  if(!room)return []
+  const now=room.ctx.currentTime,t=performance.now()
+  const gone=[],begun=[]
+  for(const entry of plan.splice(0)){
+    if(!which(entry))plan.push(entry)
+    else if(entry.booked&&entry.at<=now)begun.push(entry)
+    else gone.push(entry)
+  }
+  for(const entry of begun)contact(entry,t)
+  for(const u of units){
+    if(!gone.some(e=>e.line[1]===u.i))continue
+    const booked=gone.filter(e=>e.booked&&e.line[1]===u.i)
+    for(const e of booked)if(e.line[2]===0)u.synth?.cancel(e.voice,now)
+    if(booked.some(e=>e.line[2]===1)){
+      // Another source may still be singing on the same bowl. Book it anew.
+      u.synth?.cut(now)
+      for(const e of plan)if(e.at>now&&e.line[1]===u.i&&e.line[2]===1)e.booked=false
+    }
+    u.pose.lower(t)
+  }
+  if(gone.length)wake()
+  return gone
+}
+function book(entry,now){
+  const {line}=entry
+  entry.booked=true
+  entry.at=Math.max(entry.at,now+.006)
+  entry.voice=perform(room,units.map(u=>u.voice()),line,entry.at)
+  // A practice leaves the note to the bowl. Keep the one that sounds.
+  line[3]||=units[line[1]].synth.f
+}
+function contact(entry,t){
+  const {line}=entry,[,i,kind,f,a,b]=line,u=units[i]
+  if(entry.note)entry.note.begun=true
+  if(line.length===10)studio?.scene(line)
+  if(values[i]!==f)u.name(f)
+  if(kind===0){
+    if(!u.pose.grip){
+      u.pose.aim(u.bearingOf(entry),t)
+      if(!u.pose.touching)u.pose.land()
+    }
+    u.knock(a,b,entry.voice,false,true)
+  }
+  if(kind===1)u.glide(a,b,entry)
+  if(kind===2){
+    u.pose.lower(t);u.ripples=[]
+    studio?.event(u,2,0,0,true,entry.at)
+  }
+}
+// Called on every frame and by a timer while anything is planned.
+function conduct(t){
+  if(!room||room.ctx.state!=='running')return
+  const {clock,ctx}=room,now=ctx.currentTime
+  clock.sample(t)
+  const until=now+Math.max(reach(),rising/1000+.15)
+  studio?.feed(now,until)
+  for(const u of units)u.hum(now,until)
+  // A page that froze for longer than the booked sound goes on from the place
+  // where the music stopped. Nothing is skipped or played in one heap.
+  const next=plan.find(e=>!e.booked),late=next?.at<now?now+.05-next.at:0
+  if(late){
+    for(const e of plan)if(!e.booked)e.at+=late
+    for(const u of units)if(u.drone)u.drone.at+=late
+    studio?.delay(late)
+  }
+  let notes=0
+  for(const [i,entry] of plan.entries()){
+    if(entry.at>now+reach()||i>=limit||(notes+=entry.begins?1:0)>crowd)break
+    if(!entry.booked)book(entry,now)
+  }
+  const heard=clock.audioAt(t)
+  while(plan[0]?.booked&&plan[0].at<=heard)contact(plan.shift(),t)
+  if(!document.hidden)for(const u of units)u.expect(plan.find(e=>e.line[1]===u.i&&e.line[2]<2),t)
+}
+let beat=0
+function keepTime(){
+  if(!beat)beat=setTimeout(()=>{
+    beat=0
+    const t=performance.now()
+    conduct(t)
+    studio?.tick()
+    if(plan.length||units.some(u=>u.locked||u.key)||studio?.busy())keepTime()
+  },100)
 }
 ;
 'use strict'
 // The bowls themselves: sound on demand, animation frames and layout.
-// Shared by the instrument and by the study in lab/. Input is in pointer.js.
+// Shared by the instrument and by the study in lab/. Input is in pointer.js,
+// music without a hand in ahead.js.
 const $=id=>document.getElementById(id),stage=$('stage')
 const names=['До','До♯','Ре','Ре♯','Ми','Фа','Фа♯','Соль','Соль♯','Ля','Ля♯','Си']
 const snap=n=>Math.min(48,Math.max(0,n))
@@ -3568,7 +4007,7 @@ function volume(){
 }
 function unlock(){
   if(!room){
-    room=new Room(new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'}))
+    room=new Room(new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})).open()
     volume();room.space(settings.place)
     room.ctx.addEventListener('statechange',regainSound)
   }
@@ -3581,6 +4020,7 @@ function resumeSound(){
   if(c&&c.state!=='running'&&c.state!=='closed'&&!c.startRendering)c.resume().catch(()=>{})
 }
 function regainSound(){
+  room.clock.reset()
   if(document.hidden)return
   if(room.ctx.state==='running')wake()
   else resumeSound()
@@ -3592,17 +4032,17 @@ function soundProfile(){
 function wake(){if(!frame)frame=requestAnimationFrame(draw)}
 function draw(t){
   frame=0
+  conduct(t)
   for(const u of units){
-    if(!u.pose.grip&&!u.impact&&(u.locked||u.key&&t-u.key>280)&&(!u.sung||t-u.sung>45))u.sing(.8,.51,t,!!u.locked)
     u.advance(t)
     if(u.locked||u.key||u.ringing(t)||u.pose.needsFrame)wake()
-    else if(u.quietAt>0)u.settle(t)
+    else u.settle()
   }
   terrace.paint(t)
 }
 class Unit{
   constructor(i){
-    this.i=i;this.last=this.quietAt=-Infinity;this.energy=0;this.pose=new Mallet();this.key=0;this.ripples=[]
+    this.i=i;this.pose=new Mallet();this.key=0;this.ripples=[]
     this.motion=new Motion()
     this.path=new RimPath()
     this.scroll=new ScrollTurn()
@@ -3620,7 +4060,7 @@ class Unit{
     lock.onclick=()=>{
       unlock();this.locked=!this.locked
       this.updateLock()
-      if(this.locked)this.sing(.8,.51,performance.now(),true)
+      keepTime();conduct(performance.now())
     }
     this.label=el.querySelector('.toneLabel')
     this.tuning=el.querySelector('.pitch')
@@ -3660,16 +4100,19 @@ class Unit{
   prepareHit(r, strength, t, moving = false) {
     if (this.impact) this.contact()
     this.pose.windUp(t, moving)
-    this.impact = {r, strength, touch:this.touch,at:this.pose.swing.end}
+    // The sound is due when the pad arrives. Let the device have it now
+    // instead of after the next frame.
+    const at = this.pose.swing.end
+    this.impact = {r, strength, touch:this.touch, at, voice:this.strike(r, strength, this.pose.target, at)}
     wake()
   }
   contact() {
     // A second press can arrive before the next animation frame. Finish
     // the previous downswing before moving the mallet to the new point.
-    const {r, strength, touch} = this.impact
+    const {r, strength, touch, voice} = this.impact
     this.impact = null
     if (!this.pose.touching) this.pose.land()
-    this.knock(r, strength, false, touch)
+    this.knock(r, strength, voice, touch)
   }
   roll(e) {
     if (this.pose.grip || this.impact || this.locked || this.key) return
@@ -3735,6 +4178,7 @@ class Unit{
     const hand = this.pose
     this.touch = e.pointerType === 'touch'
     unlock()
+    studio?.giveWay()
     this.origin = {x:e.clientX, y:e.clientY, stamp:e.timeStamp}
     this.reach = null
     this.driftAt = null
@@ -3887,6 +4331,7 @@ class Unit{
       }
     }
     if (cancelled) {
+      if (this.impact?.voice) this.synth?.cancel(this.impact.voice)
       this.impact = null
       this.pose.swing = null
     }
@@ -3911,7 +4356,13 @@ class Unit{
     wake()
   }
   tune(hz,play=true){
+    this.unhum()
     this.synth?.retune(hz)
+    this.name(hz)
+    if(play)this.hit(.55)
+    if(this.locked)conduct(performance.now())
+  }
+  name(hz){
     values[this.i]=hz;this.index=nearest(hz)
     const note=ladder[this.index]
     const name=(Math.abs(note.hz-hz)>.006?'≈ ':'')+note.name
@@ -3921,58 +4372,110 @@ class Unit{
     this.btn.ariaLabel='Чаша '+(this.i+1)+', '+name+', '+hzText(hz)+' Гц'
     this.tuning.title='Настроить частоту · '+name+' · '+hzText(hz)+' Гц'
     this.tuning.ariaLabel='Настроить частоту, '+this.btn.ariaLabel
-    if(play)this.hit(.55)
-    if(this.locked)this.sing(.8,.51,performance.now(),true)
   }
   voice(){
     return this.synth??=new Bronze(room,values[this.i],this.i,soundProfile())
   }
-  hit(r,strength=1,auto=false,angle){
-    const t=performance.now()
-    const fixed = angle != null || auto || !this.pose.grip && t - this.pose.seen > 420
-    this.point(fixed ? angle ?? -.4 + this.i * .63 : this.pose.target, t)
-    this.knock(r,strength,auto,false)
+  // Hand a strike to the audio device for the moment `t` of the page.
+  strike(r,strength,angle,t){
+    unlock()
+    return this.voice().hit(Math.min(1,r),strength,angle,Math.max(room.soon,room.clock.audioAt(t)))
   }
-  knock(r,strength,auto,touch){
+  // An immediate strike from the keyboard. The mallet catches up.
+  hit(r,strength=1){
     const t=performance.now()
+    const fixed = !this.pose.grip && t - this.pose.seen > 420
+    this.point(fixed ? this.bearing : this.pose.target, t)
+    this.knock(r,strength,this.strike(r,strength,this.pose.target,t))
+  }
+  get bearing(){return -.4 + this.i * .63}
+  // The contact itself: what the eye sees and what the tape remembers.
+  knock(r,strength,voice,touch=false,auto=false){
+    const t=performance.now(),angle=voice?.angle??this.pose.target
     if(touch&&!reduce)navigator.vibrate?.(7)
     this.pose.strike(strength)
-    studio?.event(this,0,r,strength,auto)
-    unlock();this.voice().hit(Math.min(1,r),strength,this.pose.target)
-    this.energy=Math.min(1,Math.hypot(this.level(t),strength*(.8+.2*r)))
-    this.last=t;this.ring(t)
-    this.ripples.push({t,a:this.pose.target,v:strength})
+    studio?.event(this,0,r,strength,auto,voice?.at,angle)
+    this.ripples.push({t,a:angle,v:strength})
     if(this.ripples.length>3)this.ripples.shift()
     wake()
   }
-  level(t){return this.energy*Math.exp(-Math.max(0,t-this.last)/(3150-terrace.fill*620))}
-  ring(t){this.quietAt=t+this.synth.tail*1000}
-  // Both the metal and the ripples on the water have to come to rest.
-  ringing(t){return t<this.quietAt||this.level(t)>.004}
+  // The water and the light follow the voices themselves, beats included.
+  level(t){return this.synth?clip(this.synth.state.read(room.clock.audioAt(t)).level):0}
+  ringing(t){
+    return !!this.synth&&room.ctx.state==='running'&&room.clock.audioAt(t)<this.synth.state.quietAt
+  }
   // The bowl fell silent by itself. That is not a gesture, so nothing goes
   // on the tape and the next strike continues with the same voice.
-  settle(t){
-    if(this.synth?.tail>.03){
-      // The audio clock stood still for a while, during a call for example.
-      if(room.ctx.state==='running'){this.ring(t);wake()}
+  settle(){
+    if(!this.synth?.state.voices.length||room.ctx.state!=='running')return
+    this.synth.rest()
+    this.synth.state.forget(room.ctx.currentTime)
+    this.ripples=[]
+  }
+  // The hand is leading the pad along the rim right now.
+  sing(v,s){
+    const t=performance.now(),{angle}=this.pose
+    this.sung=t
+    studio?.event(this,1,v,s,false,room.soon,angle)
+    this.voice().rub(v,s,angle)
+    wake()
+  }
+  // Steady singing of a locked bowl or under a held key.
+  hum(now,until){
+    if(this.pose.grip||this.impact||!(this.locked||this.key&&performance.now()-this.key>280)){
+      this.unhum()
       return
     }
-    this.synth?.rest()
-    this.energy=0;this.quietAt=-Infinity;this.ripples=[]
-  }
-  sing(v,s,t,auto=false,angle){
-    if(angle!=null||auto||this.key){
-      const elapsed = clip(t - this.pose.seen, 0, 110)
-      this.point(angle ?? wrapAngle(this.pose.target + elapsed * .00165), t)
+    this.drone??={at:now,angle:this.pose.moving?this.pose.target:this.bearing}
+    const d=this.drone
+    for(d.at=Math.max(d.at,now);d.at<=until;d.at+=stride){
+      announce({at:d.at,drone:true,auto:!!this.locked,line:[0,this.i,1,null,.8,.51,wrapAngle(d.angle)]})
+      d.angle+=circling*stride
     }
-    studio?.event(this,1,v,s,auto)
-    this.sung=t;this.voice().rub(v,s,auto?this.pose.target:this.pose.angle)
-    this.energy=Math.max(this.level(t),v);this.last=t;this.ring(t);wake()
+  }
+  unhum(){
+    if(!this.drone)return
+    this.drone=null
+    withdraw(e=>e.drone&&e.line[1]===this.i)
+  }
+  // Follow the next planned contact with the mallet.
+  expect(entry,t){
+    const hand=this.pose
+    if(!entry||hand.grip||this.impact)return
+    const wait=room.clock.perfAt(entry.at)-t
+    if(wait>rising)return
+    if(hand.hover)this.leaveRim()
+    const angle=this.bearingOf(entry)
+    if(entry.line[2]===0)hand.prepare(angle,strikeGap(entry.line[5]),t,t+wait)
+    else if(this.singingBefore(entry.at)){
+      // Rubs follow each other several frames apart. Glide between them.
+      const {at,angle:from}=this.rubbed
+      hand.aim(wrapAngle(from+wrapAngle(angle-from)*clip(1-wait/1000/(entry.at-at))),t)
+    }else{
+      hand.aim(angle,t)
+      hand.awaited=true
+    }
+    wake()
+  }
+  // A planned rub is heard now.
+  glide(v,s,entry){
+    const angle=this.bearingOf(entry)
+    this.rubbed={at:entry.at,angle}
+    this.pose.awaited=false
+    studio?.event(this,1,v,s,entry.auto!==false,entry.at,angle)
+    wake()
+  }
+  singingBefore(at){return !!this.rubbed&&at-this.rubbed.at<.3&&at>=this.rubbed.at}
+  // The oldest tapes keep no angle. Let the mallet circle by itself.
+  bearingOf({at,line:[,,kind,,,,angle]}){
+    if(angle!=null)return angle
+    return kind===1&&this.singingBefore(at)?wrapAngle(this.rubbed.angle+circling*(at-this.rubbed.at)):this.bearing
   }
   damp(){
+    this.up(true);this.key=0;this.locked=false;this.updateLock();this.drone=null
+    withdraw(e=>e.line[1]===this.i)
     if(this.synth)studio?.event(this,2,0,0,true)
-    this.up(true);this.key=0;this.locked=false;this.updateLock()
-    this.synth?.stop();this.synth=null;this.energy=0;this.last=this.quietAt=-Infinity;this.ripples=[]
+    this.synth?.stop();this.synth=null;this.ripples=[]
     wake()
   }
 }
@@ -3981,14 +4484,11 @@ function layout(){
   terrace.compose(performance.now())
   wake()
 }
-const chimes=[]
-function cancelChimes(){
-  for(const timer of chimes)clearTimeout(timer)
-  chimes.length=0
-}
+// A chord introduces itself after it is chosen, until the player joins in.
+const cancelChimes=()=>withdraw(e=>e.chime)
 stage.addEventListener('pointerdown',cancelChimes)
 stage.addEventListener('click',cancelChimes)
-function hush(){room?.endPour();studio?.quiet();cancelChimes();contacts.clear();lookDrag=null;preview?.stop();units.forEach(u=>u.damp())}
+function hush(){room?.endPour();studio?.quiet();withdraw();contacts.clear();lookDrag=null;preview?.stop();units.forEach(u=>u.damp())}
 function count(n){
   if(units.length===n)return
   hush();stage.replaceChildren();stage.classList.toggle('many',n>1)

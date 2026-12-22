@@ -24,7 +24,7 @@ function tapeLength(events,stopped=0){
   const ends=[0,0,0]
   let end=stopped
   for(const [ms,i,kind,f] of events){
-    ends[i]=kind===2?ms+200:Math.max(ends[i],ms+(kind?115:0)+1000*Bronze.ring(i,f))
+    ends[i]=kind===2?ms+200:Math.max(ends[i],ms+(kind?115:0)+1000*ringTime(i,f))
     end=Math.max(end,ms)
   }
   return Math.min(1811000,Math.ceil(Math.max(end,...ends)+300))
@@ -34,20 +34,8 @@ function scheduleTape(ctx,tape,gain,lead=0){
   hall.volume(gain)
   const shape={...tape.shape,count:tape.events[0].length===10?tape.notes.length:0}
   const voices=tape.notes.map((f,i)=>new Bronze(hall,f,i,shape))
-  for(const [ms,i,k,f,a,b,angle,amount,tool,place] of tape.events){
-    hall.time=lead+ms/1000
-    if(amount!==undefined){
-      hall.space(place)
-      for(const voice of voices)voice.material(amount,tool)
-    }
-    const v=voices[i]
-    if(v.f!==f)v.retune(f)
-    if(k===0)v.hit(a,b,angle)
-    if(k===1)v.rub(a,b,angle)
-    if(k===2){v.stop();v.index=0}
-  }
-  hall.time=lead+tape.ms/1000-.28
-  for(const v of voices)v.stop()
+  for(const line of tape.events)perform(hall,voices,line,lead+line[0]/1000)
+  for(const v of voices)v.stop(lead+tape.ms/1000-.28)
 }
 // After a context starts, its compressor holds the sound down for about a
 // fifth of a second. Let that pass in silence, then move the music back to
@@ -82,8 +70,10 @@ function postcard(tape){
   if(!validTape(tape))throw Error('Неверная запись')
   const title=String(tape.name).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   const data=JSON.stringify(tape).replaceAll('<','\\u003c')
-  const js='const spectra='+JSON.stringify(spectra)+',colors='+JSON.stringify(colors)+';\n'+
-    [Room,Bronze,validTape,scheduleTape,renderTape].join('\n')
+  const js='const '+Object.entries({spectra,colors,timing,hush60}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
+    [partials,ringTime,planHit,planSong,planRub,current,envelope,damping,BowlState,
+      Room,Bronze,perform,validTape,scheduleTape,renderTape].join('\n')+
+    '\nconst '+Object.entries({colorOf,dampingOf,quarter}).map(([name,f])=>name+'='+f).join()
   return new Blob([`<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{background:radial-gradient(ellipse at 50% 30%,#274565,#081326 75%);color:#ffdfaa;min-height:100vh;margin:0;display:grid;place-content:center;text-align:center;font:17px Georgia}h1{font-weight:400;overflow-wrap:anywhere;max-width:85vw}button{width:160px;height:160px;margin:2rem auto;border-radius:50%;background:radial-gradient(#69401c,#d49946 62%,#72451c 66%,#ffe28c 69%,transparent 70%);box-shadow:0 0 0 12px #ffde9a15,0 0 0 13px #ffde9a77;border:0;color:white;font:18px Georgia;cursor:pointer}input{margin:auto;accent-color:#ffdfaa}</style>

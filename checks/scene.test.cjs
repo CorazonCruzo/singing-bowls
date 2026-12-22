@@ -4,7 +4,7 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const src = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
 const api = vm.runInNewContext(
-  ['vendor/geometry.js', 'gesture.js', 'scene.js', 'mallet.js', 'materials.js', 'tape.js'].map(src).join(';\n') +
+  ['vendor/geometry.js', 'gesture.js', 'scene.js', 'mallet.js', 'materials.js', 'modes.js', 'tape.js'].map(src).join(';\n') +
     '\n;({Motion,RimPath,handPoint,tapForce,releaseForce,strikeGap,ScrollTurn,Mallet,wideRest,narrowRest,ensembleRest,striker,restHalfWidth,wrapAngle,headCamera,turnView,panLimit,lookUp,lookDown,vec,sceneFrame,waterY,wetRadius,models,validTape,settings,shaders,localLight,currentLight,sunlight,seated,prayerFlags,hillsideMap})'
 )
 const { Motion, headCamera, vec, sceneFrame, waterY, wetRadius, models, validTape, settings } = api

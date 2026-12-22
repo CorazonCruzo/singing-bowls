@@ -174,9 +174,14 @@ document.onkeydown=e=>{
   }
   if(studio?.blocked())return
   const u=units[+e.key-1]
-  if(u&&!e.repeat){cancelChimes();u.hit(.8);if(!studio?.noRub())u.key=performance.now()}
+  if(u&&!e.repeat){cancelChimes();u.hit(.8);if(!studio?.noRub()){u.key=performance.now();keepTime()}}
 }
-document.onkeyup=e=>{const u=units[+e.key-1];if(u)u.key=0}
+document.onkeyup=e=>{const u=units[+e.key-1];if(u){u.key=0;if(!u.locked)u.unhum()}}
 window.onblur=()=>{contacts.clear();lookDrag=null;units.forEach(u=>{u.up(true);u.key=0})}
-document.onvisibilitychange=()=>{if(document.hidden&&!studio?.background())hush()}
+document.onvisibilitychange=()=>{
+  if(!document.hidden)return
+  if(!studio?.background())hush()
+  // Timers are about to slow down. Hand over the music well ahead.
+  else conduct(performance.now())
+}
 count(1)

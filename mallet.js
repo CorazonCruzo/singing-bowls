@@ -28,6 +28,8 @@ class Mallet {
     this.lift = this.rise = this.wrist = this.turn = 0
     this.pull = this.gap = this.outward = 0
     this.recoil = this.kick = 0
+    this.shown = 0
+    this.awaited = false
   }
   aim(angle, t, pull = 0, direct = false) {
     if (!this.moving) {
@@ -85,6 +87,24 @@ class Mallet {
     const arrival = this.flight ? this.flight.start + this.flight.duration : t
     this.swing = {gap, duration, end:Math.max(t + duration, arrival)}
   }
+  // A strike announced ahead of time. Pick the mallet up, draw it back and
+  // reach the rim exactly at `end`, however many frames there are until then.
+  prepare(angle, pull, t, end) {
+    const gap = Math.max(.018, this.gap + this.recoil)
+    const duration = this.swing?.duration ?? 29 + Math.min(52, gap * 142)
+    this.aim(angle, t, pull)
+    this.awaited = true
+    if (end - t > duration) this.swing = null
+    else this.swing = {gap:this.swing?.gap ?? gap, duration, end}
+  }
+  // The announced strike will not come. Put the mallet down in silence.
+  lower(t) {
+    if (this.grip || this.hover || !this.awaited) return
+    this.awaited = false
+    this.swing = null
+    this.pull = 0
+    this.seen = Math.min(this.seen, t - 1450)
+  }
   drop(t,duration=115) {
     if (this.carry) {
       this.carry.start = t
@@ -93,6 +113,7 @@ class Mallet {
   }
   land() {
     this.swing = this.flight = this.carry = null
+    this.awaited = false
     this.angle = this.previousTarget = this.target
     this.lift = 1
     this.gap = this.outward = this.kick = this.recoil = 0
@@ -132,6 +153,9 @@ class Mallet {
     }
     if (steps) this.previousTarget = this.target
     if(held && this.direct && elapsed>=.1)this.angle+=wrapAngle(this.target-this.angle)
+    // In an ensemble the mallets are put away between phrases. One appears
+    // while it leaves the mat and disappears while it is laid down.
+    this.shown = Math.min(this.shown + elapsed/.14, held || this.carry ? 1 : ease(clip(this.lift*3.2)))
     if (this.flight) {
       this.flight.progress = clip((t - this.flight.start) / this.flight.duration)
       if (this.flight.progress === 1) this.flight = null
@@ -161,7 +185,7 @@ class Mallet {
     if (!held && !this.carry && this.lift < .001 && Math.abs(wrapAngle(this.angle - rest.angle)) < .001) {
       this.angle = rest.angle
       this.lift = this.rise = this.speed = this.wrist = this.turn = 0
-      this.gap = this.outward = this.recoil = this.kick = 0
+      this.gap = this.outward = this.recoil = this.kick = this.shown = 0
       this.moving = false
     }
   }

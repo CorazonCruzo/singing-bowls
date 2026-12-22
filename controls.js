@@ -73,7 +73,7 @@ function mark(group,id){
 function space(id){
   settings.place=id;body.dataset.place=id
   mark(document.querySelector('.scenery'),id)
-  if(room)room.space(id)
+  if(!playing)room?.space(id)
   $('lighting').hidden=id===2
   $('motion').parentElement.hidden=id===2
   layout()
@@ -152,7 +152,9 @@ terrace.updateView=t=>{
   if(terrace.moved)markView()
 }
 stage.addEventListener('pointerdown',()=>{returning=gaze=null})
+// A tape carries its own water, mallet and place.
 function syncSound(){
+  if(playing)return
   for(const u of units)if(u.synth)u.synth.material(settings.amount,settings.tool)
 }
 function setLevel(value,immediate=false){

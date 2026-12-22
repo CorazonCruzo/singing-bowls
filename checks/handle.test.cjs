@@ -11,7 +11,7 @@ const element = () => ({value:0,style:{},classList:{toggle() {}},addEventListene
 const document = {hidden:false,fullscreenEnabled:true,getElementById:element,addEventListener() {}}
 const window = {addEventListener() {}}
 const api = vm.runInNewContext(
-  ['vendor/geometry.js','scene.js','terrace.js','gesture.js','mallet.js','bowl.js'].map(read).join(';\n') +
+  ['vendor/geometry.js','scene.js','terrace.js','gesture.js','mallet.js','modes.js','bowl.js'].map(read).join(';\n') +
   ';room={ctx:{state:"running"}};units=[1];wake=unlock=()=>{};\n' +
   '({Unit,Mallet,RimPath,ScrollTurn,Motion,headCamera,sceneFrame,settings,terrace,seated})',
   {performance:{now:()=>now},clearTimeout,document,window,matchMedia:()=>({matches:false})}
@@ -29,7 +29,7 @@ function take({portrait=false,angle=null,elevation=api.seated,yaw=0,wood=.69}={}
   Object.assign(terrace,{w,h})
   const u = Object.assign(Object.create(Unit.prototype),{
     i:0,pose:new Mallet(),geom,path:new RimPath(),scroll:new ScrollTurn(),
-    motion:new Motion(),ripples:[],level:()=>0,
+    motion:new Motion(),ripples:[],level:()=>0,strike() {},
     knock(_,v) {
       assert(u.pose.touching)
       hits.push(v)

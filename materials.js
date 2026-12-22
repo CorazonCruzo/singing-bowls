@@ -583,7 +583,7 @@ void main(){
   frag=vec4(col,1.);
 }`
 const mallet=shared+`
-uniform float tool;
+uniform float tool,shown;
 void main(){
   vec3 n=normalize(N),v=normalize(eye-P);
   
@@ -606,7 +606,7 @@ void main(){
   }
   if(t>.655&&t<.692)col=honey*(.19+.64*diffuse+1.27*shine+.77*top+.41*fres);
   col+=pearl*fres*.21;
-  frag=vec4(finish(col)*(.43+.57*smoothstep(.0,.126,P.y)),1.);
+  frag=vec4(finish(col)*(.43+.57*smoothstep(.0,.126,P.y)),shown);
 }`
 const drops=shared+`
 uniform float jet;
@@ -725,8 +725,8 @@ void main(){
   float shadow=1.;
   for(int j=0;j<3;j++){
     vec4 seat=seats[j];
-    if(seat.z<=0.||starts[j].z>5.)continue;
     vec4 a=starts[j],b=ends[j];
+    if(seat.z<=0.||a.w<=0.)continue;
     vec2 start=a.xy+castDirection()*a.z*seat.z;
     vec2 end=b.xy+castDirection()*b.z*seat.z;
     vec2 tangent=end-start;
@@ -734,8 +734,8 @@ void main(){
     float ht=mix(a.z,b.z,u);
     float dst=length(p-start-tangent*u)/seat.z;
     float contact=length(p-mix(a.xy,b.xy,u))/seat.z;
-    shadow*=1.-.82*exp(-ht*2.23-sq(contact/(.099+ht*.34)));
-    shadow*=1.-(.39+.21*day)*exp(-ht-sq(dst/(.136+ht*.39)));
+    shadow*=1.-a.w*.82*exp(-ht*2.23-sq(contact/(.099+ht*.34)));
+    shadow*=1.-a.w*(.39+.21*day)*exp(-ht-sq(dst/(.136+ht*.39)));
   }
   frag=vec4(mix(world,surface.rgb*shadow,surface.a),1.);
 }`

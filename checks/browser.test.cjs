@@ -89,7 +89,11 @@ async function launchChromium(bin) {
       const gone = new Promise(resolve => proc.once('exit', resolve))
       proc.kill('SIGTERM')
       await gone
-      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+      // Its helpers can outlive it for a moment and create the folder again.
+      for (let i = 0; i < 3; i++) {
+        fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+        await sleep(200)
+      }
     },
   }
 }
@@ -302,7 +306,8 @@ async function run() {
       assert(await cdp.eval('$("waterPanel").hidden'))
 
       for (const touch of [false, true]) {
-        await cdp.eval('startPiece(1,false,180);practice.base-=400;units.forEach(u=>u.damp())')
+        // The last note has been played and the time is up.
+        await cdp.eval('startPiece(1,false,180);withdraw();practice.notes.return();practice.queue=[];practice.base-=400;units.forEach(u=>u.damp())')
         await until('practice?.done', 'falling asleep')
         assert(!await cdp.eval('panel.open'), 'no question in the dark')
         at = await bowl()
@@ -323,10 +328,94 @@ async function run() {
       at = await bowl()
       await mouse('mousePressed', at.x + 60, at.y)
       await mouse('mouseReleased', at.x + 60, at.y)
-      await until('units[0].synth?.strikes.size===1', 'a click plays the bowl again')
+      await until('units[0].synth?.state.strikes.length===1', 'a click plays the bowl again')
       assert.equal(await cdp.eval('getComputedStyle($("notice")).zIndex'), '7', 'messages stay above the dimming')
       assert.deepEqual(tab.errors, [], 'input errors: ' + tab.errors.join('; '))
       console.log('OK input: looking around in a practice, pause, focus, waking up, strike')
+      await tab.close()
+    }
+
+    // 2c. Live sound. The page is blocked for 250 ms while bowls sing or a
+    // strike is due, and the analyser hears what really came out.
+    {
+      const tab = await openTab(chrome.wsUrl, `${base}/index.html`, 640, 420)
+      const { cdp } = tab
+      const until = async (code, what) => {
+        for (let i = 0; i < 100; i++) {
+          if (await cdp.eval(`!!(${code})`)) return
+          await sleep(40)
+        }
+        assert.fail(what + ': ' + code)
+      }
+      await until('terrace.ready&&units[0].geom', 'scene')
+      await cdp.eval(`(() => {
+        unlock()
+        const ear = globalThis.ear = room.ctx.createAnalyser(), {sampleRate} = room.ctx
+        ear.fftSize = 32768
+        room.comp.connect(ear)
+        const block = ms => { const end = performance.now() + ms; while (performance.now() < end); }
+        const listen = () => {
+          const x = new Float32Array(ear.fftSize)
+          ear.getFloatTimeDomainData(x)
+          return {x, end: room.ctx.currentTime}
+        }
+        // The quietest 20 ms of the last .65 s against the median.
+        globalThis.singThrough = ms => {
+          block(ms)
+          const {x} = listen(), step = Math.round(.02 * sampleRate), rms = []
+          for (let i = x.length % step; i < x.length; i += step) rms.push(Math.sqrt(x.subarray(i, i + step).reduce((s, v) => s + v * v, 0) / step))
+          const sorted = [...rms].sort((a, b) => a - b)
+          return {low: sorted[0] / sorted[sorted.length >> 1], median: sorted[sorted.length >> 1]}
+        }
+        // Block while the next planned strike is due and find its onset.
+        globalThis.strikeThrough = async ms => {
+          let entry
+          while (!(entry = plan.find(e => e.booked && e.line[2] === 0 && e.at > room.ctx.currentTime + .1 && e.at < room.ctx.currentTime + .2)))
+            await new Promise(r => setTimeout(r, 5))
+          block(ms)
+          const {x, end} = listen(), start = end - x.length / sampleRate
+          const peak = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0)
+          const onset = start + x.findIndex(v => Math.abs(v) > .02 * peak) / sampleRate
+          return {late: 1000 * (onset - room.clock.delay - entry.voice.at), peak}
+        }
+        globalThis.contactsSeen = []
+        const {knock} = Unit.prototype
+        Unit.prototype.knock = function(...a) {
+          contactsSeen.push({late: performance.now() - room.clock.perfAt(a[2].at), touching: this.pose.touching})
+          return knock.apply(this, a)
+        }
+        globalThis.frameTimes = []
+        requestAnimationFrame(function step(t) { frameTimes.push(t); requestAnimationFrame(step) })
+        // A software renderer manages 5 frames a second. Time is what
+        // matters here, so skip the pixels and let the page run at 60.
+        terrace.backend.render = () => {}
+      })()`)
+      // A strike out of silence. Let the new scene warm up, then pause.
+      await cdp.eval('settings.motion=false;startPiece(0)')
+      await sleep(1500)
+      await cdp.eval('pausePiece()')
+      await sleep(1000)
+      const strike = await cdp.eval('pausePiece();strikeThrough(250)')
+      assert(strike.peak > .001 && Math.abs(strike.late) < 25, 'a strike during the block is on time: ' + JSON.stringify(strike))
+      await sleep(9000)
+      const seen = await cdp.eval('contactsSeen.slice(1)')
+      const frame = await cdp.eval('(steps=>steps[steps.length>>1])(frameTimes.slice(1).map((t,i)=>t-frameTimes[i]).slice(-200).sort((a,b)=>a-b))')
+      assert(seen.length >= 2 && seen.every(c => c.touching && c.late > -2 && c.late < frame + 6),
+        'the pad lands with the sound: ' + JSON.stringify({seen, frame}))
+      // Steady singing. The first bowl of a symmetrical timbre has no beats.
+      await cdp.eval('switchMode("play");prefs=[0,0,-1,0,0];count(1);hush();units[0].lock.click()')
+      await sleep(2500)
+      const calm = await cdp.eval('singThrough(0)')
+      const rough = []
+      for (let i = 0; i < 4; i++) {
+        rough.push((await cdp.eval('singThrough(250)')).low)
+        await sleep(150)
+      }
+      assert(calm.median > .001 && Math.min(...rough) > .9 * calm.low, 'singing breaks: ' + JSON.stringify({calm, rough}))
+      assert.deepEqual(tab.errors, [], 'live errors: ' + tab.errors.join('; '))
+      console.log(`OK live: strike under a 250 ms block ${strike.late.toFixed(1)} ms off, contacts ` +
+        seen.map(c => c.late.toFixed(0)).join('/') + ` ms at ${frame.toFixed(0)} ms a frame, singing keeps ` +
+        `${(20 * Math.log10(Math.min(...rough))).toFixed(1)} dB (${(20 * Math.log10(calm.low)).toFixed(1)} dB without a block)`)
       await tab.close()
     }
 

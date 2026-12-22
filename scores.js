@@ -23,7 +23,21 @@ const pieces=[
 ]
 function shapeOf(p){return {rich:[.22,1,1.64][p[1]+1],pulse:[0,1,1.55][p[2]+1]}}
 const shifted=(notes,p)=>notes.map(f=>f*2**(p[0]*5/12))
-function score(id,p){
+// The same seed always gives the same practice, so a pause or a hidden page
+// cannot change what comes next.
+const dice=seed=>()=>{
+  seed=seed+0x6d2b79f5|0
+  let t=Math.imul(seed^seed>>>15,seed|1)
+  t^=t+Math.imul(t^t>>>7,t|61)
+  return ((t^t>>>14)>>>0)/4294967296
+}
+// A whole practice as notes in time. An endless one is written in portions.
+function* writePiece(id,p,duration,random){
+  if(id===4)return
+  const next=score(id,p,random)
+  for(let at=0,note;(note=next(at,duration));at+=note.gap)yield {...note,at}
+}
+function score(id,p,random=Math.random){
   let n=0,last=0
   return (time,duration)=>{
     const sample=duration===30
@@ -50,16 +64,16 @@ function score(id,p){
         hz=shifted([128*(i?third:1)],p)[0];break
       }
       case 6:
-        i=last===0?(Math.random()<.62?1:2):Math.random()<.62?0:3-last
+        i=last===0?(random()<.62?1:2):random()<.62?0:3-last
         if(!n)i=0
-        gap=3+Math.random()*6+2*Math.sin(time/37)
-        r=.28+Math.random()*.38;level=.48+.12*Math.cos(time/24);break
+        gap=3+random()*6+2*Math.sin(time/37)
+        r=.28+random()*.38;level=.48+.12*Math.cos(time/24);break
     }
     last=i;n++
     if(sample){
       // Miniatures keep the arc while allowing six seconds for the release.
       gap=[1.45+4.7*x,2.4+2.5*x,n%3===2?4.2:1.1+3*x,4-2.5*x,
-           0,i?3.1:1.5,2+Math.random()*2][id]
+           0,i?3.1:1.5,2+random()*2][id]
     }
     gap*=1+p[4]*.27
     // Leave the last decay clear of the end of the practice.

@@ -118,7 +118,7 @@ function makeMockContext() {
 }
 
 const api = vm.runInNewContext(
-  read('sound.js') + ';\n' + read('tape.js') + '\n;({Room, Bronze, scheduleTape, validTape})'
+  read('modes.js') + ';\n' + read('sound.js') + ';\n' + read('tape.js') + '\n;({Room, Bronze, scheduleTape, validTape})'
 )
 
 const tapes = {
