@@ -22,6 +22,9 @@ document.addEventListener('visibilitychange',()=>{
 let studio=null
 let room,units=[],frame,oldVolume=55,editing,preview
 const contacts=new Map()
+// Strikes without a hand's own force: with Shift and without it. And how long
+// a press in the middle of a ringing bowl waits before it becomes a palm, ms.
+const softly=.32,plainly=.75,palmAfter=220
 let lookDrag=null
 function volume(){
   const v=+$('volume').value
@@ -32,7 +35,7 @@ function volume(){
 }
 function unlock(){
   if(!room){
-    room=new Room(new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})).open()
+    room=new Room(new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'}),defaultModel).open()
     volume();room.space(settings.place)
     room.ctx.addEventListener('statechange',regainSound)
   }
@@ -51,8 +54,9 @@ function regainSound(){
   else resumeSound()
 }
 function soundProfile(){
-  if(studio?.legacy())return studio.shape()
-  return {...studio?.shape(),count:units.length,amount:settings.amount,tool:settings.tool}
+  const model=studio?.model()??defaultModel
+  if(studio?.legacy())return {...studio.shape(),model}
+  return {...studio?.shape(),count:units.length,amount:settings.amount,tool:settings.tool,model}
 }
 function wake(){if(!frame)frame=requestAnimationFrame(draw)}
 function draw(t){
@@ -67,7 +71,7 @@ function draw(t){
 }
 class Unit{
   constructor(i){
-    this.i=i;this.pose=new Mallet();this.key=0;this.ripples=[]
+    this.i=i;this.pose=new Mallet();this.key=0;this.keyForce=.8;this.ripples=[];this.palm=null
     this.motion=new Motion()
     this.path=new RimPath()
     this.scroll=new ScrollTurn()
@@ -97,7 +101,7 @@ class Unit{
     btn.addEventListener('pointerdown',()=>btn.classList.remove('keyFocus'))
     btn.oncontextmenu=e=>e.preventDefault()
     btn.ondragstart=e=>e.preventDefault()
-    btn.onclick=e=>{if(e.detail===0&&!e.pointerType)this.hit(.7)}
+    btn.onclick=e=>{if(e.detail===0&&!e.pointerType)this.hit(.7,e.shiftKey?softly:plainly)}
   }
   locate(e) {
     const {x, y, r, view} = this.geom
@@ -230,8 +234,14 @@ class Unit{
     this.path.begin(p, free, true)
     this.tap = p
     this.steer(angle, p.t, strikeGap(tapForce(p, p.t)))
-    if (p.r < .31 && this.level(p.t) > .035) {
-      this.pending = setTimeout(() => { this.pending = 0; this.damp() }, 420)
+    if (p.r < .31 && this.peak(p.t) > .02) {
+      // The first voice has no palm on its tapes, only silence.
+      const palm = this.synth.state.model === 2
+      this.pending = setTimeout(() => {
+        this.pending = 0
+        if (palm) this.lay(p.pen ? .4 + .6 * p.pen : 1 - .8 * p.r)
+        else this.damp()
+      }, palm ? palmAfter : 420)
     }
   }
   leaveRim() {
@@ -275,7 +285,7 @@ class Unit{
   move(e) {
     let p = this.locate(e)
     const hand = this.pose
-    if (this.impact) return
+    if (this.impact || this.palm) return
     if (!hand.grip) {
       const handle = this.handleAt(e)
       if (handle >= 0 && !hand.moving) return this.leaveRim()
@@ -347,6 +357,7 @@ class Unit{
   up(cancelled, sampledAt, e) {
     clearTimeout(this.pending)
     this.pending = 0
+    this.lift()
     const t = performance.now()
     if (!cancelled) {
       if (this.tap) this.prepareHit(Math.min(1, this.tap.r), releaseForce(this.tap,this.origin.stamp,sampledAt,t), t)
@@ -378,6 +389,25 @@ class Unit{
     else this.path.clear()
     this.scroll = new ScrollTurn()
     this.motion = new Motion()
+    wake()
+  }
+  // A palm in the middle of a ringing bowl. The high modes go first. The
+  // longer it stays the less is left, and nothing after about 1.5 s.
+  lay(force){
+    if(this.touch&&!reduce)navigator.vibrate?.(4)
+    this.up(true)
+    this.key=0;this.locked=false;this.updateLock();this.drone=null
+    withdraw(e=>e.line[1]===this.i)
+    this.palm={at:room.ctx.currentTime,force}
+    this.synth.press(force,this.palm.at)
+    wake()
+  }
+  lift(){
+    if(!this.palm)return
+    const {at,force}=this.palm,now=room.ctx.currentTime
+    this.palm=null
+    this.synth?.release(now)
+    studio?.event(this,3,force,Math.min(palming.longest,now-at),false,at)
     wake()
   }
   tune(hz,play=true){
@@ -425,7 +455,10 @@ class Unit{
     wake()
   }
   // The water and the light follow the voices themselves, beats included.
-  level(t){return this.synth?clip(this.synth.state.read(room.clock.audioAt(t)).level):0}
+  sound(t){return this.synth?.state.read(room.clock.audioAt(t))}
+  level(t){return clip(this.sound(t)?.level??0)}
+  // Everything that rings, without beats.
+  peak(t){return this.sound(t)?.peak??0}
   ringing(t){
     return !!this.synth&&room.ctx.state==='running'&&room.clock.audioAt(t)<this.synth.state.quietAt
   }
@@ -454,7 +487,7 @@ class Unit{
     this.drone??={at:now,angle:this.pose.moving?this.pose.target:this.bearing}
     const d=this.drone
     for(d.at=Math.max(d.at,now);d.at<=until;d.at+=stride){
-      announce({at:d.at,drone:true,auto:!!this.locked,line:[0,this.i,1,null,.8,.51,wrapAngle(d.angle)]})
+      announce({at:d.at,drone:true,auto:!!this.locked,line:[0,this.i,1,null,this.locked?.8:this.keyForce,.51,wrapAngle(d.angle)]})
       d.angle+=circling*stride
     }
   }

@@ -1,19 +1,30 @@
 // A tape contains musical gestures, never microphone input.
-// [ms, bowl, strike/rub/damp, Hz, radius/pressure, level/speed, (angle, water, mallet, scene)]
-function validTape(t){
+// [ms, bowl, strike/rub/damp/palm, Hz, radius/pressure, level/speed/seconds,
+// (angle, water, mallet, scene)]. `model` names the voice. Without it this is
+// an old tape for the first voice, which knows no palm.
+const voiceOf=tape=>tape.model??1
+// Why a tape cannot be played, in words for the player.
+function tapeProblem(t){
+  if(t&&t.model!==undefined&&![1,2].includes(t.model))
+    return 'Запись сделана в более новой версии. Обновите «Поющие чаши», чтобы её услышать'
+  return validEvents(t)?'':'Запись повреждена'
+}
+const validTape=t=>!tapeProblem(t)
+function validEvents(t){
   if(!t||!Array.isArray(t.notes)||![1,2,3].includes(t.notes.length)||
      !t.notes.every(f=>Number.isFinite(f)&&f>=60&&f<=1100)||
      ![.22,1,1.64].includes(t.shape?.rich)||![0,1,1.55].includes(t.shape?.pulse)||
      !Number.isInteger(t.ms)||t.ms<1||t.ms>1811000||
      !Array.isArray(t.events)||!t.events.length||t.events.length>36000)return false
   let prev=0,hits=0
+  const rich=voiceOf(t)===2
   return t.events.every(e=>{
-    if(!Array.isArray(e)||![6,10].includes(e.length)||!e.every(Number.isFinite))return false
+    if(!Array.isArray(e)||!(e.length===10||e.length===6&&!rich)||!e.every(Number.isFinite))return false
     const [ms,i,k,f,a,b,angle,water,tool,place]=e
     if(e.length===10&&(Math.abs(angle)>3.142||water<0||water>1||
       ![0,1,2].includes(tool)||![0,1,2].includes(place)))return false
     if(ms<prev||ms>t.ms||!Number.isInteger(i)||i<0||i>=t.notes.length||
-       ![0,1,2].includes(k)||f<60||f>1100||a<0||a>1||b<0||b>1)return false
+       !(rich?[0,1,2,3]:[0,1,2]).includes(k)||f<60||f>1100||a<0||a>1||b<0||b>(k===3?palming.longest:1))return false
     prev=ms
     return k!==0||++hits<=2000
   })
@@ -23,16 +34,23 @@ function validTape(t){
 function tapeLength(events,stopped=0){
   const ends=[0,0,0]
   let end=stopped
-  for(const [ms,i,kind,f] of events){
-    ends[i]=kind===2?ms+200:Math.max(ends[i],ms+(kind?115:0)+1000*ringTime(i,f))
-    end=Math.max(end,ms)
+  for(const [ms,i,kind,f,a,b] of events){
+    if(kind===3){
+      // The palm spends the rest of the decay faster.
+      const lifted=ms+1000*b,natural=(ringTime(i,f)-.05)/6.5
+      ends[i]=Math.max(lifted+200,ends[i]-1000*b*natural*palmRate(0,a))
+      end=Math.max(end,lifted)
+    }else{
+      ends[i]=kind===2?ms+200:Math.max(ends[i],ms+(kind?115:0)+1000*ringTime(i,f))
+      end=Math.max(end,ms)
+    }
   }
   return Math.min(1811000,Math.ceil(Math.max(end,...ends)+300))
 }
 function scheduleTape(ctx,tape,gain,lead=0){
-  const hall=new Room(ctx)
+  const model=voiceOf(tape),hall=new Room(ctx,model)
   hall.volume(gain)
-  const shape={...tape.shape,count:tape.events[0].length===10?tape.notes.length:0}
+  const shape={...tape.shape,count:tape.events[0].length===10?tape.notes.length:0,model}
   const voices=tape.notes.map((f,i)=>new Bronze(hall,f,i,shape))
   for(const line of tape.events)perform(hall,voices,line,lead+line[0]/1000)
   for(const v of voices)v.stop(lead+tape.ms/1000-.28)
@@ -41,7 +59,8 @@ function scheduleTape(ctx,tape,gain,lead=0){
 // fifth of a second. Let that pass in silence, then move the music back to
 // zero in place: half an hour of sound is too large for a second copy.
 async function renderTape(tape){
-  if(!validTape(tape))throw Error('Не удалось прочитать запись')
+  const problem=tapeProblem(tape)
+  if(problem)throw Error(problem)
   const rate=32000,lead=.25,length=Math.ceil(tape.ms*rate/1000)
   const ctx=new OfflineAudioContext(2,length+lead*rate,rate)
   scheduleTape(ctx,tape,.72,lead)
@@ -67,13 +86,14 @@ function download(blob,name){
   setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
 function postcard(tape){
-  if(!validTape(tape))throw Error('Неверная запись')
+  const problem=tapeProblem(tape)
+  if(problem)throw Error(problem)
   const title=String(tape.name).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   const data=JSON.stringify(tape).replaceAll('<','\\u003c')
-  const js='const '+Object.entries({spectra,colors,timing,hush60}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
-    [partials,ringTime,planHit,planSong,planRub,current,envelope,damping,BowlState,
-      Room,Bronze,perform,validTape,scheduleTape,renderTape].join('\n')+
-    '\nconst '+Object.entries({colorOf,dampingOf,quarter}).map(([name,f])=>name+'='+f).join()
+  const js='const '+Object.entries({spectra,colors,richer,waterShift,mallets,palming,usualAngle,timing,hush60,wettest,airs}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
+    [doublet,ladderOf,richPartials,partials,ringTime,strikeOf,planHit,planBlow,planSong,planRub,planStroke,
+      current,envelope,damping,BowlState,airOf,Room,Bronze,perform,tapeProblem,validEvents,scheduleTape,renderTape].join('\n')+
+    '\nconst '+Object.entries({tuned,colorOf,dampingOf,axisOf,palmRate,quarter,voiceOf}).map(([name,f])=>name+'='+f).join()
   return new Blob([`<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{background:radial-gradient(ellipse at 50% 30%,#274565,#081326 75%);color:#ffdfaa;min-height:100vh;margin:0;display:grid;place-content:center;text-align:center;font:17px Georgia}h1{font-weight:400;overflow-wrap:anywhere;max-width:85vw}button{width:160px;height:160px;margin:2rem auto;border-radius:50%;background:radial-gradient(#69401c,#d49946 62%,#72451c 66%,#ffe28c 69%,transparent 70%);box-shadow:0 0 0 12px #ffde9a15,0 0 0 13px #ffde9a77;border:0;color:white;font:18px Georgia;cursor:pointer}input{margin:auto;accent-color:#ffdfaa}</style>

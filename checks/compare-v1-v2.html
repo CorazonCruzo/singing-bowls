@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Слепое сравнение голосов</title>
+<style>
+body{margin:0;background:#12161b;color:#e9dfcc;font:17px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:36px 20px 60px}
+h1{font:400 32px/1.2 Georgia,serif;color:#ffdfaa;margin:0 0 12px}
+h2{font:400 21px/1.3 Georgia,serif;margin:0}
+p{margin:.5em 0}
+small,.quiet{color:#a9a294;font-size:15px}
+section{border-top:1px solid #ffffff1c;padding:20px 0}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 8px}
+button{font:inherit;color:inherit;background:#ffffff0d;border:1px solid #ffffff33;border-radius:10px;padding:9px 18px;min-height:44px;cursor:pointer}
+button:hover{background:#ffffff1a}
+button:focus-visible{outline:2px solid #ffdfaa;outline-offset:2px}
+button[aria-pressed=true]{background:#d49946;border-color:#d49946;color:#14100a}
+button:disabled{opacity:.45;cursor:default}
+progress{width:100%;height:4px;accent-color:#d49946}
+.answer{color:#ffdfaa}
+</style>
+<main>
+<h1>Какой голос ближе?</h1>
+<p>В каждой сцене одна и та же игра звучит двумя голосами. Буквы А и Б розданы случайно, в каждой сцене заново. Громкость выровнена.</p>
+<p class="quiet">Во время звучания можно переключаться между А и Б, музыка продолжится с того же места. Лучше слушать в наушниках.</p>
+<div id="scenes"></div>
+<section><div class="row"><button id="reveal" disabled>Показать, кто есть кто</button><button id="again" hidden>Раздать буквы заново</button></div>
+<p id="total" class="answer" role="status"></p></section>
+</main>
+<script src="../modes.js"></script>
+<script src="../sound.js"></script>
+<script src="../tape.js"></script>
+<script>
+'use strict'
+// Open this page as a file, it needs neither a server nor the network.
+const suede=0,wood=1,felt=2
+const hit=(s,i,f,force,angle,water,tool,place=0)=>[Math.round(s*1000),i,0,f,.9,force,angle,water,tool,place]
+const wrap=a=>+Math.atan2(Math.sin(a),Math.cos(a)).toFixed(4)
+// A hand that circles the rim, presses harder and moves faster in the middle.
+const song=(from,to,f,tool,water)=>Array.from({length:Math.floor((to-from)/.09)},(_,k)=>{
+  const t=k*.09,x=t/(to-from),swell=Math.sin(Math.PI*x)
+  return [Math.round((from+t)*1000),0,1,f,+(.25+.7*swell).toFixed(3),+(.35+.4*swell).toFixed(3),wrap(1.5*t+1.1*t*x),water,tool,0]
+})
+const scenes=[
+  ['Удары по разным точкам обода','Пять одинаковых ударов замшей. Пестик каждый раз касается обода чуть дальше.',[147],17000,
+    [0,.2,.39,.59,.785].map((angle,k)=>hit(.1+k*2.7,0,147,.7,angle,.3,suede))],
+  ['Замша, дерево, войлок','Сначала три сильных удара, затем три тихих.',[162],19000,
+    [.85,.3].flatMap((force,k)=>[suede,wood,felt].map((tool,j)=>hit(.1+(k*3+j)*2.6,0,162,force,.25,.3,tool)))],
+  ['Без воды и с водой','Два удара по пустой чаше, два по полной. В каждой паре замша, затем дерево.',[196],16000,
+    [0,0,1,1].map((water,k)=>hit(.1+k*2.9,0,196,.75,-.3,water,k%2?wood:suede))],
+  ['Пение по ободу','Замша, потом дерево. Рука ускоряется и нажимает сильнее, затем отпускает.',[147],19000,
+    [...song(.1,7.4,147,suede,.4),...song(8.4,15.4,147,wood,.4)]],
+  ['Короткая фраза','Три чаши у Аннапурны.',[144,216,288],18000,
+    [[0,0,.8,.1],[1.1,1,.45,.6],[1.9,2,.35,1.2],[3.6,1,.6,.3],[4.6,0,.35,.35],[6.4,2,.5,2],[7.3,1,.3,.9],[8.6,0,.9,.39]]
+      .map(([t,i,force,angle])=>hit(t+.1,i,[144,216,288][i],force,angle,.6,i===2?wood:suede,1))]
+]
+const tapeOf=([name,,notes,ms,events],model)=>({name,notes,shape:{rich:1,pulse:1},ms,events,...model===2?{model}:{}})
+const letters=['А','Б']
+let ctx,playing=null,keys=[],revealed=false
+const chosen=scenes.map(()=>null),ready=[]
+const el=(tag,text,parent,cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;parent.append(e);return e}
+const deal=()=>{keys=scenes.map(()=>Math.random()<.5?[1,2]:[2,1])}
+
+// Loudness as in ITU-R BS.1770, roughly: the ear cares less about the lows.
+async function loudness(sound){
+  const c=new OfflineAudioContext(2,sound.length,sound.sampleRate),source=c.createBufferSource()
+  const shelf=c.createBiquadFilter(),pass=c.createBiquadFilter()
+  shelf.type='highshelf';shelf.frequency.value=1500;shelf.gain.value=4
+  pass.type='highpass';pass.frequency.value=38
+  source.buffer=sound;source.connect(shelf).connect(pass).connect(c.destination);source.start()
+  const heard=await c.startRendering()
+  let power=0
+  for(const ch of [0,1])for(const v of heard.getChannelData(ch))power+=v*v
+  return Math.sqrt(power/heard.length)
+}
+// Both voices of a scene, in the order of the models.
+const prepare=k=>ready[k]??=Promise.all([1,2].map(async model=>{
+  const sound=await renderTape(tapeOf(scenes[k],model))
+  return {sound,level:await loudness(sound)}
+})).then(pair=>pair.map(({sound,level})=>({sound,gain:Math.min(pair[0].level,pair[1].level)/level})))
+
+function stop(){
+  if(!playing)return
+  const {sources,gains,k,timer}=playing
+  playing=null;clearInterval(timer)
+  for(const g of gains)g.gain.setTargetAtTime(0,ctx.currentTime,.02)
+  for(const s of sources)s.stop(ctx.currentTime+.15)
+  mark(k)
+}
+function mark(k){
+  const {plays,bar}=views[k],now=playing?.k===k?playing.side:-1
+  plays.forEach((b,side)=>{b.setAttribute('aria-pressed',String(side===now));b.textContent=(side===now?'■ ':'▶ ')+letters[side]})
+  if(now<0)bar.value=0
+}
+async function play(k,side){
+  ctx??=new AudioContext();ctx.resume()
+  if(playing?.k===k){
+    if(playing.side===side){stop();return}
+    playing.side=side
+    playing.gains.forEach((g,i)=>g.gain.setTargetAtTime(i===side?playing.levels[i]:0,ctx.currentTime,.015))
+    mark(k);return
+  }
+  stop()
+  const {plays,bar}=views[k]
+  plays.forEach(b=>b.disabled=true)
+  let pair
+  try{pair=await prepare(k)}
+  finally{plays.forEach(b=>b.disabled=false)}
+  stop()
+  const at=ctx.currentTime+.05,voices=keys[k].map(model=>pair[model-1]),levels=voices.map(v=>v.gain)
+  const gains=levels.map((level,i)=>{
+    const g=ctx.createGain();g.gain.value=i===side?level:0;g.connect(ctx.destination);return g
+  })
+  const sources=voices.map(({sound},i)=>{
+    const s=ctx.createBufferSource();s.buffer=sound;s.connect(gains[i]);s.start(at);return s
+  })
+  const length=voices[0].sound.duration
+  playing={k,side,sources,gains,levels,timer:setInterval(()=>{
+    const t=ctx.currentTime-at
+    if(t>length)stop();else bar.value=t/length
+  },100)}
+  mark(k);document.getElementById('reveal').disabled=false
+}
+const views=scenes.map(([name,about],k)=>{
+  const box=el('section','',document.getElementById('scenes'))
+  el('h2',(k+1)+'. '+name,box);el('small',about,box)
+  const row=el('div','',box,'row')
+  const plays=letters.map((l,side)=>{const b=el('button','▶ '+l,row);b.onclick=()=>play(k,side);return b})
+  const bar=el('progress','',box);bar.max=1;bar.value=0;bar.setAttribute('aria-label','Положение в сцене')
+  const vote=el('div','',box,'row')
+  const votes=['Ближе А','Ближе Б','Не слышу разницы'].map((text,i)=>{
+    const b=el('button',text,vote)
+    b.onclick=()=>{chosen[k]=i;votes.forEach((v,j)=>v.setAttribute('aria-pressed',String(i===j)));if(revealed)reveal()}
+    return b
+  })
+  return {plays,bar,votes,answer:el('p','',box,'answer')}
+})
+const voiceName=['','v1, прежний голос','v2, новый голос']
+function reveal(){
+  revealed=true
+  const score=[0,0,0]
+  for(const [k,{answer}] of views.entries()){
+    const [a,b]=keys[k],mine=chosen[k]
+    if(mine!==null)score[mine===2?0:keys[k][mine]]++
+    answer.textContent='А: '+voiceName[a]+'. Б: '+voiceName[b]+'.'+
+      (mine===null?'':mine===2?' Разница не слышна.':' Вам ближе '+voiceName[keys[k][mine]]+'.')
+  }
+  document.getElementById('total').textContent='Прежний голос ближе в '+score[1]+', новый в '+score[2]+', без разницы в '+score[0]+
+    '. Голос инструмента задаёт строка defaultModel в modes.js, сейчас там '+defaultModel+'.'
+  document.getElementById('again').hidden=false
+}
+document.getElementById('reveal').onclick=reveal
+document.getElementById('again').onclick=()=>{
+  stop();deal();revealed=false;chosen.fill(null)
+  for(const {votes,answer} of views){votes.forEach(b=>b.removeAttribute('aria-pressed'));answer.textContent=''}
+  document.getElementById('total').textContent='';document.getElementById('again').hidden=true
+}
+deal()
+</script>
+</html>

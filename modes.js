@@ -3,6 +3,10 @@
 // long. sound.js builds its nodes from that voice and the water reads the same
 // one, so the eye and the ear cannot drift apart.
 
+// The voice of live playing and of new recordings, 1 or 2. A tape keeps the
+// voice it was made with. Compare both blindly in checks/compare-v1-v2.html.
+const defaultModel=2
+
 // Inácio, Henrique & Antunes, Table I. Each pair is one split mode, Hz.
 // Only the relative positions come from measurements. See MUSIC.md.
 const spectra=[
@@ -15,13 +19,73 @@ const colors=[
   [[.33,.119,.043,.011,.004], [3.24,2.54,1.32,.68,.4]],
   [[.30,.101,.067,.029,.009], [2.95,2.3,1.86,.98,.49]]
 ]
+// The second voice. Three more pairs continue the measured rows upwards, they
+// are an extrapolation. The fundamental keeps its level and decay.
+const richer=[
+  [[.35,.135,.072,.032,.016,.01,.0065,.004], [3.95,1.9,1,.6,.34,.22,.15,.11]],
+  [[.33,.15,.08,.034,.017,.0105,.007,.0045], [3.24,2.1,1.1,.6,.36,.23,.16,.11]],
+  [[.3,.14,.09,.042,.02,.012,.008,.005], [2.95,2,1.3,.8,.42,.26,.18,.12]]
+]
+// Water loads the wide low shapes most. With the fundamental held in place
+// the higher ones move up against it, each a little further.
+const waterShift=[0,1,1.7,2.2,2.6,2.9,3.1,3.2]
+// Suede, wood, felt. `attack` is the time of contact in seconds and `cut` the
+// highest pitch in Hz it excites well, both for a blow of middle strength.
+// `sing` shares a rub among the modes, `bloom` slows the entry of the high ones.
+const mallets=[
+  {attack:.0085,cut:1300,upper:.95,sing:[1,.2,.07,.024,.01,.004,.002,.001],bloom:.12},
+  {attack:.0028,cut:5200,upper:1.5,sing:[1,.42,.2,.095,.05,.024,.012,.006],bloom:.34},
+  {attack:.016,cut:560,upper:.85,sing:[1,.09,.02,.005,.0015,.0005,.0002,.0001],bloom:.12}
+]
+// A palm in the middle: seconds in which it takes the fundamental down by 1/e,
+// how much faster each higher mode goes, and the longest touch on a tape.
+const palming={fade:.2,rise:1.1,longest:4}
 // Seconds. A rub feeds the metal for `hold` and is repeated before it ends.
 const timing={attack:.009,build:.16,hold:.115,fade:.028,cut:.2}
 const hush60=.001 // -60 dB against a full strike
 
+// Two shapes of one split mode stand a quarter of a wave apart around the rim.
+// A mallet between their crests excites both and they beat, on a crest it
+// excites one and the sound is even. Their sum, the attack, stays the same.
+const usualAngle=-.4
+function doublet(n,angle,pulse){
+  const c=Math.abs(Math.cos(n*(angle??usualAngle))),s=Math.abs(Math.sin(n*(angle??usualAngle)))
+  const weak=Math.min(.8,.62*pulse*Math.min(c,s)/Math.max(c,s))
+  const pair=[1.39/(1+weak),1.39*weak/(1+weak)]
+  return c<s?pair.reverse():pair
+}
+// Ratios to the fundamental and splits in Hz, as measured and continued.
+function ladderOf(id){
+  const row=spectra[id],middle=j=>(row[j][0]+row[j][1])/(row[0][0]+row[0][1])
+  const list=row.map(([lo,hi],j)=>({ratio:middle(j),split:(hi-lo)*2/(row[0][0]+row[0][1])}))
+  // The steps between neighbours grow evenly, as in any thin ring.
+  const [a,b,c]=[2,3,4].map(middle),bend=c-2*b+a
+  for(let step=c-b+bend,ratio=c+step;list.length<richer[id][0].length;step+=bend,ratio+=step)
+    list.push({ratio,split:.0025*ratio})
+  return list
+}
+// The partials of the second voice. `weight` is a mode without its share of
+// the pair, `level` includes the share for a contact at this angle.
+function richPartials(bowl,drift,angle){
+  const {id,f,rich,pulse,rate}=bowl
+  const response=Math.min(1,Math.pow(220/f,.37)),[amps,decay]=richer[id],list=[]
+  for(const [j,{ratio,split}] of ladderOf(id).entries()){
+    const base=f*ratio*(1+(j?drift:0)),gap=Math.min(.8+j*.8,split*f)*.72*pulse
+    if(base>Math.min(8500,rate*.46))continue
+    const weight=amps[j]*response*(j?rich/(1+(base/4200)**2):1)
+    const natural=decay[j]*Math.sqrt(response),share=doublet(j+2,angle,pulse)
+    for(const side of pulse?[-1,1]:[0]){
+      const pitch=base+side*gap*.5
+      list.push({j,side,base:pitch,hz:pitch*tuned(bowl,j),weight,
+        level:weight*(pulse?share[side>0?1:0]:1.39),natural,life:.05+natural*6.5})
+    }
+  }
+  return list
+}
 // Every partial of the bowl before a gesture gives it energy.
-function partials(bowl,drift=0){
-  const {id,f,rich,pulse,amount,count}=bowl
+function partials(bowl,drift=0,angle){
+  if(bowl.model===2)return richPartials(bowl,drift,angle)
+  const {id,f,rich,pulse,count}=bowl
   const response=Math.min(1,Math.pow(220/f,.37))
   const row=spectra[id],[amps,decay]=colors[id],list=[]
   for(const [j,[lo,hi]] of row.entries()){
@@ -34,12 +98,14 @@ function partials(bowl,drift=0){
     const natural=decay[j]*Math.sqrt(response)
     for(const side of pulse?[-1,1]:[0]){
       const pitch=base+side*split*.5
-      list.push({j,side,base:pitch,hz:pitch*(j?1+.018*amount:1),
+      list.push({j,side,base:pitch,hz:pitch*tuned(bowl,j),
         level:weight*(side===1?.39:side===0?1.07:1),natural,life:.05+natural*6.5})
     }
   }
   return list
 }
+// Water raises everything above the fundamental.
+const tuned=(bowl,j)=>j?1+.018*bowl.amount*(bowl.model===2?waterShift[j]:1):1
 // Material and water colour everything above the fundamental.
 const colorOf=(bowl,j)=>j&&bowl.count?[.94,1.53,.42][bowl.tool]*(1-.31*bowl.amount):1
 const dampingOf=bowl=>1-.23*bowl.amount
@@ -48,9 +114,18 @@ function ringTime(id,f){
   return .05+colors[id][1][0]*Math.sqrt(Math.min(1,Math.pow(220/f,.37)))*6.5
 }
 
+// A blow lasts as long as the pad needs to spring back: longer on felt, shorter
+// for a hard blow. A long contact cannot excite a fast vibration.
+function strikeOf(bowl,force){
+  const {attack,cut,upper}=mallets[bowl.tool],edge=cut*(.55+.75*force)
+  const pass=f=>1/(1+(f/edge)**2)
+  // Whole samples again, the browsers round the bends of an envelope.
+  return {attack:bowl.snap(attack*(1.3-.6*force)),gain:p=>p.j?upper*pass(p.base)/pass(bowl.f)*(1-.31*bowl.amount):1}
+}
 // Every strike has a separate envelope and phase, including on the same note.
 function planHit(bowl,at,{r,force,angle}){
   at=bowl.snap(at)
+  if(bowl.model===2)return planBlow(bowl,at,{r,force,angle})
   const phase=bowl.count?bowl.phaseAt(at):0
   const parts=partials(bowl,.0012*Math.sin(bowl.index*2.4))
   for(const p of parts){
@@ -62,6 +137,21 @@ function planHit(bowl,at,{r,force,angle}){
   }
   return {at,angle,force,phase,f:bowl.f,index:bowl.index,parts,end:at+parts[0].life}
 }
+function planBlow(bowl,at,{r,force,angle}){
+  const phase=bowl.phaseAt(at),{attack,gain}=strikeOf(bowl,force)
+  const parts=partials(bowl,.0012*Math.sin(bowl.index*2.4),angle)
+  for(const p of parts){
+    p.peak=force*p.level*gain(p)*(p.j?.18+.82*r*r:.81+.17*r)
+    p.phase=p.j?0:phase
+    p.attack=attack
+    p.tau=p.natural*dampingOf(bowl)
+    p.lines=[{at:at+attack,from:p.peak,to:0,tau:p.tau}]
+  }
+  return {at,angle,axis:axisOf(angle,parts[0].peak,parts[1].j?0:parts[1].peak),force,phase,
+    f:bowl.f,index:bowl.index,parts,end:at+parts[0].life}
+}
+// Direction of the pair for which its crest is under the mallet.
+const axisOf=(angle,a,b)=>2*(angle??usualAngle)-Math.atan2(b,a)
 // The continuous voice has its own bank so a strike never resets the singing.
 function planSong(bowl,at){
   const parts=partials(bowl)
@@ -72,11 +162,29 @@ function planSong(bowl,at){
 // partials smoothly, without a broadband friction loop.
 function planRub(bowl,song,at,{force,speed,angle}){
   at=bowl.snap(at)
+  if(bowl.model===2)return planStroke(bowl,song,at,{force,speed,angle})
   return {at,until:at+timing.hold,force,angle,damping:dampingOf(bowl),
     targets:song.parts.map(p=>{
       const color=p.j&&angle!=null?1+.18*Math.cos((p.j+2)*angle):1
       return p.level*force*[1,.34,.11,.035,.014][p.j]*color*colorOf(bowl,p.j)*(p.j?.55+speed*.85:1.19)
     })}
+}
+
+// The pair turns behind the mallet. Its two halves change places four times in
+// a round, and a listener in one spot hears four crests pass by. The metal
+// needs time to follow, so a fast hand blurs them. Pressure and speed open the
+// higher modes gradually, on wood most of all.
+function planStroke(bowl,song,at,{force,speed,angle}){
+  const {sing,bloom}=mallets[bowl.tool],turn=angle??usualAngle,drive=force*(.55+.45*speed)
+  const shares=sing.map((_,j)=>doublet(j+2,angle,bowl.pulse))
+  const targets=song.parts.map(p=>{
+    const share=p.side?shares[p.j][p.side>0?1:0]:1.39
+    const pass=1+(p.j?.18:.25)*Math.cos(2*(p.j+2)*turn)
+    return p.weight*share*force*sing[p.j]*pass*(p.j?(.4+1.2*drive*drive)*(1-.31*bowl.amount):1.05)
+  })
+  const [a,b]=song.parts
+  return {at,until:at+timing.hold,force,angle,damping:dampingOf(bowl),targets,
+    builds:song.parts.map(p=>timing.build*(1+bloom*p.j)),axis:axisOf(angle,targets[0],b.j===a.j?targets[1]:0)}
 }
 
 // The latest entry of a list in time that has already begun.
@@ -91,7 +199,11 @@ function current(list,t){
 }
 // Envelope of one partial, before a hand on the metal damps the voice.
 function envelope(voice,p,t){
-  if(voice.song){
+  if(p.lines){
+    if(!voice.song){
+      if(t<voice.at||t-voice.at>p.life)return 0
+      if(t-voice.at<p.attack)return p.peak*(t-voice.at)/p.attack
+    }
     const line=current(p.lines,t)
     if(!line)return 0
     const {at,from,to,tau}=line
@@ -105,6 +217,8 @@ function damping(voice,t){
   if(voice.fade==null||t<=voice.fade)return 1
   return t<voice.fade+timing.cut?Math.exp((voice.fade-t)/timing.fade):0
 }
+// How fast a palm drains a mode, per second.
+const palmRate=(j,force)=>(1+palming.rise*j)*(.4+.6*force)/palming.fade
 // The sound pressure of a voice at one instant. Used to compare the model
 // with the nodes in checks/audio.html.
 function sampleVoice(voice,t){
@@ -117,9 +231,9 @@ function sampleVoice(voice,t){
 const quarter=a=>Math.atan2(Math.sin(4*a),Math.cos(4*a))/4
 
 class BowlState{
-  constructor(id,f,{rich=1,pulse=1,amount=0,tool=0,count=0}={},rate=48000){
-    Object.assign(this,{id,f,rich,pulse,amount,tool,count,rate})
-    this.voices=[];this.song=null;this.index=0
+  constructor(id,f,{rich=1,pulse=1,amount=0,tool=0,count=0,model=1}={},rate=48000){
+    Object.assign(this,{id,f,rich,pulse,amount,tool,count,model,rate})
+    this.voices=[];this.song=null;this.index=0;this.palm=null
   }
   // A partial starts at zero exactly on a sample, as its oscillator does.
   snap(t){return Math.round(t*this.rate)/this.rate}
@@ -143,7 +257,7 @@ class BowlState{
       for(const p of v.parts){
         if(p.j)break
         const a=2*Math.PI*p.base*dt+v.phase
-        const level=p.peak*Math.exp(-dt/p.tau)
+        const level=this.model===2?envelope(v,p,t):p.peak*Math.exp(-dt/p.tau)
         x+=level*Math.cos(a)
         y+=level*Math.sin(a)
       }
@@ -157,11 +271,48 @@ class BowlState{
     for(const [i,p] of parts.entries()){
       const from=envelope(this.song,p,at),to=plan.targets[i]
       while(p.lines.at(-1)?.at>=at)p.lines.pop()
-      const top=to+(from-to)*Math.exp((at-until)/timing.build)
-      p.lines.push({at,from,to,tau:timing.build},{at:until,from:top,to:0,tau:p.natural*plan.damping})
+      const build=plan.builds?.[i]??timing.build,top=to+(from-to)*Math.exp((at-until)/build)
+      p.tau=p.natural*plan.damping
+      p.lines.push({at,from,to,tau:build},{at:until,from:top,to:0,tau:p.tau})
     }
     while(touches.at(-1)?.at>=at)touches.pop()
     touches.push(plan)
+  }
+  // A partial decays differently from this moment on. Returns what its node
+  // has to do. The end of the attack is left alone.
+  bend(voice,p,t,tau){
+    const at=voice.song?t:Math.max(t,this.snap(voice.at+p.attack+.001)),from=envelope(voice,p,at)
+    while(p.lines.at(-1)?.at>=at)p.lines.pop()
+    p.lines.push({at,from,to:0,tau})
+    return {voice,p,at,tau}
+  }
+  // A palm takes the high modes away first. Lifted early, it leaves a softer
+  // and darker sound that rings on with its own decay.
+  press(t,force=1){
+    this.palm={at:this.snap(t),until:Infinity,force}
+    const song=this.song
+    if(song?.at>t)this.cancel(song)
+    else if(song){
+      while(song.touches.at(-1)?.at>t)song.touches.pop()
+      if(song.touches.length)song.touches.at(-1).until=Math.min(song.touches.at(-1).until,t)
+    }
+    return this.heard(this.palm.at).flatMap(v=>this.muffle(v))
+  }
+  release(t){
+    const palm=this.palm
+    if(!palm||palm.until<Infinity)return []
+    palm.until=this.snap(t)
+    return this.voices.filter(v=>v.end>t&&!(v.fade<=t)).flatMap(v=>v.parts.map(p=>this.bend(v,p,palm.until,p.tau)))
+  }
+  // What the palm that lies on the bowl does to one voice.
+  muffle(voice){
+    const {at,until,force}=this.palm
+    return voice.parts.flatMap(p=>{
+      const rate=palmRate(p.j,force),from=Math.max(at,voice.at)
+      const list=[this.bend(voice,p,from,1/(1/p.tau+rate))]
+      if(until<Infinity)list.push(this.bend(voice,p,until,p.tau))
+      return list
+    })
   }
   // Drop everything planned after this moment. What already sounds rings on.
   cancelAfter(t){
@@ -184,9 +335,9 @@ class BowlState{
   // A hand on the metal. Voices planned for later never start.
   damp(t){
     for(const v of this.voices)if(v.at>t)this.cancel(v)
-    for(const v of this.heard(t))this.release(v,t)
+    for(const v of this.heard(t))this.fade(v,t)
   }
-  release(voice,t){
+  fade(voice,t){
     voice.fade=Math.min(voice.fade??Infinity,t)
     voice.end=Math.min(voice.end,voice.fade+timing.cut)
     if(this.song===voice)this.song=null
@@ -214,10 +365,16 @@ class BowlState{
     const limit=hush60*this.full.all
     return this.voices.reduce((latest,v)=>{
       const [p]=v.parts,line=p.lines?.at(-1)
-      const start=v.song?line?.at??v.at:v.at+p.attack
-      const sum=v.parts.reduce((s,q)=>s+(v.song?q.lines.at(-1)?.from??0:q.peak),0)
-      const tau=v.song?line?.tau??0:p.tau
-      return Math.max(latest,Math.min(v.end,start+tau*Math.log(Math.max(1,sum/limit))))
+      const start=p.lines?line?.at??v.at:v.at+p.attack
+      const sum=v.parts.reduce((s,q)=>s+(q.lines?q.lines.at(-1)?.from??0:q.peak),0)
+      const tau=p.lines?line?.tau??0:p.tau
+      let at=Math.min(v.end,start+tau*Math.log(Math.max(1,sum/limit)))
+      // The high modes are long gone by then. Correct the guess for that.
+      for(let i=0;i<2&&at>start;i++){
+        const left=v.parts.reduce((s,q)=>s+envelope(v,q,at),0)
+        if(left)at=Math.min(v.end,Math.max(start,at+tau*Math.log(left/limit)))
+      }
+      return Math.max(latest,at)
     },-Infinity)
   }
   // The bowl at one moment of the audio clock.
@@ -250,7 +407,7 @@ class BowlState{
         const re=level*Math.cos(phase),im=level*Math.sin(phase)
         x+=re;y+=im
         // The unequal pair adds up to a crest under the mallet at contact.
-        const axis=2*((angle??0)-(this.pulse?.5*Math.atan(.39):0))
+        const axis=(v.song?song:v)?.axis??2*((angle??0)-(this.pulse?.5*Math.atan(.39):0))
         const k=p.side===1?-Math.sin(axis):Math.cos(axis)
         const n=p.side===1?Math.cos(axis):Math.sin(axis)
         c[0]+=k*re;c[1]+=k*im;s[0]+=n*re;s[1]+=n*im

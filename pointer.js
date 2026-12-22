@@ -6,6 +6,12 @@ function closestBowl(e){
 }
 // Controls keep the whole gesture. A practice or a tape that plays by itself
 // (studio.blocked) only keeps the bowls, the player can still look around.
+// Two fingers on the scenery change the scale. A finger on a bowl plays on.
+let pinch=null
+function spread(){
+  const [a,b]=pinch.fingers.values()
+  return Math.max(20,Math.hypot(a.x-b.x,a.y-b.y))
+}
 const overControls=e=>e.target.closest('dialog,header,footer,.drawer,.tune')||document.querySelector('dialog[open]')
 // A trackpad can reverse between animation frames. Preserve the peak of
 // that backswing on browsers that group multiple samples in one event.
@@ -16,22 +22,33 @@ function moveMallet(u,e){
   }else u.move(e)
 }
 stage.addEventListener('pointerdown',e=>{
-  if(e.button!==0||overControls(e)||lookDrag)return
+  if(e.button!==0||overControls(e)||pinch||lookDrag&&e.pointerType!=='touch')return
   const u=units.find(u=>u.handleAt(e)>=0)||closestBowl(e)
   if(e.isTrusted)stage.setPointerCapture(e.pointerId)
   const p=u.locate(e)
   if(studio?.blocked()||(e.shiftKey&&!terrace.still)||(u.handleAt(e)<0&&p.r>1.37&&p.screen>1.13&&!e.target.closest('.metal'))){
-    if(!contacts.size&&!terrace.still){
+    if(lookDrag){
+      const {id,x,y}=lookDrag
+      lookDrag=null
+      pinch={fingers:new Map([[id,{x,y}],[e.pointerId,{x:e.clientX,y:e.clientY}]]),zoom:settings.zoom}
+      pinch.from=spread()
+    }else if(!contacts.size&&(!terrace.still||e.pointerType==='touch')){
       units.forEach(u=>u.leaveRim())
       lookDrag={id:e.pointerId,x:e.clientX,y:e.clientY}
     }
     return
   }
-  if(u.pose.grip)return
+  if(u.pose.grip||lookDrag)return
   contacts.set(e.pointerId,u)
   u.down(e)
 })
 document.addEventListener('pointermove',e=>{
+  if(pinch){
+    if(!pinch.fingers.has(e.pointerId))return
+    pinch.fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+    changeView(settings.elevation,settings.yaw,pinch.zoom*spread()/pinch.from)
+    return
+  }
   if(lookDrag?.id===e.pointerId){
     const target=gaze||settings
     const [tilt,yaw]=turnView(terrace.state.camera,target.elevation*radians,target.yaw,
@@ -56,6 +73,11 @@ stage.addEventListener('pointerleave',e=>{
 for(const name of ['pointerup','pointercancel','lostpointercapture']){
   document.addEventListener(name,e=>{
     if(lookDrag?.id===e.pointerId)lookDrag=null
+    if(pinch?.fingers.delete(e.pointerId)){
+      // The finger that stays goes on looking around.
+      const [[id,at]]=pinch.fingers
+      pinch=null;lookDrag={id,...at}
+    }
     const active=contacts.get(e.pointerId)
     if(active){
       // A fast trackpad gesture can end between two pointermove events.
@@ -71,7 +93,7 @@ for(const name of ['pointerup','pointercancel','lostpointercapture']){
 // the rim passes under the cursor. A vertical scroll still zooms.
 let lastScrollHint=-Infinity, lastPan=-Infinity
 stage.addEventListener('wheel',e=>{
-  if(e.ctrlKey||e.metaKey||overControls(e)||contacts.size||lookDrag)return
+  if(e.ctrlKey||e.metaKey||overControls(e)||contacts.size||lookDrag||pinch)return
   e.preventDefault()
   const u = closestBowl(e)
   const p = u.locate(e)
@@ -155,6 +177,11 @@ $('tone').onsubmit=e=>{
 }
 $('tuner').onclose=()=>{preview?.stop();preview=null}
 $('dismiss').onclick=()=>$('tuner').close()
+// Digits by their place on the keyboard: with Shift, and in some layouts
+// without it, the same key prints another sign.
+const bowlOf=e=>units[(/^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1]??e.key)-1]
+const glances={ArrowLeft:[0,6],ArrowRight:[0,-6],ArrowUp:[-5,0],ArrowDown:[5,0]}
+const scales={'+':1.06,'=':1.06,'-':1/1.06}
 document.onkeydown=e=>{
   if(document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey)return
   if(e.code==='Space'){
@@ -172,12 +199,24 @@ document.onkeydown=e=>{
     centerView()
     return
   }
+  if(Object.hasOwn(glances,e.key)||Object.hasOwn(scales,e.key)){
+    // Sliders and lists keep their own arrows.
+    if(e.target.matches('input,select,textarea')||contacts.size||lookDrag||pinch)return
+    e.preventDefault()
+    const {elevation,yaw}=gaze||settings,[down,left]=glances[e.key]??[]
+    if(glances[e.key])turnHead(elevation+down,yaw+left*radians)
+    else changeView(elevation,yaw,settings.zoom*scales[e.key])
+    return
+  }
   if(studio?.blocked())return
-  const u=units[+e.key-1]
-  if(u&&!e.repeat){cancelChimes();u.hit(.8);if(!studio?.noRub()){u.key=performance.now();keepTime()}}
+  const u=bowlOf(e)
+  if(u&&!e.repeat){
+    cancelChimes();u.hit(.8,e.shiftKey?softly:plainly)
+    if(!studio?.noRub()){u.key=performance.now();u.keyForce=e.shiftKey?.4:.8;keepTime()}
+  }
 }
-document.onkeyup=e=>{const u=units[+e.key-1];if(u){u.key=0;if(!u.locked)u.unhum()}}
-window.onblur=()=>{contacts.clear();lookDrag=null;units.forEach(u=>{u.up(true);u.key=0})}
+document.onkeyup=e=>{const u=bowlOf(e);if(u){u.key=0;if(!u.locked)u.unhum()}}
+window.onblur=()=>{contacts.clear();lookDrag=pinch=null;units.forEach(u=>{u.up(true);u.key=0})}
 document.onvisibilitychange=()=>{
   if(!document.hidden)return
   if(!studio?.background())hush()

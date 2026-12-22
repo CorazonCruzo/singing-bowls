@@ -88,7 +88,34 @@ async function model(){
     const {song}=b.state
     then?.(b);return [song]
   }
+  // The second voice: every mallet, the pair at different points of the rim,
+  // water, and a palm that is lifted early, stays or meets a new strike.
+  const rich={model:2,amount:.6}
+  const blows=make=>[0,1,2].flatMap(tool=>{
+    const b=make(123+40*tool,tool,{...rich,tool})
+    return [b.hit(.95,.9,.2*tool,.1),b.hit(.5,.3,1.3+tool,.71)]
+  })
+  const wood=make=>{
+    const b=make(180,1,{...rich,tool:1})
+    for(let t=.1;t<1.8;t+=.09)b.rub(.55+.4*Math.sin(2*t),.3+.2*t,2.4*t,t)
+    return [b.state.song]
+  }
+  const palm=make=>{
+    const b=make(144,0,rich),list=[b.hit(1,.9,.3,.05)]
+    for(let t=.2;t<.6;t+=.09)b.rub(.7,.5,t,t)
+    const {song}=b.state
+    b.press(.9,.7);b.release(.95);list.push(b.hit(.8,.6,1,1.1))
+    b.press(.6,1.3);list.push(b.hit(1,.7,.4,1.36));b.release(1.6)
+    return [...list,song]
+  }
   const cases={
+    'v2 удары':[blows],
+    'v2 удары в экспорте':[blows,false],
+    'v2 пение':[wood],
+    'v2 пение без cancelAndHold':[wood,true,false],
+    'v2 ладонь':[palm],
+    'v2 ладонь без cancelAndHold':[palm,true,false],
+    'v2 ладонь в экспорте':[palm,false],
     'удары':[strike],
     'удары в экспорте':[strike,false],
     'пение':[sing],
@@ -107,6 +134,95 @@ async function model(){
     if(!(left<=-50))throw Error('Модель расходится со звуком, '+name+': '+left.toFixed(1)+' дБ')
   }
   return 'остаток модели, дБ: '+found.join(' · ')
+}
+// Loudness of one frequency around a moment, through a smooth window.
+function toneAt(sound,rate,f,t,width=.08){
+  const n=Math.round(width*rate),from=Math.round(t*rate)
+  let x=0,y=0,sum=0
+  for(let i=0;i<n;i++){
+    const w=Math.sin(Math.PI*i/n)**2,v=sound[from+i]*w,a=2*Math.PI*f*i/rate
+    x+=v*Math.cos(a);y+=v*Math.sin(a);sum+=w
+  }
+  return 2*Math.hypot(x,y)/sum
+}
+async function solo(seconds,shape,play,f=147,id=0){
+  const rate=32000,ctx=new OfflineAudioContext(1,seconds*rate,rate)
+  play(bare(ctx,f,id,{count:1,...shape},false))
+  return (await ctx.startRendering()).getChannelData(0)
+}
+// The place of a strike changes the beats of the fundamental, not its attack.
+async function aroundRim(){
+  const starts=[],depth=[]
+  for(let k=0;k<16;k++){
+    const angle=k*Math.PI/16
+    const sound=await solo(3,{model:2},b=>b.hit(1,.8,angle,0))
+    starts.push(dB(toneAt(sound,32000,147,.012)))
+    const {tau}=planHit(new BowlState(0,147,{count:1,model:2}),0,{r:1,force:.8,angle}).parts[0]
+    const line=Array.from({length:58},(_,i)=>dB(toneAt(sound,32000,147,.02+i*.05)*Math.exp(i*.05/tau)))
+    depth.push(Math.max(...line)-Math.min(...line))
+  }
+  const middle=(Math.max(...starts)+Math.min(...starts))/2,off=Math.max(...starts)-middle
+  if(!(off<=.5))throw Error('Атака по ободу неровная: ±'+off.toFixed(2)+' дБ')
+  const even=[0,4,8,12].map(k=>depth[k]),deep=[2,6,10,14].map(k=>depth[k])
+  if(!(Math.max(...even)<.5&&Math.min(...deep)>11&&Math.max(...deep)<14))throw Error('Биения по ободу: '+depth.map(v=>v.toFixed(1)))
+  return 'атака по ободу ±'+off.toFixed(2)+' дБ · биения от '+Math.max(...even).toFixed(1)+' до '+Math.max(...deep).toFixed(1)+' дБ'
+}
+// Everything above 300 Hz against the fundamental, in decibels.
+function upper(sound,from=.004,width=.12){
+  let low=0,high=0
+  for(let f=60;f<7000;f+=20){
+    const e=toneAt(sound,32000,f,from,width)**2
+    if(f<300)low+=e;else high+=e
+  }
+  return dB(high/low)/2
+}
+async function materials(){
+  const names=['замша','дерево','войлок'],hits=[],songs=[],rises=[]
+  for(const tool of [0,1,2]){
+    const hit=await solo(.5,{model:2,tool},b=>b.hit(1,.7,.3,0))
+    hits.push(upper(hit))
+    rises.push(dB(rms(hit,0,4)/rms(hit,20,60)))
+    songs.push(upper(await solo(2,{model:2,tool},b=>{for(let t=0;t<1.8;t+=.09)b.rub(.8,.6,1.65*t,t)}),1.4))
+  }
+  const apart=(list,gap)=>list[1]>list[0]+gap&&list[0]>list[2]+gap
+  if(!apart(hits,2)||!apart(songs,2)||!apart(rises,2))
+    throw Error('Материалы не различаются: '+[hits,songs,rises].map(l=>l.map(v=>v.toFixed(1))).join(' / '))
+  return 'верхние моды и первые 4 мс удара, верхние моды пения, дБ: '+
+    names.map((name,i)=>name+' '+[hits,rises,songs].map(l=>l[i].toFixed(0)).join('/')).join(' · ')
+}
+// What is left of a low bowl in the speaker of a phone, about 450 Hz and up.
+async function phone(){
+  const level=async model=>{
+    const rate=32000,ctx=new OfflineAudioContext(1,.6*rate,rate),filters=[0,1].map(()=>ctx.createBiquadFilter())
+    for(const f of filters){f.type='highpass';f.frequency.value=450}
+    filters[0].connect(filters[1]).connect(ctx.destination)
+    const b=bare(ctx,147,0,{count:1,model,amount:.76},false)
+    b.room.bus=filters[0];b.hit(1,.7,.3,0)
+    return rms((await ctx.startRendering()).getChannelData(0),0,250)
+  }
+  const gain=dB(await level(2)/await level(1))
+  if(!(gain>3))throw Error('Низкая чаша не слышна в телефоне: '+gain.toFixed(1)+' дБ')
+  return 'динамик телефона: атака +'+gain.toFixed(1)+' дБ к v1'
+}
+// The air of a place is a trace of the direct sound and nothing more.
+async function air(){
+  const render=async(place,model=2)=>{
+    const rate=32000,ctx=new OfflineAudioContext(2,3*rate,rate),room=new Room(ctx,model)
+    room.volume(.5)
+    const b=new Bronze(room,216,1,{count:1,model})
+    room.space(place);b.hit(1,.8,.3,.4);b.stop(1.4)
+    const sound=await ctx.startRendering()
+    return sound.getChannelData(0)
+  }
+  const dry=await render(-1),found=[]
+  for(const place of [0,1,2]){
+    const wet=await render(place),rest=wet.map((v,i)=>v-dry[i])
+    const share=dB(rms(rest,500,1300)/rms(dry,500,1300)),tail=dB(rms(wet,1700,1900)/rms(dry,500,1300))
+    found.push([share,tail])
+    if(!(share<-14&&share>-45))throw Error('Доля акустики места '+place+': '+share.toFixed(1)+' дБ')
+  }
+  if(!(found[1][1]>found[0][1]&&found[0][1]>found[2][1]))throw Error('Хвосты мест: '+found)
+  return 'акустика мест: '+found.map(([a,b])=>a.toFixed(0)+' (хвост '+b.toFixed(0)+')').join(' · ')+' дБ'
 }
 // The compressor looks ahead. The clock of the page has to know how far.
 async function latency(){
@@ -160,7 +276,7 @@ async function check(){
   if(!left.some((v,i)=>Math.abs(v-right[i])>.001))throw Error('Нет стерео')
   if(wavFile(audio).size!==44+audio.length*4)throw Error('Размер WAV')
   if(postcard(tape).size<1000)throw Error('Открытка')
-  const measured=[await dynamics(),await model(),await latency(),await warmUp()].join('\n')
+  const measured=[await dynamics(),await model(),await aroundRim(),await materials(),await phone(),await air(),await latency(),await warmUp()].join('\n')
   report.textContent='OK · удар '+attack.toFixed(3)+' · пение '+rub.toFixed(3)+' · глушение · стерео · WAV · HTML\n'+measured
 }
 check().catch(e=>report.textContent=String(e))

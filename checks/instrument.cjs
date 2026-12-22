@@ -95,7 +95,7 @@ function instrument({storage = {}, hash = '', navigator = {}} = {}) {
     resume() { this.resumed++; return this.refuse ? Promise.reject(Error('gesture')) : Promise.resolve() }
     createBuffer(channels, length) { return {getChannelData:() => new Float32Array(length)} }
   }
-  for (const kind of ['Gain','DynamicsCompressor','WaveShaper','Delay','StereoPanner','BiquadFilter','BufferSource','Oscillator']) {
+  for (const kind of ['Gain','DynamicsCompressor','WaveShaper','Delay','StereoPanner','BiquadFilter','Convolver','BufferSource','Oscillator']) {
     AudioContext.prototype['create' + kind] = function() {
       const node = {
         connect:next => next, disconnect() {}, addEventListener() {},

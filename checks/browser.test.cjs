@@ -195,7 +195,7 @@ async function run() {
     {
       const tab = await openTab(chrome.wsUrl, `${base}/checks/audio.html`)
       let text = ''
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 240; i++) {
         text = await tab.cdp.eval('document.querySelector("#report").textContent')
         if (text && !text.startsWith('Рендеринг')) break
         await sleep(250)
@@ -416,6 +416,153 @@ async function run() {
       console.log(`OK live: strike under a 250 ms block ${strike.late.toFixed(1)} ms off, contacts ` +
         seen.map(c => c.late.toFixed(0)).join('/') + ` ms at ${frame.toFixed(0)} ms a frame, singing keeps ` +
         `${(20 * Math.log10(Math.min(...rough))).toFixed(1)} dB (${(20 * Math.log10(calm.low)).toFixed(1)} dB without a block)`)
+      await tab.close()
+    }
+
+    // 2d. Slice 2 by hand: two strengths, glances, scale, pinch, both hands,
+    // the palm, the light and an old and a new postcard
+    {
+      const tab = await openTab(chrome.wsUrl, `${base}/index.html`)
+      const { cdp } = tab
+      const until = async (code, what) => {
+        for (let i = 0; i < 100; i++) {
+          if (await cdp.eval(`!!(${code})`)) return
+          await sleep(40)
+        }
+        assert.fail(what + ': ' + code)
+      }
+      const Shift = 8
+      const key = async (type, key, code, windowsVirtualKeyCode, modifiers = 0, text) =>
+        cdp.send('Input.dispatchKeyEvent', { type: type === 'down' ? (text ? 'keyDown' : 'rawKeyDown') : 'keyUp', key, code, windowsVirtualKeyCode, modifiers, text })
+      const press = async (...a) => { await key('down', ...a); await key('up', ...a.slice(0, 4)) }
+      // The end of a touch names the fingers that leave, without names all do.
+      const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent',
+        { type, touchPoints: points.map(([x, y, id = 0]) => ({ x, y, id })) })
+      await until('terrace.ready&&units[0].geom', 'scene')
+      await cdp.eval(`(() => {
+        // Time matters more than pixels here, see above.
+        terrace.backend.render = () => {}
+        globalThis.forces = []
+        const { hit } = Bronze.prototype
+        Bronze.prototype.hit = function(...a) { forces.push(+a[1].toFixed(2)); return hit.apply(this, a) }
+      })()`)
+
+      await press('1', 'Digit1', 49, 0, '1')
+      await press('!', 'Digit1', 49, Shift, '!')
+      await cdp.eval('units[0].btn.focus()')
+      await press('Enter', 'Enter', 13, 0, '\r')
+      await press('Enter', 'Enter', 13, Shift, '\r')
+      assert.deepEqual(await cdp.eval('forces'), [.75, .32, .75, .32], 'keys and Enter, with Shift and without')
+      await press('ArrowLeft', 'ArrowLeft', 37)
+      await press('ArrowUp', 'ArrowUp', 38)
+      await until('settings.yaw>.09&&settings.elevation<seated-4', 'arrows turn the head')
+      await press('ArrowRight', 'ArrowRight', 39)
+      await press('ArrowDown', 'ArrowDown', 40)
+      await until('Math.abs(settings.yaw)<.01&&Math.abs(settings.elevation-seated)<.1', 'and back')
+      await press('+', 'Equal', 187, Shift, '+')
+      await until('settings.zoom>1.05', 'plus comes closer')
+      await press('-', 'Minus', 189, 0, '-')
+      await until('Math.abs(settings.zoom-1)<1e-6', 'minus goes back')
+
+      // Two fingers on the scenery, then one of them stays and looks around.
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+      await touch('touchStart', [500, 250])
+      await touch('touchStart', [500, 250], [700, 250, 1])
+      assert(await cdp.eval('!!pinch&&!lookDrag'))
+      for (const d of [10, 20, 30]) await touch('touchMove', [500 - d, 250], [700 + d, 250, 1])
+      await until('Math.abs(settings.zoom-1.29)<.02', 'a pinch changes the scale')
+      await touch('touchEnd', [730, 250, 1])
+      assert(await cdp.eval('!pinch&&!!lookDrag&&settings.yaw===0'))
+      await touch('touchMove', [540, 250])
+      await until('settings.yaw>.02', 'the other finger looks around')
+      await touch('touchEnd')
+      assert(await cdp.eval('!pinch&&!lookDrag'))
+      await cdp.eval('changeView(seated,0,1)')
+
+      // Both hands play different bowls at the same time.
+      await cdp.eval('setNotes([144,216,288]);forces.length=0')
+      await sleep(300)
+      const rims = await cdp.eval('[units[0],units[2]].map(u=>[Math.round(u.geom.x),Math.round(u.geom.y+.36*u.geom.r)])')
+      await touch('touchStart', rims[0])
+      await touch('touchStart', rims[0], [...rims[1], 1])
+      assert.equal(await cdp.eval('contacts.size'), 2)
+      assert(await cdp.eval('!pinch&&settings.zoom===1'))
+      await sleep(300)
+      await touch('touchEnd', [...rims[1], 1])
+      await touch('touchEnd')
+      await until('forces.length===2&&units[0].synth&&units[2].synth&&!units[1].synth', 'two hands, two bowls')
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+
+      // A palm in the middle of a ringing bowl.
+      await cdp.eval('count(1);units[0].hit(1,1)')
+      await sleep(700)
+      const [cx, cy] = await cdp.eval(`(({x,y,r})=>{
+        let best=[9];for(let dy=-r;dy<r;dy+=2){const p=units[0].locate({clientX:x,clientY:y+dy,timeStamp:0});if(p.r<best[0])best=[p.r,x,y+dy]}
+        return best.slice(1)})(units[0].geom)`)
+      const mouse = type => cdp.send('Input.dispatchMouseEvent', { type, x: cx, y: cy, button: 'left', clickCount: 1 })
+      const peak = () => cdp.eval('units[0].peak(performance.now())')
+      const loud = await peak(), before = await cdp.eval('forces.length')
+      await mouse('mousePressed')
+      await until('units[0].palm', 'the palm lies on the bowl')
+      await sleep(200)
+      await mouse('mouseReleased')
+      const half = await peak()
+      assert(half < .6 * loud && half > .02 * loud, `half damped: ${loud} ${half}`)
+      await mouse('mousePressed')
+      await until('units[0].palm', 'the palm again')
+      await until('!units[0].ringing(performance.now())', 'held long enough the bowl is silent')
+      await mouse('mouseReleased')
+      assert.equal(await cdp.eval('forces.length'), before, 'the palm does not strike')
+
+      // «Присутствие»: the veil of the page follows the bowl.
+      const shade = () => cdp.eval('+getComputedStyle(document.body,":after").opacity')
+      await cdp.eval('startPiece(4);brightUntil=0')
+      await until('veil>.83', 'dark without a sound')
+      await sleep(600)
+      assert(await shade() > .8)
+      await cdp.eval('units[0].hit(1,1)')
+      await sleep(1500)
+      assert(await shade() < .2, 'a strike brings the light back')
+      await cdp.eval('switchMode("play")')
+      await sleep(600)
+      assert.equal(await shade(), 0)
+
+      // A postcard of each voice renders its music on its own.
+      for (const model of [1, 2]) {
+        const length = await cdp.eval(`(async()=>{
+          const tape={name:'Проба',notes:[144],shape:{rich:1,pulse:1},ms:900,events:[[0,0,0,144,.9,.8,.3,.4,0,1]${model === 2 ? ',[400,0,3,144,.9,.3,.3,.4,0,1]' : ''}]${model === 2 ? ',model:2' : ''}}
+          const frame=document.createElement('iframe');frame.srcdoc=await postcard(tape).text();document.body.append(frame)
+          await new Promise(r=>frame.onload=r)
+          const audio=await frame.contentWindow.eval('renderTape('+JSON.stringify(tape)+')')
+          frame.remove()
+          return audio.getChannelData(0).reduce((a,v)=>Math.max(a,Math.abs(v)),0)>.05&&audio.length})()`)
+        // .9 s and the .25 s of silence the compressor needs, at 32 kHz.
+        assert.equal(length, 36800, 'postcard of voice ' + model)
+      }
+      assert.deepEqual(tab.errors, [], 'slice 2 errors: ' + tab.errors.join('; '))
+      console.log('OK by hand: two strengths, glances, scale, pinch, both hands, palm, light, postcards')
+      await tab.close()
+    }
+
+    // 2e. The blind comparison, opened as a file
+    {
+      const tab = await openTab(chrome.wsUrl, 'file://' + path.join(root, 'checks/compare-v1-v2.html'), 900, 1200)
+      const { cdp } = tab
+      for (let k = 0; k < 5; k++) {
+        const levels = await cdp.eval(`prepare(${k}).then(pair=>pair.map(({sound,gain})=>gain*sound.getChannelData(0).reduce((a,v)=>Math.max(a,Math.abs(v)),0)))`)
+        assert(levels.every(v => v > .05 && v < .97), 'scene ' + k + ' ' + levels)
+      }
+      await cdp.eval('views[0].plays[0].click()')
+      await sleep(400)
+      await cdp.eval('views[0].plays[1].click();views[0].votes[1].click()')
+      await sleep(200)
+      assert.equal(await cdp.eval('playing.side'), 1)
+      assert(!/v[12]/.test(await cdp.eval('document.querySelector("main").innerText')), 'nothing gives the voices away')
+      await cdp.eval('document.getElementById("reveal").click()')
+      assert.equal(await cdp.eval('views.every(({answer},k)=>answer.textContent.includes("А: v"+keys[k][0]))'), true)
+      await cdp.eval('stop()')
+      assert.deepEqual(tab.errors, [], 'comparison errors: ' + tab.errors.join('; '))
+      console.log('OK compare-v1-v2.html: 5 scenes, switching, reveal')
       await tab.close()
     }
 

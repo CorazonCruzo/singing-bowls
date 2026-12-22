@@ -73,6 +73,7 @@ function contact(entry,t){
     u.pose.lower(t);u.ripples=[]
     studio?.event(u,2,0,0,true,entry.at)
   }
+  if(kind===3)u.pose.lower(t)
 }
 // Called on every frame and by a timer while anything is planned.
 function conduct(t){

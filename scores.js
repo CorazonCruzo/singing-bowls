@@ -84,18 +84,46 @@ function score(id,p,random=Math.random){
     return {i,gap,r,hz,level:level*[1,.83,.71][i],hold:bow?Math.min(gap*.55,4):0}
   }
 }
+// One phrase of the player in another tempo and strength. Quiet notes stay
+// quiet, loud ones sound confident, and singing is answered with singing.
+function echoOf(line,stretch,gain,bowl){
+  let at=0
+  return line.map((step,j)=>{
+    if(j)at+=Math.max(.18,Math.min(2,Math.abs(step.t-line[j-1].t)))*stretch
+    const i=bowl(step,j),{r,level=.8,hold=0,angle}=step
+    return {at,i,r:r*.62,level:clip1((.1+.77*level)*gain*[1,.86,.76][i]),angle,
+      hold:hold?Math.max(.9,Math.min(5,hold*stretch*.8)):0}
+  })
+}
+const clip1=x=>Math.max(.05,Math.min(1,x))
 // A reply follows the original contour first, then changes voices and resolves.
 function reply(line,pass,p,count=3){
-  const order=pass>2&&pass%2?line.slice().reverse():line
-  let at=0
-  const stretch=[1.28,1.76,2.32][Math.min(2,pass)]*(1+p[4]*.21)
-  return order.map((step,j)=>{
-    if(j)at+=Math.max(.18,Math.min(2,Math.abs(step.t-order[j-1].t)))*stretch
-    let i=step.i
-    if(pass%3===1)i=(i+1)%count
-    if(pass%3===2&&j===order.length-1)i=0
-    if(pass>=3&&Math.random()<.35)i=(i+count-1)%count
-    const gain=pass<3?[.72,.5,.32][pass]:.44+.11*Math.sin(pass*.81)
-    return {at,i,level:gain*[1,.86,.76][i],r:step.r*.62,hold:p[3]===1&&j===order.length-1?1.6:0}
-  })
+  if(pass>2)return develop([line],pass,p,count).notes
+  const last=line.length-1
+  const notes=echoOf(line,[1.28,1.76,2.32][pass]*(1+p[4]*.21),[1,.74,.52][pass],({i},j)=>
+    pass===1?(i+1)%count:pass===2&&j===last?0:i)
+  if(p[3]===1)notes[last].hold||=1.6
+  return notes
+}
+// «Непрерывно». The bowls keep the last motifs of the player, the newest
+// first, and play around them: another tempo, a part of the phrase, the way
+// back, other bowls. Now and then comes a single deep note or a pause for a
+// breath, never two such turns in a row. `rest` is the silence before the next
+// turn, in seconds.
+function develop(motifs,pass,p,count,{deep=0,calm=false}={}){
+  const pace=1+p[4]*.21,mood=calm?1:Math.random()
+  // Strength and tempo drift slowly, each in its own time.
+  const gain=.62+.2*Math.sin(pass*.81),stretch=(1.3+.35*Math.sin(pass*.47)+.3*Math.random())*pace
+  if(mood<.1)return {calm:true,notes:[],rest:(3+3*Math.random())*pace}
+  let line=motifs[Math.floor(Math.random()**1.7*motifs.length)]
+  if(mood<.27){
+    const {level}=line.reduce((a,b)=>(b.level??.8)>(a.level??.8)?b:a)
+    return {calm:true,notes:echoOf([{t:0,r:.5,level}],1,gain,()=>deep),rest:(4.5+3*Math.random())*pace}
+  }
+  if(line.length>2&&Math.random()<.4)line=Math.random()<.5?line.slice(1):line.slice(0,-1)
+  if(Math.random()<.35)line=line.slice().reverse()
+  const shift=Math.random()<.45?0:1+Math.floor(Math.random()*(count-1))
+  const notes=echoOf(line,stretch,gain,({i},j)=>j===line.length-1&&pass%3===2?deep:(i+shift)%count)
+  if(p[3]===1)notes.at(-1).hold||=1.6
+  return {notes,rest:(2.6+2.2*Math.random())*pace}
 }

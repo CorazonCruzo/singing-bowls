@@ -46,21 +46,44 @@ let prefs=load('ear',neutral),tracks=load('tracks',[]),ratings=load('ratings',{}
 let mode='play',practice=null,manual=null,continuing=false
 let recording=null,playing=null,testing=null
 let phrase=[],answer=null,respondAt=Infinity,yielded=false,dimTimer
+// The last phrases of the player, the newest first, and the bowls that are
+// being rubbed right now.
+let motifs=[],singing=[]
 // «Вместе» needs at least two bowls. Remember a single one it replaced.
 let solo=null
-let lastRub=-Infinity
 function cue(state,text){
   if(guide.dataset.state===state&&guide.textContent===text)return
   guide.dataset.state=state
   guide.textContent=text
 }
 function clearPartner(){
-  phrase=[];answer=null;respondAt=Infinity;lastRub=-Infinity;yielded=false
+  phrase=[];answer=null;respondAt=Infinity;yielded=false;singing=[]
   if(mode==='together')cue('ready',continuing?'Задайте ритм. Чаши продолжат его без остановки':'Сыграйте пару нот. В паузе чаши ответят')
 }
 function brighten(){
   body.classList.remove('dim');clearTimeout(dimTimer)
-  if([1,4].includes(practice?.id)&&!practice.paused)dimTimer=setTimeout(()=>body.classList.add('dim'),3300)
+  brightUntil=performance.now()+3300
+  shade()
+  if((practice?.id===1||practice?.id===4&&reduce)&&!practice.paused)dimTimer=setTimeout(()=>body.classList.add('dim'),3300)
+}
+// In «Присутствии» the light leaves with the sound. A strike brings it back,
+// so does a movement of the hand, and it is dark when the bowls are silent.
+// With reduced motion the screen dims once, as in «Перед сном».
+const darkest=.84
+let brightUntil=0,veil=0,shadedAt=0
+function shade(t=performance.now()){
+  const following=practice?.id===4&&!practice.paused&&!reduce
+  let dark=0
+  if(following&&t>brightUntil){
+    // The ear hears in decibels: 0 is a full strike, -60 is silence.
+    const peak=Math.max(hush60,...units.map(u=>u.peak(t)))
+    dark=darkest*clip(Math.log10(peak)/Math.log10(hush60))
+  }
+  // Light returns in half a second and leaves no faster than in four.
+  const dt=clip(t-shadedAt,0,250)/1000
+  veil=following?clip(dark,veil-darkest*2*dt,veil+darkest*dt/4):0
+  shadedAt=t
+  body.style.setProperty('--veil',veil.toFixed(3))
 }
 for(const name of ['pointerdown','pointermove','keydown'])document.addEventListener(name,brighten)
 function setNotes(notes){
@@ -145,14 +168,30 @@ function musicEvent(u,kind,r,b,auto,at=soundTime(),angle){
   }
   if(auto||mode!=='together'||kind===2)return
   giveWay()
-  if(yielded){phrase=[];yielded=false}
-  if(!kind||at-lastRub>.7&&(!phrase.length||at-phrase.at(-1).t>.6)){
-    phrase.push({i:u.i,t:at,r:kind?.43:r})
-    if(phrase.length>6)phrase.shift()
-    cue('listen','Чаши слушают…')
-  }
-  if(kind===1)lastRub=at
+  // A palm is not a note. It only makes the bowls wait a little longer.
+  if(kind===3){if(phrase.length)respondAt=soundTime()+2;return}
+  if(yielded){phrase=[];singing=[];yielded=false}
+  listen(u.i,kind,r,b,at,angle)
   respondAt=at+2;keepTime()
+}
+// What the bowls remember of a gesture: when and where, how strong it was,
+// and for singing how long it lasted.
+function listen(i,kind,r,b,at,angle){
+  const before=phrase.length
+  if(!kind)phrase.push({i,t:at,r,level:b,hold:0,angle})
+  else{
+    const s=singing[i]?.last>at-.4?singing[i]:singing[i]={since:at,angle}
+    s.last=at
+    // The rub right after a strike belongs to it, unless it goes on.
+    if(!s.note&&(at-s.since>.35||!phrase.some(n=>!n.hold&&n.i===i&&s.since-n.t<.6)))
+      phrase.push(s.note={i,t:s.since,r:.43,level:r,hold:stride,angle:s.angle})
+    if(s.note){
+      s.note.hold=Math.max(stride,at-s.since)
+      s.note.level+=(r-s.note.level)*.2
+    }
+  }
+  if(phrase.length>6)phrase.shift()
+  if(phrase.length>before)cue('listen','Чаши слушают…')
 }
 // The player reaches for a bowl. The rest of the reply is taken back and the
 // raised mallets go down in silence. If no strike follows, the bowls answer
@@ -165,13 +204,17 @@ function giveWay(){
   cue('listen','Чаши слушают…')
 }
 function beginAnswer(pass,at){
-  answer={pass,start:at,notes:reply(phrase,pass,prefs,units.length),next:0}
+  if(motifs[0]!==phrase)motifs=[phrase,...motifs].slice(0,3)
+  const notes=getNotes(),deep=notes.indexOf(Math.min(...notes))
+  answer={pass,start:at,next:0,...pass<3?
+    {notes:reply(phrase.slice().sort((a,b)=>a.t-b.t),pass,prefs,units.length),rest:2.8+Math.min(2,pass)}:
+    develop(motifs,pass,prefs,units.length,{deep,calm:!!answer?.calm})}
   yielded=false
   cue('answer','Чаши отвечают. Вступайте, когда захотите')
 }
 // One note of a practice or of a reply. A bowed one is a row of rubs.
 function planNote(note,at){
-  const {i,r,level,hold,hz=null}=note,angle=units[i].bearing
+  const {i,r,level,hold,hz=null}=note,angle=note.angle??units[i].bearing
   if(!hold){
     announce({at,note,begins:true,line:[0,i,0,hz,r,level,angle]})
     return
@@ -205,7 +248,7 @@ function feedReply(now,until){
       if(at>until)return
       planNote(note,at);answer.next++
     }
-    const end=answer.start+notes.at(-1).at+2.8+Math.min(2,pass)
+    const last=notes.at(-1),end=answer.start+(last?last.at+last.hold:0)+answer.rest
     if(pass<2||continuing){
       if(end>until)return
       beginAnswer(pass+1,end)
@@ -401,7 +444,7 @@ function saveHeard(s){
   const t=s.tape
   if(!t.events.some(e=>e[2]!==2))return 'Сначала дайте чашам прозвучать'
   if(t.savedLength===t.events.length)return 'Уже сохранено. Откройте меню → «Сохранённое»'
-  const track={name:pieces[s.id][0],notes:t.notes,shape:t.shape,events:t.events.slice(),ms:tapeLength(t.events)}
+  const track={name:pieces[s.id][0],model:t.model,notes:t.notes,shape:t.shape,events:t.events.slice(),ms:tapeLength(t.events)}
   if(!validTape(track))return 'Не удалось собрать запись'
   t.savedLength=t.events.length
   return saveTrack(track)?'Запись в меню → «Сохранённое»':'Память заполнена. Скачайте запись из меню до закрытия вкладки'
@@ -449,7 +492,7 @@ function endPiece(){
   askRating(s.id,content,()=>panel.close())
 }
 function quiet(){
-  clearPartner()
+  clearPartner();motifs=[]
   if(practice){practice=null;body.classList.remove('presence');brighten();tellSystem()}
   if(playing)stopPlayback()
 }
@@ -480,6 +523,7 @@ for(const [action,fn] of Object.entries({
 studio={quiet,silence,event:musicEvent,giveWay,feed,delay,tick,scene:applyScene,
   busy:()=>!!recording||!!playing||!!practice&&!practice.paused&&!practice.done||phrase.length>0,
   shape:()=>playing?.tape.shape??shapeOf(prefs),
+  model:()=>playing?voiceOf(playing.tape):defaultModel,
   legacy:()=>playing?.tape.events[0].length===6,
   blocked:()=>!!playing||mode==='sessions'&&(practice?.id!==4||!!practice.paused),
   noRub:()=>!!playing||mode==='sessions',
@@ -502,7 +546,7 @@ function endTest(){
 function audition(j,sign,btn){
   endTest();unlock()
   const p=neutral.slice();p[j]=sign
-  const voices=shifted([144,216,288],p).map((f,i)=>new Bronze(room,f,i,shapeOf(p)))
+  const voices=shifted([144,216,288],p).map((f,i)=>new Bronze(room,f,i,{...soundProfile(),...shapeOf(p),count:1}))
   const start=room.soon+.02
   for(const b of btn.parentNode.children)pressed(b,b===btn)
   if(j===3&&sign===1)for(let dt=0;dt<2.5;dt+=stride)voices[0].rub(.57,.47,undefined,start+dt)
@@ -555,7 +599,7 @@ function testStep(j,p){
 $('ear').onclick=openEar
 
 function newTape(){
-  return {notes:getNotes(),shape:shapeOf(prefs),start:soundTime(),events:[],last:[],hits:0}
+  return {model:defaultModel,notes:getNotes(),shape:shapeOf(prefs),start:soundTime(),events:[],last:[],hits:0}
 }
 function capture(tape,elapsed,u,kind,a,b,angle=u.pose.target){
   let ms=Math.max(0,Math.round(elapsed*1000))
@@ -588,11 +632,12 @@ function saveTrack(t){
 function endTape(open){
   const t=recording
   if(!t)return
+  for(const u of units)u.lift()
   recording=null;setLock(false)
   $('stopRecord').querySelector('span').textContent='Стоп'
   if(!t.events.some(e=>e[2]!==2)){notice('Запись пуста. Попробуйте ударить по чаше');return}
   const tape={name:'Импровизация '+new Date().toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}),
-    events:t.events,shape:t.shape,notes:t.notes,
+    model:t.model,events:t.events,shape:t.shape,notes:t.notes,
     ms:tapeLength(t.events,(soundTime()-t.start)*1000)}
   const ok=saveTrack(tape)
   if(open){hush();openLibrary()}
@@ -612,7 +657,7 @@ $('record').onclick=()=>{
 }
 function stopPlayback(){
   const before=playing?.before
-  playing=null;setLock(false);holdBowls()
+  playing=null;room.use(defaultModel);setLock(false);holdBowls()
   guide.setAttribute('aria-live','polite')
   if(before)recallSpace(before)
   $('record').hidden=false
@@ -621,8 +666,10 @@ function stopPlayback(){
   tellSystem()
 }
 function startPlayback(tape,loop=false){
-  if(!validTape(tape))return
+  const problem=tapeProblem(tape)
+  if(problem){notice(problem);return}
   panel.close();unlock();switchMode('play');setNotes(tape.notes)
+  room.use(voiceOf(tape))
   playing={tape,loop,base:soundTime()+rising/1000,next:0,rubs:[],before:{...settings}}
   const [, , , , , , ,amount,tool,place]=tape.events[0]
   if(amount!==undefined)recallSpace({amount,tool,place})
@@ -736,7 +783,8 @@ function openLink(){
   if(!location.hash.startsWith('#music=')||location.hash.length>8000)return
   try{
     const t=JSON.parse(decodeURIComponent(location.hash.slice(7)))
-    if(!validTape(t))throw Error('Неверная запись')
+    const problem=tapeProblem(t)
+    if(problem){notice(problem);return}
     t.name=String(t.name||'Музыкальная открытка').slice(0,52)
     endTest();show(t.name)
     button('Слушать',()=>startPlayback(t),content,'primary')
@@ -752,5 +800,5 @@ function tick(){
     if(dt>=180)endTape(false)
   }
   if(playing)showTape()
-  else if(practice)showPractice()
+  else if(practice){showPractice();shade()}
 }

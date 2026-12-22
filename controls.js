@@ -196,7 +196,7 @@ function recallSpace(options){
 }
 function pourTo(target){
   unlock()
-  if(target>terrace.fill)room.pour(target-terrace.fill)
+  if(target>terrace.fill)room.pour(terrace.fill,target)
   else room.endPour()
   setLevel(target);rememberSpace()
 }

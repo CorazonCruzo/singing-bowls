@@ -50,7 +50,7 @@ body:before{z-index:-1;background:linear-gradient(#03081482,transparent) top/100
   linear-gradient(transparent,#03060994) bottom/100% calc(var(--bottom) + 80px) no-repeat}
 header,footer,.tune,.toneLabel{text-shadow:0 1px 5px #050810b8}
 header svg,footer svg{filter:drop-shadow(0 1px 3px #0508107a)}
-body:after{z-index:5;opacity:0;background:#040707;transition:opacity .45s}
+body:after{z-index:5;opacity:var(--veil,0);background:#040707;transition:opacity .45s}
 body.dim:after{opacity:.82;transition-duration:9s}
 header,footer{position:absolute;left:0;right:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;z-index:1;gap:14px;padding:0 max(var(--edge),env(safe-area-inset-right)) 0 max(var(--edge),env(safe-area-inset-left));pointer-events:none}
 header>*,footer>*{pointer-events:auto}

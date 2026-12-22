@@ -1,6 +1,57 @@
 // Audio nodes for the voices planned in modes.js.
+
+// The air of three places for the second voice, computed on the spot. `taps`
+// are single early reflections: seconds, strength, side. `echoes` are soft
+// returns from afar. The diffuse rest takes the share `diffuse` of the energy,
+// fades by 60 dB in `tail` seconds and is as bright as `tone`, in Hz. `level`
+// is the average gain of it all for a note, it never passes `wettest`.
+const wettest=.1
+const airs=[
+  // The lake. Cedar boards, a railing and a wall behind, then open air.
+  {level:.07,tone:2400,tail:.7,from:.024,diffuse:.3,echoes:[],
+    taps:[[.0034,1,-.3],[.0061,.8,.4],[.0097,.62,-.7],[.0143,.5,.65],[.0211,.34,-.15],[.0313,.22,.35]]},
+  // Annapurna. Less wood, more distance, thin returns from the slopes.
+  {level:.085,tone:1700,tail:1.5,from:.05,diffuse:.45,echoes:[[.19,.5,-.8],[.33,.4,.75],[.52,.27,-.4],[.77,.17,.5]],
+    taps:[[.0067,1,.35],[.0131,.72,-.6],[.0232,.5,.8],[.0389,.36,-.85]]},
+  // Darkness. A small quiet room, close walls.
+  {level:.03,tone:1300,tail:.16,from:.006,diffuse:.25,echoes:[],
+    taps:[[.0021,1,-.2],[.0038,.8,.3],[.0056,.55,-.5],[.0083,.35,.5]]}
+]
+// Impulse response of a place, left and right.
+function airOf(place,rate){
+  const {level,tone,tail,from,diffuse,echoes,taps}=airs[place]
+  const length=Math.ceil(rate*tail),width=Math.round(rate*.0004)
+  const toEar=(side,pan)=>Math.sqrt(.5+.5*side*pan)
+  const ears=[-1,1].map(()=>new Float32Array(length))
+  // Both parts are weighed by their gain for low notes, before the highs are
+  // lost. Otherwise a dull tail would come out loud where the bowls sing.
+  let seed=place*977+31,power=0
+  for(const [e,side] of [-1,1].entries())for(let i=0,dull=0,loud=0,step=0;i<length;i++){
+    if(i%32===0){
+      const t=i/rate
+      loud=Math.max(0,Math.min(1,(t-from)/.02))*Math.exp(-6.9*t/tail)
+      for(const [at,force,pan] of echoes)if(Math.abs(t-at)<.12)loud+=force*toEar(side,pan)*Math.exp(-(((t-at)/.035)**2))
+      // Distance swallows the highs first.
+      step=1-Math.exp(-2*Math.PI*tone/(1+2*t)/rate)
+    }
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0
+    const v=(seed/2147483648-1)*loud
+    power+=v*v/2
+    ears[e][i]=dull+=(v-dull)*step
+  }
+  const total=Math.min(level,wettest),rest=total*Math.sqrt(diffuse/power)
+  const early=total*Math.sqrt((1-diffuse)*2/taps.reduce((sum,[,force])=>sum+force*force,0))
+  for(const [e,side] of [-1,1].entries()){
+    for(let i=0;i<length;i++)ears[e][i]*=rest
+    // Wood returns a short rounded click.
+    for(const [at,force,pan] of taps)for(let i=0;i<=width;i++)
+      ears[e][Math.round(at*rate)+i]+=early*force*toEar(side,pan)*Math.sin(Math.PI*i/width)**2*2/width
+  }
+  return ears
+}
+
 class Room {
-  constructor(context){
+  constructor(context,model=1){
     this.ctx=context
     const c=context, bus=this.bus=c.createGain()
     const comp=this.comp=c.createDynamicsCompressor()
@@ -14,14 +65,8 @@ class Room {
     this.headroom=4
     limit.curve=Float32Array.from({length:2048*this.headroom+1},(_,i)=>.96*Math.tanh(i/1024-this.headroom))
     bus.connect(comp).connect(master).connect(limit).connect(c.destination)
-    // Short, unequal early reflections leave space for the long decay.
-    this.wet=c.createGain();this.wet.gain.value=0
-    bus.connect(this.wet)
-    for(const [seconds,pan] of [[.027,-.59],[.043,.59],[.081,-.25]]){
-      const delay=c.createDelay(),ear=c.createStereoPanner()
-      ear.pan.value=pan;delay.delayTime.value=seconds
-      this.wet.connect(delay).connect(ear).connect(comp)
-    }
+    this.airs=[]
+    this.use(model)
     const noise=this.noise=c.createBuffer(1,c.sampleRate,c.sampleRate)
     const channel=noise.getChannelData(0)
     let seed=78
@@ -40,14 +85,41 @@ class Room {
     this.comp.release.setValueAtTime(.22,.015)
     return this
   }
+  // Every voice has its own acoustics. The live room changes them in silence,
+  // when a tape begins or ends.
+  use(model){
+    if(model===this.model)return
+    const c=this.ctx,t=c.currentTime
+    if(this.model)for(const g of [this.wet,...this.airs])g?.gain.setTargetAtTime(0,t,.04)
+    this.model=model;this.place=undefined
+    if(model===2||this.wet)return
+    // Short, unequal early reflections leave space for the long decay.
+    this.wet=c.createGain();this.wet.gain.value=0
+    this.bus.connect(this.wet)
+    for(const [seconds,pan] of [[.027,-.59],[.043,.59],[.081,-.25]]){
+      const delay=c.createDelay(),ear=c.createStereoPanner()
+      ear.pan.value=pan;delay.delayTime.value=seconds
+      this.wet.connect(delay).connect(ear).connect(this.comp)
+    }
+  }
+  air(place){
+    const c=this.ctx,g=c.createGain(),echo=c.createConvolver()
+    const [left,right]=airOf(place,c.sampleRate),sound=c.createBuffer(2,left.length,c.sampleRate)
+    sound.getChannelData(0).set(left);sound.getChannelData(1).set(right)
+    g.gain.value=0;echo.normalize=false;echo.buffer=sound
+    this.bus.connect(g).connect(echo).connect(this.comp)
+    return g
+  }
   // The earliest moment that still leaves the whole attack in the future.
   get soon(){return this.ctx.currentTime+(this.live?.006:0)}
   space(place,at=this.ctx.currentTime){
     if(place===this.place)return
     this.place=place
+    if(this.model===2&&airs[place])this.airs[place]??=this.air(place)
     // A stopped tape may have planned another place for later.
-    if(this.live)this.wet.gain.cancelScheduledValues(at)
-    this.wet.gain.setTargetAtTime([.049,.079,.009][place]??0,at,.04)
+    if(this.live)for(const g of [this.wet,...this.airs])g?.gain.cancelScheduledValues(at)
+    if(this.model===2)for(const [i,g] of this.airs.entries())g?.gain.setTargetAtTime(i===place?1:0,at,.04)
+    else this.wet.gain.setTargetAtTime([.049,.079,.009][place]??0,at,.04)
   }
   rustle(output,frequency,t){
     const c=this.ctx,source=c.createBufferSource(),filter=c.createBiquadFilter(),v=c.createGain()
@@ -58,12 +130,15 @@ class Room {
     source.onended=()=>{source.disconnect();filter.disconnect();v.disconnect()}
     return {source,filter,g:v.gain}
   }
-  pour(amount){
-    const t=this.ctx.currentTime
+  // The stream sings in the air above the water. The less of it is left, the
+  // higher the note, so the pitch follows the level seen on the screen.
+  pour(from,to){
+    const t=this.ctx.currentTime,pitch=level=>580+1270*level
     if(this.waterSound)this.endPour()
-    const voice=this.waterSound=this.rustle(this.bus,960,t)
-    const end=t+Math.min(1.66,Math.max(0,amount)*1.65+.05)
-    voice.filter.frequency.linearRampToValueAtTime(1800,end)
+    const voice=this.waterSound=this.rustle(this.bus,pitch(from),t)
+    const end=t+Math.max(0,to-from)*1.64+.03
+    voice.filter.frequency.setValueAtTime(pitch(from),t)
+    voice.filter.frequency.linearRampToValueAtTime(pitch(to),end)
     voice.g.setTargetAtTime(.052,t,.038);voice.g.setTargetAtTime(0,end,.036)
     voice.source.stop(end+.25)
     voice.source.addEventListener('ended',()=>{if(this.waterSound===voice)this.waterSound=null})
@@ -136,7 +211,7 @@ class Bronze {
     for(const voice of [...s.strikes,s.song]){
       if(!voice||voice.fade<=t||voice.end<=t)continue
       for(const p of voice.parts){
-        if(p.j)p.osc.frequency.setTargetAtTime(p.base*(1+.018*amount),t,.12)
+        if(p.j)p.osc.frequency.setTargetAtTime(p.base*tuned(s,p.j),t,.12)
       }
     }
   }
@@ -198,6 +273,8 @@ class Bronze {
       p.g.setTargetAtTime(0,t+p.attack,p.tau)
       p.osc.stop(t+p.life)
     }
+    // Someone may be holding a palm on the bowl.
+    if(s.palm&&s.palm.at<=t&&t<s.palm.until)this.bend(s.muffle(voice))
     return voice
   }
   rub(force,speed,angle,at=this.room.soon){
@@ -209,24 +286,36 @@ class Bronze {
     this.position(song,angle,t)
     s.rub(plan)
     for(const [i,p] of song.parts.entries()){
-      this.hold(p,t)
+      this.hold(song,p,t)
       // At time zero cancellation can also remove the initial gain in
       // Firefox. Start every partial from silence, including on export.
       if(t===song.at)p.g.setValueAtTime(0,t)
-      p.g.setTargetAtTime(plan.targets[i],t,timing.build)
+      p.g.setTargetAtTime(plan.targets[i],t,plan.builds?.[i]??timing.build)
       p.g.setTargetAtTime(0,plan.until,p.natural*plan.damping)
     }
     return plan
   }
-  // Clear the plans of a singing partial from this moment. A tape clears them
+  // A palm on the metal and off it again.
+  press(force,t=this.c.currentTime){
+    if(this.state.song?.at>t)this.cancel(this.state.song,t)
+    this.bend(this.state.press(t,force))
+  }
+  release(t=this.c.currentTime){this.bend(this.state.release(t))}
+  bend(changes){
+    for(const {voice,p,at,tau} of changes){
+      this.hold(voice,p,at)
+      p.g.setTargetAtTime(0,at,tau)
+    }
+  }
+  // Clear the plans of a partial from this moment. A tape clears them
   // before anything sounds. Live, the current level has to be held as well.
   // Without cancelAndHoldAtTime (Firefox) it comes from the model.
-  hold(p,t){
+  hold(voice,p,t){
     if(!this.room.live)p.g.cancelScheduledValues(t)
     else if(p.g.cancelAndHoldAtTime)p.g.cancelAndHoldAtTime(t)
     else{
       p.g.cancelScheduledValues(t)
-      p.g.setValueAtTime(envelope(this.state.song,p,t),t)
+      p.g.setValueAtTime(envelope(voice,p,t),t)
     }
   }
   // Take back the singing planned after this moment without a click.
@@ -235,11 +324,11 @@ class Bronze {
     if(song?.at>t){this.cancel(song,t);return}
     if(!(song?.touches.at(-1).at>t))return
     s.cut(t)
-    const {until,damping,targets}=song.touches.at(-1)
+    const {until,damping,targets,builds}=song.touches.at(-1)
     song.pad?.pan.cancelScheduledValues(t)
     for(const [i,p] of song.parts.entries()){
-      this.hold(p,t)
-      if(t<until)p.g.setTargetAtTime(targets[i],t,timing.build)
+      this.hold(song,p,t)
+      if(t<until)p.g.setTargetAtTime(targets[i],t,builds?.[i]??timing.build)
       p.g.setTargetAtTime(0,Math.max(t,until),p.natural*damping)
     }
   }
@@ -251,7 +340,7 @@ class Bronze {
     this.dismantle(voice)
   }
   fade(voice,t=this.c.currentTime){
-    this.state.release(voice,t)
+    this.state.fade(voice,t)
     voice.gate.gain.setTargetAtTime(0,t,timing.fade)
     for(const p of voice.parts)p.osc.stop(t+timing.cut)
   }
@@ -270,8 +359,8 @@ class Bronze {
   }
 }
 // One line of a tape on the audio clock, for an export and for the live
-// bowls: [ms, bowl, strike/rub/damp, Hz, radius/pressure, level/speed,
-// (angle, water, mallet, scene)]. Without Hz the bowl keeps its note.
+// bowls: [ms, bowl, strike/rub/damp/palm, Hz, radius/pressure, level/speed/
+// seconds, (angle, water, mallet, scene)]. Without Hz the bowl keeps its note.
 function perform(hall,voices,[,i,kind,f,a,b,angle,amount,tool,place],at){
   if(amount!==undefined){
     hall.space(place,at)
@@ -281,6 +370,10 @@ function perform(hall,voices,[,i,kind,f,a,b,angle,amount,tool,place],at){
   if(f&&v.f!==f)v.retune(f,at)
   if(kind===0)return v.hit(a,b,angle,at)
   if(kind===1)return v.rub(a,b,angle,at)
+  if(kind===3){
+    v.press(a,at);v.release(at+b)
+    return
+  }
   v.stop(at)
   v.state.index=0
 }
