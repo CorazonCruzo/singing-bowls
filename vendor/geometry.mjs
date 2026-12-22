@@ -1,0 +1,10 @@
+// three@0.183.0, built as a classic script so local files work offline.
+export {Vector2} from 'three/src/math/Vector2.js'
+export {Vector3} from 'three/src/math/Vector3.js'
+export {Quaternion} from 'three/src/math/Quaternion.js'
+export {Matrix4} from 'three/src/math/Matrix4.js'
+export {PerspectiveCamera} from 'three/src/cameras/PerspectiveCamera.js'
+export {LatheGeometry} from 'three/src/geometries/LatheGeometry.js'
+export {SphereGeometry} from 'three/src/geometries/SphereGeometry.js'
+export {PlaneGeometry} from 'three/src/geometries/PlaneGeometry.js'
+export {TorusGeometry} from 'three/src/geometries/TorusGeometry.js'

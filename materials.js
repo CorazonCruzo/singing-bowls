@@ -1,0 +1,864 @@
+// GLSL ES 3.0. Object space is measured in bowl radii. The lighting rig is
+// fixed to the terrace, while the observer, the striker and the surface move.
+const shaders = (() => {
+const vertex=`#version 300 es
+precision highp float;
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 uv;
+uniform mat4 view, model;
+uniform vec4 optics;
+#ifdef PARTICLES
+uniform float time, jet;
+#endif
+#ifdef SURFACE
+uniform float time,phase,energy;
+#endif
+#ifdef LEAVES
+layout(location=3) in vec3 joint;
+flat out float foliage;
+vec3 bend(vec3 p,vec3 axis,float theta){
+  float c=cos(theta);
+  return p*c+cross(axis,p)*sin(theta)+axis*dot(axis,p)*(1.-c);
+}
+#endif
+#if defined(LEAVES) || defined(FLIGHT) || defined(PENNANT)
+uniform float wind,air;
+#endif
+out vec3 P,N,L;
+out vec2 UV;
+void main(){
+  L=position;
+  P=(model*vec4(position,1.)).xyz;
+  N=mat3(model)*normal;
+#ifdef PENNANT
+  // The much smaller flags across the hillside have a pinned upper
+  // edge. Angular motion about the line preserves each hanging length.
+  float hem=normal.y,seed=normal.z;
+  float gust=wind-.052*seed-.21*hem;
+  float swing=.11+air*(.40+.21*sin(2.43*gust)+.095*sin(5.05*gust+.81*seed));
+  swing+=.124*hem*sin(8.4*gust+seed*.4+4.*fract(5.*uv.x));
+  vec3 away=normalize(vec3(L.x,0.,L.z));
+  vec3 across=vec3(-away.z,0.,away.x);
+  vec3 slope=vec3(0.,-cos(swing),0.)+(away-.34*across)*sin(swing);
+  P+=normal.x*hem*normalize(slope);
+  N=cross(across,slope);
+#endif
+#ifdef FLIGHT
+  float t=wind*.152-uv.y*.192-.91;
+  vec3 hub=vec3(1.+uv.y*23.,72.+13.*sin(2.*t+uv.y),-548.-uv.y*76.);
+  vec3 path=vec3(276.*sin(t),0.,152.*cos(t));
+  vec3 ahead=normalize(vec3(276.*cos(t),26.*cos(2.*t+uv.y),-152.*sin(t)));
+  float bank=.28+.32*cos(2.*t)+.074*sin(1.29*wind+uv.y);
+  vec3 side=normalize(cross(ahead,vec3(0.,1.,0.)));
+  side=side*cos(bank)+cross(side,ahead)*sin(bank);
+  vec3 vertical=cross(side,ahead);
+  float beat=smoothstep(.55,.92,sin(.92*wind-uv.y))*sin(wind*16.8+uv.y*2.3);
+  float sweep=abs(L.x);
+  float flex=beat*(.42*sweep+.26*max(0.,sweep-.61));
+  vec3 wing=vec3(L.x*(1.-.12*beat*beat),L.y+flex,L.z+.1*abs(flex));
+  P=hub+path+4.1*(wing.x*side+wing.y*vertical-wing.z*ahead);
+#endif
+#ifdef LEAVES
+  // Every ring of bark bends about its centre. A sprig inherits the
+  // displacement at its stem and pivots there instead of stretching.
+  float flex=max(0.,length(normal)-1.);
+  float wave=wind-.106*joint.x+.07*joint.z-.19*flex;
+  float pulse=sin(1.71*wave)+.42*sin(2.84*wave-.14*joint.y);
+  float pressure=air*(.76+.53*pulse)+.137*pulse;
+  vec3 shift=vec3(.175,.032,-.253)*flex*pressure;
+  shift.y+=.043*flex*sin(wave*2.14+.29*joint.z);
+  vec3 point=L;
+  foliage=step(0.,uv.y);
+  if(foliage>.5){
+    float curl=wave-.15*(1.-uv.y);
+    float phase=dot(joint,vec3(1.32,2.455,.624));
+    float tremor=sin(6.2*curl+phase)+.41*sin(9.48*curl+.6*phase);
+    float angle=.117*pressure+(.009+.043*air)*tremor;
+    vec3 axis=normalize(vec3(.824,.38*sin(phase),.568));
+    point=joint+bend(L-joint,axis,angle);
+    N=mat3(model)*bend(normal,axis,angle);
+  }
+  P=(model*vec4(point+shift,1.)).xyz;
+#endif
+#ifdef SURFACE
+  float radius=length(position.xz);
+  float lobes=position.x*position.x-position.z*position.z;
+  P.y+=energy*lobes*(.005*sin(radius*52.-time*12.)+.008*sin(phase))*(1.-smoothstep(.93,1.,radius));
+#endif
+#ifdef PARTICLES
+  if(jet>.5){
+    float x=position.y;
+    float fall=x+time*2.2;
+    P.x-=(.12+.063*x)*x+.0035*sin(26.*fall);
+    P.z+=.003*cos(13.*fall);
+    P.xz+=position.xz*.084*sin(29.*fall);
+  }
+#endif
+  UV=uv;
+  gl_Position=view*vec4(P,1.);
+  if(optics.x>0.){
+    vec3 q=gl_Position.xyz;
+    float depth=q.z;
+    gl_Position=vec4(optics.xy*q.xy+optics.zw*depth,depth-.24,depth);
+  }
+}`
+const shared=`#version 300 es
+precision highp float;
+in vec3 P,N,L;
+in vec2 UV;
+out vec4 frag;
+uniform sampler2D hammer,wood,sky,craft,cedar;
+uniform vec3 light,sunDir;
+uniform float twilight,valley,wind,air,pixelCone;
+uniform vec3 eye,handle,tip,tint;
+uniform float day,studioLight,time,energy,phase,water,wetRadius,flow,quality;
+const float PI=3.14159265;
+const vec3 honey=vec3(1.,.72,.45);
+const vec3 pearl=vec3(.66,.8,1.);
+float sat(float x){return clamp(x,0.,1.);}
+float sq(float x){return x*x;}
+float lobe(vec3 v,vec3 l,float e){return pow(max(dot(v,normalize(l)),.0),e);}
+float line(float x,float w){return 1.-smoothstep(w*.37,w+fwidth(x)*.55,abs(x));}
+float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
+float grain(){return hash(gl_FragCoord.xy)-.5;}
+float segment(vec3 p,vec3 a,vec3 b){
+  vec3 ab=b-a;
+  return length(p-a-ab*sat(dot(p-a,ab)/max(dot(ab,ab),.00001)));
+}
+float luminance(vec3 c){return dot(c,vec3(.24,.68,.08));}
+vec3 pigment(vec4 s){return s.rgb/max(s.a,.004);}
+vec3 skyLight(vec2 uv,float bias){
+  vec3 c=textureLod(sky,uv,bias).rgb;
+  if(twilight>.75){
+    float haze=exp(-sq((uv.y-.39)*4.));
+    c=c*vec3(1.15,1.07,1.05)+vec3(.14,.05,.082)*(.38+1.25*haze);
+    c+=vec3(.19,.079,.018)*haze*smoothstep(.35,.73,c.b);
+  }else if(twilight>.25){
+    // Soft peach highlights over cool shadows. Preserve the lightness of
+    // the mist instead of driving just the red channel into clipping.
+    c=mix(vec3(luminance(c)),c,.69);
+    c=c*vec3(.966,.912,.913)+vec3(.016,.011,.028);
+  }else if(day>.5){
+    c=mix(vec3(luminance(c)),c,mix(.82,.75,valley));
+  }
+  return c;
+}
+float engraving(vec2 p){
+  float t=atan(p.y,p.x),r=length(p);
+  float a=mod(t+PI/8.,PI/4.)-PI/8.;
+  vec2 q=vec2(cos(a),abs(sin(a)))*r;
+  float petals=line(length((q-vec2(.15,-.139)))-.18,.004);
+  petals*=smoothstep(.011,.035,r)*(1.-smoothstep(.28,.299,r));
+  return max(petals,max(line(r-.029,.004),max(line(r-.326,.004),line(r-.336,.002))));
+}
+vec3 finish(vec3 col){
+  return min(col,vec3(.91))+.09*(1.-exp(-max(col-.91,vec3(0.))*9.));
+}
+// Mirrored tiles leave a small inset to keep the two materials separate
+// in the lower-resolution levels of the texture atlas.
+vec3 materialTile(vec2 uv,float halfIndex){
+  vec2 q=abs(fract(uv*.5)*2.-1.);
+  vec2 st=vec2(halfIndex*.5+.012,.016)+q*vec2(.476,.968);
+  return textureGrad(craft,st,dFdx(uv)*vec2(.476,.968),dFdy(uv)*vec2(.476,.968)).rgb;
+}
+`
+const metal=shared+`
+void main(){
+  vec3 v=normalize(eye-P),n=normalize(N);
+  float inside=step(.49,UV.y);
+  float z=P.y, r=length(P.xz), rim=smoothstep(.967,.998,z);
+  vec3 horiz=normalize(vec3(P.z,.0001,-P.x));
+  vec3 slope=cross(n,horiz);
+  
+  vec2 cell=vec2(UV.x*5.,(z+r*.72)*.84);
+
+  vec2 base=r<.58?P.xz*.84:cell;
+  vec4 micro=texture(hammer,base);
+  vec4 marks=texture(hammer,base*2.+.17);
+  vec3 detail=texture(hammer,base*5.32).rgb;
+  float coarse=texture(hammer,base*.23).b;
+  vec3 alloy=materialTile(vec2(4.*UV.x,1.02*z+.45*r),0.);
+  float dapples=dot(alloy,vec3(.4,.5,.1))-.5;
+  float stripe=line(z-.868,.002)+line(z-.883,.002)+line(z-.899,.002)+line(z-.408,.002);
+  float grooves=sin(340.*(z+r*.25))*.44+sin(611.*z)*.37;
+  float etch=engraving(P.xz)*(1.-smoothstep(.33,.41,r))*inside;
+  float surf=mix(.108,.022,rim)*mix(.79,1.,smoothstep(.35,.65,r));
+  vec2 wear=(micro.xy-.5)+.42*(marks.xy-.5)+.16*(detail.xy-.5);
+  n=normalize(n+surf*(horiz*wear.x+slope*wear.y)+slope*(.012*grooves+.032*stripe));
+  vec3 refl=reflect(-v,n);
+  float fres=pow(1.-sat(dot(n,v)),3.);
+  vec3 key=normalize(vec3(-.85,.94,.48));
+  vec3 accent=normalize(mix(sunDir,vec3(.84,.52,-.48),studioLight));
+  float patina=.70+.21*micro.b+.13*marks.b+.19*(coarse-.46)+.80*dapples+.018*grooves;
+  float ao=mix(.45+.55*smoothstep(.18,.68,z),.52+.48*smoothstep(.28,.98,z),inside);
+  float sun=sat(dot(key,n));
+  float diffuse=.127+.094*n.y+.20*sun+.055*sat(dot(accent,n))+.04*day;
+  // Broad reflected sky and floor light keep the hammering visible
+  // without pin lights breaking into spots as the eye moves.
+  float flash=.86*lobe(refl,key,5.)+.22*lobe(refl,vec3(-.74,.12,.55),7.);
+  float rib=.78*lobe(refl,vec3(.85,.45,.38),7.);
+  float back=.86*lobe(refl,vec3(.55,.85,-.75),5.);
+  float softbox=.82*lobe(refl,vec3(-.72,.78,-.62),8.);
+  float hot=.64*lobe(refl,key,32.)+.88*lobe(refl,accent,72.);
+  float edge=lobe(refl,vec3(-.2,.65,-1.),18.);
+  float slit=pow(sat(1.-abs(refl.y-.055)),11.);
+  float lower=pow(sat(1.-abs(refl.y+.55)),6.);
+  vec3 env=skyLight(clamp(vec2(.50+refl.x*.47,.56-refl.y*.78),.01,.99),3.25);
+  vec3 bronze=tint*mix(vec3(.8,.55,.38),vec3(1.,.86,.77),sat(patina+rim*.25));
+  vec3 c=bronze*(diffuse+flash*.56+rib*.39+back*.37+softbox*.55+lower*.18+slit*.25);
+  c+=env*vec3(.68,.57,.45)*(.38+.31*inside)*(1.-studioLight);
+  c+=mix(pearl,honey,day)*edge*.46;
+  c+=vec3(1.,.89,.72)*(hot*.77+.14*fres+.14*rim);
+  c+=(.10+.30*inside)*bronze*sat(dot(n,normalize(vec3(.42,-.08,-.65))))*sat(z);
+  c*=ao*(patina+.065*rim+.015*(detail.b-.5));
+  vec3 facing=normalize(vec3(-.49,-.67,.53));
+  float lamp=lobe(refl,facing,13.)+.44*lobe(refl,vec3(.69,-.55,.41),21.);
+  c+=bronze*lamp*patina*(.42+.45*sat(z))+.18*honey*sq(lamp);
+  c+=rim*(.16+.24*sun+flash*.25)*bronze;
+  c*=mix(vec3(1.),light,.43);
+  c*=1.-stripe*.52-etch*.65;
+  c*=mix(1.,.56+.24*day,inside*(1.-smoothstep(water-.01,water+.015,z)));
+  float shadow=segment(P,tip,handle);
+  float reflected=segment(P+refl*min(shadow,1.6),tip,handle);
+  c*=1.-.56*(1.-smoothstep(.089,.24,shadow))-.31*(1.-smoothstep(.08,.18,reflected));
+  c+=vec3(.48,.62,.8)*fres*.23;
+  c+=energy*vec3(.12,.085,.04)*sin(phase+UV.x*4.*PI)*rim;
+  frag=vec4(finish(c)+.014*grain(),1.);
+}`
+// Unmix the pale backing between branches, not the whitewashed stone.
+// This pass runs once per cutout. Filtering at draw time must never
+// interpolate a sky colour into the branches of the next smaller mip.
+const matte=shared+`
+uniform sampler2D source,lamps;
+uniform float stupa;
+void main(){
+  vec4 raw=textureLod(source,UV,0.);
+  if(stupa>.5){
+    vec2 zone=(UV*vec2(2172.,724.)-vec2(512.,320.))/vec2(768.,256.);
+    if(all(lessThan(abs(zone-.5),vec2(.5)))){
+      float cover=textureLod(lamps,zone,0.).b;
+      vec2 foliage=UV-vec2(.0,.044);
+      raw.rgb=mix(raw.rgb,textureLod(source,foliage,1.35).rgb*.76,cover);
+    }
+  }
+  vec3 c=raw.rgb;
+  float edge=min(c.b,min(c.r,c.g));
+  float stone=smoothstep(.335,.365,UV.x)*(1.-smoothstep(.457,.49,UV.x))*smoothstep(.371,.438,UV.y);
+  float hanging=smoothstep(.515,.55,UV.y)*(1.-smoothstep(.58,.636,UV.x));
+  float crown=1.-stupa*max(stone,hanging);
+  float pale=mix(.353,.145,stupa);
+  float white=mix(.76,.46,stupa);
+  float spill=crown*smoothstep(pale,white,edge);
+  float opacity=smoothstep(.065,.96,raw.a)*(1.-spill);
+  c=mix(c,vec3(.126,.168,.095),crown*smoothstep(pale,white,edge));
+  frag=vec4(c*opacity,opacity);
+}`
+const atmosphere=`
+uniform sampler2D gompa,chorten,ridge,weather,spurs,lamps;
+// Two drifting fields of density at different heights. The sampling point
+// follows a world ray, so a head turn cannot drag a cloud across the sky.
+float veil(vec2 p,float t){
+  vec2 a=p-vec2(t,.18*t);
+  vec2 b=mat2(1.86,.72,-.72,1.86)*a;
+  float v=textureLod(weather,a,0.).r*.52+textureLod(weather,b,0.).g*.26;
+  v+=textureLod(weather,b*2.17+.24*t,0.).b*.145;
+  v+=textureLod(weather,b*4.34+.32*t,0.).r*.075;
+  return smoothstep(.34,.78,v);
+}
+vec3 skyDome(vec3 d,float altitude){
+  vec3 top=skyLight(vec2(.51,.036),6.);
+  float low=1.-smoothstep(-.08,.46,altitude);
+  vec3 mist=mix(vec3(.18,.25,.36),vec3(.82,.887,.95),day);
+  float gold=1.-smoothstep(.11,.33,abs(day-.576));
+  float glow=gold*.85;
+  if(valley>.5)glow*=1.-.62*smoothstep(-.47,.84,d.x);
+  mist=mix(mist,vec3(.943,.743,.613),glow);
+  vec3 dome=mix(top,top*vec3(.37,.53,.76),smoothstep(.18,1.34,altitude));
+  dome=mix(dome,mist,low);
+  if(twilight>.75){
+    // The last light on the horizon continues beyond the central vista.
+    float blush=exp(-sq((altitude-.162)*6.7))*(.58+.42*sat(dot(d,sunDir)));
+    dome+=vec3(.206,.068,.077)*blush;
+  }
+  if(day<.35){
+    vec3 cell=d*212.;
+    float star=hash(floor(cell.xy)+floor(cell.z)*vec2(.31,.97));
+    vec3 local=fract(cell)-.5;
+    float shine=exp(-dot(local,local)*31.);
+    dome+=shine*smoothstep(.977,1.,star)*.7*smoothstep(.18,.46,altitude);
+  }
+  return dome;
+}
+// Two additional ridges with irregular alpha silhouettes. The near slopes
+// are on finite cylinders. Evaluate the intersection from the actual eye,
+// not from the neck or the optical axis.
+vec3 hillside(vec3 col,vec3 d,float az,float bias){
+  if(abs(az)<.41 || d.y>.55)return col;
+  float radius=az>0.?410.:173.;
+  vec2 dir=normalize(d.xz);
+  float along=dot(eye.xz,dir);
+  float t=sqrt(radius*radius-dot(eye.xz,eye.xz)+along*along)-along;
+  vec3 p=eye+d*t/max(.0001,length(d.xz));
+  float bearing=abs(atan(p.x,-p.z));
+  float u=(bearing-.41)/2.02;
+  float v=.638-(p.y-3.)/(radius*(2.02/3.));
+  if(u<=0.||v<=0.)return col;
+  vec2 uv=vec2(u,clamp(v,.001,.999));
+  vec4 bank=az>0.?textureLod(gompa,uv,bias):textureLod(chorten,vec2(1.-uv.x,uv.y),bias);
+  vec3 base=pigment(bank),c=base;
+  float brightness=luminance(c);
+  float gold=1.-smoothstep(.09,.33,abs(day-.57));
+  vec3 shade=mix(vec3(.125,.216,.354),vec3(.93,1.,1.03),day);
+  c=mix(c,vec3(brightness),.11+gold*.21)*shade;
+  c+=base*gold*vec3(.36,.113,.052)*(.19+brightness);
+  c+=mix(vec3(.011,.02,.046),vec3(.043,.059,.082),day);
+  c+=gold*vec3(.045,.014,.014);
+  if(az>0. && day<.69){
+    vec2 pane=(uv*vec2(2172.,724.)-vec2(512.,320.))/vec2(768.,256.);
+    if(all(lessThan(abs(pane-.5),vec2(.5)))){
+      float heat=1.-smoothstep(.14,.65,day);
+      float flame=.975+.018*sin(2.73*wind+u*115.)+.007*sin(4.91*wind+v*40.);
+      vec2 lit=textureLod(lamps,pane,bias).rg;
+      float soft=textureLod(lamps,pane,max(3.6,bias)).g;
+      vec3 ember=vec3(1.,.54,.196)*lit.r+.084*vec3(1.,.42,.14)*lit.g;
+      c+=heat*flame*(ember+soft*vec3(.121,.045,.013));
+    }
+  }
+  return mix(col,c,bank.a*smoothstep(0.,.034,u));
+}
+// The lake sits below the veranda. Derivatives of intersecting gravity
+// waves give a normal in world space. Suppress short wavelengths as the
+// pixel footprint grows towards the far shore.
+vec3 lakeSurface(vec3 d,float az,float dep,float bias){
+  float reach=(eye.y+26.)/max(.002,-d.y);
+  vec2 p=(eye.xz+reach*d.xz)*.17;
+  float nearWater=smoothstep(.007,.09,dep);
+  // Distance swept on the lake by one screen pixel. Attenuate unresolved
+  // wave crests before evaluating the specular term at grazing angles.
+  float footprint=reach*.17*pixelCone/max(dep,.002);
+  vec3 blur=footprint*vec3(.31,.56,1.01);
+  vec3 visible=exp(-blur*blur);
+  vec2 drift=vec2(-wind*.00053,wind*.00011);
+  float mip=log2(max(1.,footprint));
+  vec2 swell=textureLod(weather,p*vec2(.0016,.005)+drift,max(mip-.44,1.6-1.55*nearWater)).xy-.5;
+  vec2 chop=textureLod(weather,p*vec2(.005,.013)-drift*1.67,max(mip+.52,2.5-2.27*nearWater)).yz-.5;
+  vec2 a=vec2(.42,.91), b=vec2(-.26,.966), c=vec2(.83,.56);
+  vec2 slope=a*cos(dot(a,p)*1.52-3.86*wind+swell.x*4.)*visible.x;
+  slope+=b*cos(dot(b,p)*2.74-5.18*wind+swell.y*5.)*.65*visible.y;
+  slope+=c*cos(dot(c,p)*4.93-6.95*wind+chop.y*3.)*.38*visible.z;
+  slope=(slope*nearWater+2.2*swell+3.7*chop)*(.006+.008*air);
+  vec3 normal=normalize(vec3(slope.x,1.,slope.y));
+  vec3 reflected=reflect(d,normal);
+  float u=.5+az/1.54;
+  vec2 source=vec2(u,.704+1.55*min(.174,dep));
+  vec3 bed=skyLight(source,bias+.95);
+  vec2 mirror=vec2(.5+atan(reflected.x,-reflected.z)/1.54,.701-max(.0,reflected.y)*1.74);
+  vec3 reflection=skyLight(clamp(mirror,.002,.998),bias+2.45);
+  vec3 waterTint=mix(vec3(.037,.09,.175),vec3(.036,.29,.335),day);
+  vec3 lakeColor=mix(bed,waterTint,.19);
+  float fres=pow(1.-sat(dot(-d,normal)),5.);
+  lakeColor=mix(lakeColor,reflection,(.15+.29*fres)*nearWater);
+  lakeColor*=1.+clamp(slope.y*10.+swell.y*.15,-.24,.32);
+  float streak=exp(-sq((mirror.x-.361)/(.005+.104*dep)));
+  float glitter=smoothstep(.003,.039,slope.y+.01*chop.x);
+  vec3 shine=mix(vec3(.64,.792,1.),vec3(1.,.724,.404),smoothstep(.28,.44,day));
+  lakeColor+=shine*(.15+.76*glitter)*streak*(1.-smoothstep(.72,1.,day))*nearWater;
+  lakeColor+=shine*.085*glitter*nearWater;
+  return lakeColor;
+}
+// A wooded promontory in front of the snow line. Continue the lake to
+// the actual foot of each slope, with small ripples in its reflection.
+vec3 headland(vec3 col,float az,float alt,float bias){
+  float side=abs(az)-mix(az>0.?.484:.396,az>0.?.068:.166,valley);
+  if(side<0.||side>1.08||alt>.35)return col;
+  // Let the promontory descend behind the near forest before it ends.
+  // Fading out upright trees in the open sky produces ghost silhouettes.
+  float coast=.007+.113*smoothstep(.0,.53,side)+.26*smoothstep(.59,1.01,side);
+  float height=alt+mix(coast,.237,valley);
+  if(valley<.5 && height<-.10)return col;
+  vec2 uv=vec2(.5+sign(az)*side*.49,1.-height/.41);
+  if(valley>.5){
+    // The path around the stupa passes in front of the village. Follow
+    // the wooded crest all the way back down behind the monastery.
+    uv.x=.5+sign(az)*min(.588*side,.745-.51*side);
+    uv.y=.622-alt/.608-.397*(1.-smoothstep(.214,.545,side))-.34*smoothstep(.7,1.,side);
+  }
+  float reflection=0.;
+  if(height<0.&&valley<.5){
+    vec2 waves=textureLod(weather,vec2(az*.22,alt*5.)+wind*vec2(.006,.02),.5).xy-.5;
+    uv+=.033*waves*smoothstep(0.,.025,-height);
+    uv.y=2.-uv.y;
+    reflection=1.-.62*exp(28.*height);
+  }
+  vec4 land=textureLod(spurs,clamp(uv,.001,.999),bias+.59+reflection*2.);
+  float mask=land.a;
+  float sun=1.-smoothstep(.11,.33,abs(day-.576));
+  vec3 c=pigment(land);
+  vec3 dusk=vec3(.064,.051,.094)+luminance(c)*vec3(.39,.382,.40);
+  c=c*mix(vec3(.114,.195,.27),vec3(.86,.97,.934),day);
+  c+=mix(vec3(.02,.034,.059),vec3(.032,.066,.08),day);
+  c=mix(c,dusk,(.88-.58*valley)*sun);
+  c+=valley*vec3(.102,.054,.025)*sun;
+  c=mix(c,mix(vec3(.083,.118,.18),vec3(.44,.575,.67),day),.11+.16*max(0.,1.-side*2.3));
+  c+=.037*exp(-abs(height/.0025))*light;
+  if(valley>.5)mask*=smoothstep(.228,.305,side)*(1.-smoothstep(.93,1.01,side));
+  else mask*=smoothstep(.0,.034,side)*(1.-smoothstep(.87,1.02,side));
+  return mix(col,c,mask*(1.-reflection));
+}
+vec3 landscape(vec3 direction,float bias){
+  vec3 d=normalize(direction);
+  float az=atan(d.x,-d.z),angle=abs(az);
+  float altitude=atan(d.y,length(d.xz));
+  float gold=1.-smoothstep(.10,.33,abs(day-.57));
+  vec3 dome=skyDome(d,altitude);
+  vec3 col=dome;
+  if(angle>.469 && altitude<.55){
+    float s=(angle-.469)/3.66;
+    vec2 coord=vec2(az>0.?s:1.-s,.634-altitude/.72);
+    vec4 range=textureLod(ridge,clamp(coord,.001,.999),max(0.,bias-.63));
+    vec3 rock=pigment(range);
+    float snow=smoothstep(.42,.79,luminance(rock));
+    vec3 dusk=mix(vec3(.099,.207,.384),vec3(1.04,1.07,1.06),day);
+    vec3 hills=rock*dusk;
+    hills+=rock*gold*vec3(.45,.147,.052)*(.46+snow);
+    hills+=vec3(.097,.044,.059)*gold;
+    if(valley>.5){
+      hills*=mix(vec3(1.),vec3(.89,.89,.835),gold);
+      hills=mix(hills,dome,.11);
+    }
+    if(day<.35){
+      // The same afterglow reaches the lateral snowfields. Retain
+      // blue light on the shadowed side of the valley.
+      float glow=smoothstep(.065,.22,altitude);
+      float moon=(.35+.65*glow)*(.34+.66*snow);
+      hills+=rock*vec3(.416,.417,.408)*moon;
+      if(twilight>.75){
+        hills+=vec3(.155,.052,.077)*(.56+glow*.43);
+        hills+=vec3(.212,.06,.008)*snow*glow;
+      }
+    }
+    col=mix(dome,mix(hills,dome,.165),range.a*smoothstep(.469,.57,angle));
+  }
+  if(angle<.77){
+    const float extent=1.54;
+    vec2 uv=vec2(.5+az/extent,mix(.701,.552,valley)-altitude*(3./extent));
+    vec3 middle=skyLight(clamp(uv,.003,.997),bias+.25);
+    float trim=valley*smoothstep(.31,.67,angle)*.344;
+    middle=mix(col,middle,smoothstep(trim,trim+.102,uv.y));
+    if(valley<.5 && altitude<-.006){
+      vec3 lake=lakeSurface(d,az,-altitude,bias);
+      middle=mix(middle,lake,smoothstep(.006,.027,-altitude));
+    }
+    float transition=mix(.645,.53,smoothstep(.02,.204,altitude));
+    col=mix(middle,col,smoothstep(transition,transition+.123,angle));
+  }
+  float lastLight=max(gold,twilight*.63);
+  if(altitude>.168){
+    // Long high strands cross the ridge slowly. Wind advects density,
+    // never the silhouette or the colours of a building or peak.
+    vec2 plane=vec2(az*.091,altitude*.413+.024*sin(az*4.7));
+    float high=veil(plane,wind*.00046);
+    vec3 cloud=mix(vec3(.241,.315,.439),vec3(.985,.965,.93),day);
+    cloud+=vec3(.244,.091,.052)*lastLight;
+    col=mix(col,cloud,high*.41*smoothstep(.168,.332,altitude));
+  }
+  vec3 haze=mix(vec3(.251,.319,.45),vec3(.796,.873,.945),day)+vec3(.149,.044,.026)*lastLight;
+  if(abs(altitude-.109)<.132){
+    float height=altitude-.093-.022*sin(4.*az+.73)-.008*cos(14.*az);
+    float mist=veil(vec2(az*.089,height*.66),wind*.00073);
+    col=mix(col,haze,.38*mist*exp(-sq(height/.053)));
+  }
+  col=headland(col,az,altitude,bias);
+  if(angle>.39&&abs(altitude-.05)<.114){
+    // A second, closer bank of wisps passes between the forest and the
+    // two hillside landmarks. Low contrast keeps the far shore visible.
+    float h=altitude-.041-.018*sin(az*6.3)-.008*sin(12.1*az+.64);
+    vec2 plane=vec2(az*.126+.34,h*.91+.12);
+    float wisp=veil(plane,wind*.00112);
+    col=mix(col,haze,.27*wisp*exp(-sq(h/.042))*smoothstep(.39,.75,angle));
+  }
+  return hillside(col,d,az,bias);
+}
+`
+const liquid=shared+atmosphere+`
+uniform vec4 knocks[3];
+uniform vec2 pourPoint;
+vec2 ripple(vec2 d,float age,float amp){
+  float r=length(d);
+  float front=r-age*1.77;
+  return d/(.0001+r)*amp*sin(front*48.)*exp(-12.*abs(front+.12)-1.2*age);
+}
+void main(){
+  vec2 p=P.xz, q=p/wetRadius;
+  float rr=length(q), a=atan(q.y,q.x), dist=1.-rr;
+  float field=cos(2.*a+phase*.44);
+  float amp=.49*energy*(.19+.81*rr*rr)*(.35+.82*abs(field));
+  vec2 dir=q/(rr+.0001);
+  vec2 slope=dir*(sin(52.*rr-time*12.)*.13+sin(89.*rr+time*7.)*.12)*amp;
+  slope+=vec2(-dir.y,dir.x)*sin(18.*a+phase)*amp*.058;
+  if(quality>.62){
+    float nodes=pow(abs(field),3.);
+    float standing=sin(108.*dist+cos(32.*a)*.35)*cos(phase*2.)*nodes;
+    slope+=dir*amp*(field*sin(68.*rr+phase)*.16+energy*.24*standing);
+  }
+  // Capillary drift is continuous and tiny at rest.
+  slope+=vec2(sin(p.x*16.+p.y*6.+time*.82)+.37*cos(p.y*22.-time*1.3),
+              cos(p.y*21.-time+sin(p.x*8.))+.45*sin(p.x*18.+p.y*28.+time))*(.004+.008*energy);
+  for(int i=0;i<3;i++)slope+=ripple(p-knocks[i].xy,knocks[i].z,knocks[i].w*.21);
+  slope+=flow*dir*.05+flow*normalize(p-pourPoint+.0001)*.18*sin(53.*length(p-pourPoint)-time*15.);
+  slope-=dir*.17*exp(-115.*abs(dist));
+  vec3 n=normalize(vec3(slope.x,1.,slope.y));
+  vec3 v=normalize(eye-P);
+  vec3 ref=reflect(-v,n);
+  // Snell's law through the free surface. Trace a second ray against a
+  // shallow ellipsoid fitted to the turned inner wall and its flat foot.
+  vec3 ray=refract(-v,n,.7502);
+  vec3 invSize=vec3(1./.968,1./.661,1./.968);
+  vec3 origin=(P-vec3(0.,.838,0.))*invSize;
+  vec3 slopeRay=ray*invSize;
+  float b=dot(origin,slopeRay),aa=dot(slopeRay,slopeRay);
+  float depth=(sqrt(max(0.,b*b+aa*max(0.,1.-dot(origin,origin))))-b)/aa;
+  depth=min(depth,max(0.,(P.y-.221)/max(.01,-ray.y)));
+  vec3 bed=P+ray*depth;
+  float radius=length(bed.xz);
+  vec3 wallNormal=normalize((vec3(0.,.838,0.)-bed)*invSize*invSize);
+  wallNormal=normalize(mix(vec3(0.,1.,0.),wallNormal,smoothstep(.32,.57,radius)));
+  vec2 metalUV=vec2(atan(bed.x,bed.z)/PI*2.,bed.y+.45*radius);
+  vec3 bronze=materialTile(metalUV,0.);
+  vec3 patina=texture(hammer,bed.xz*.72).rgb;
+  wallNormal.xz+=.046*(patina.xy-.5);
+  vec3 along=reflect(ray,normalize(wallNormal));
+  float polish=.016*sin(291.*radius+patina.b)+.008*sin(367.*bed.y);
+  float broad=lobe(along,vec3(-.64,.98,.18),6.)+.62*lobe(along,vec3(.91,.62,-.21),10.);
+  float path=exp(-depth*1.45);
+  vec3 bottom=mix(tint,bronze,.58)*(.35+.08*day+.22*path+.36*broad+polish);
+  bottom*=.97+.06*patina.b-.34*engraving(bed.xz);
+  bottom+=honey*(.30*lobe(along,vec3(-.56,.84,.26),33.)+.18*broad*broad);
+  bottom*=mix(light,vec3(1.),.55)*mix(vec3(.71,.85,.91),vec3(1.),path);
+  // A ray skimming the water sees the curved bronze band above the
+  // waterline before it can reach the distant sky.
+  vec2 az=ref.xz/max(.0001,length(ref.xz));
+  float proj=dot(p,az);
+  float run=sqrt(max(.0001,proj*proj+.966*.966-dot(p,p)))-proj;
+  float rimY=P.y+ref.y*run/max(.0001,length(ref.xz));
+  vec3 mirror=landscape(ref,1.2+energy*1.7);
+  mirror=mix(mirror,vec3(.15,.19,.24),studioLight);
+  float shadow=segment(P+ref*length(P-tip),tip,handle);
+  mirror*=1.-.72*(1.-smoothstep(.075,.17,shadow));
+  float sparkle=lobe(ref,vec3(-.28,.52,-.96),128.)+.88*lobe(ref,vec3(.41,.69,-.68),126.);
+  mirror+=light*(.48*sparkle+.032);
+  vec2 lipDir=normalize(p+az*run);
+  float bend=dot(slope,dir);
+  float rough=texture(hammer,lipDir*.91+rimY*.42).b;
+  float glow=sq(.16+.83*abs(dot(lipDir,normalize(vec2(.84,.34)))));
+  float glint=sq(.48+.48*sin(atan(lipDir.y,lipDir.x)*5.+bend*15.));
+  float lipLight=pow(glint,3.)+.11+.45*glow;
+  float wall=1.-smoothstep(.976,1.007,rimY);
+  float band=rimY+.003*sin(31.*q.x+15.*q.y)+.014*(rough-.5);
+  vec3 reflected=tint*(.09+.25*glow+.13*glint+.29*line(band-.983,.008)*lipLight+.12*line(band-.92,.007));
+  reflected*=.58+.65*rough;
+  reflected+=light*(.068+.36*pow(glint,4.))*smoothstep(.78,1.,rimY);
+  mirror=mix(mirror,reflected,wall);
+  float fres=.02+.98*pow(1.-sat(dot(n,v)),5.);
+  float opacity=clamp(fres*1.27+.083+.41*(1.-path)+.19*wall,.045,.92);
+  vec3 c=mix(bottom,mirror,opacity);
+  c+=honey*.38*lipLight*line(band-1.,.008);
+  c+=light*(.05+.33*glow)*exp(-abs(band-.983+2.*bend)*27.)*glint;
+  c+=light*.17*glint*line(dist-.012-.15*bend,.006);
+  c+=light*vec3(1.,.89,.71)*(.035+.22*glow)*exp(-abs(dist-.012)*170.);
+  c+=light*(.24+energy)*pow(sat(sparkle),3.);
+  frag=vec4(finish(c)+.009*grain(),1.);
+}`
+const fabric=shared+`
+void main(){
+  vec3 n=normalize(N),v=normalize(eye-P);
+  float fold=sin(UV.x*72.*PI+UV.y*5.);
+  vec3 silk=materialTile(vec2(UV.x*4.,UV.y+.012*fold),1.);
+  silk=mix(vec3(luminance(silk)),silk,.7);
+  vec3 col=silk*vec3(.78,.70,.75)+honey*.34*line(UV.y-.005,.014);
+  col*=.45+.32*day+.42*sat(dot(n,normalize(vec3(-1.,1.,.54))))+.26*sat(dot(n,v));
+  col*=.86+.09*fold+grain()*.1;
+  col*=smoothstep(.001,.062,P.y)*(.37+.63*smoothstep(.47,.71,length(P.xz)));
+  frag=vec4(col,1.);
+}`
+const mallet=shared+`
+uniform float tool;
+void main(){
+  vec3 n=normalize(N),v=normalize(eye-P);
+  
+  float t=L.y;
+  vec3 bark=texture(wood,vec2(.16+.32*t,.32+UV.x*.155)).rgb;
+  float fiber=texture(hammer,UV*vec2(1.4,2.6)).b;
+  float shine=lobe(reflect(-v,n),vec3(-1.,1.,.8),14.);
+  float top=lobe(reflect(-v,n),vec3(.81,1.,-.38),21.);
+  float fres=pow(1.-sat(dot(n,v)),3.);
+  float diffuse=sat(dot(n,normalize(vec3(-1.,1.2,.72))));
+  vec3 col=bark*vec3(.87,.93,1.1)*(.44+.8*diffuse);
+  col+=shine*vec3(.37,.28,.23)+.14*top;
+  col*=1.-.51*max(line(t-.79,.006),line(t-.81,.004));
+  if(t<.654&&tool!=1.){
+    vec3 wrap=tool>1.?vec3(.8,.69,.53):vec3(.43,.107,.068);
+    col=wrap*(diffuse*.53+.44+grain()*.11+(fiber-.5)*.28);
+    col+=vec3(.19,.11,.09)*(grain()*.24+.29*shine+.27*fres);
+    float seam=line(t-.626,.006)*smoothstep(-.1,.1,sin(UV.x*276.46));
+    col+=honey*seam*.33;
+  }
+  if(t>.655&&t<.692)col=honey*(.19+.64*diffuse+1.27*shine+.77*top+.41*fres);
+  col+=pearl*fres*.21;
+  frag=vec4(finish(col)*(.43+.57*smoothstep(.0,.126,P.y)),1.);
+}`
+const drops=shared+`
+uniform float jet;
+void main(){
+  vec3 n=normalize(N),v=normalize(eye-P);
+  vec3 refl=reflect(-v,n);
+  float edge=pow(1.-sat(dot(n,v)),1.7);
+  vec3 c=mix(vec3(.035,.08,.125),vec3(.31,.205,.12),day);
+  float glint=lobe(refl,vec3(-.65,.67,.4),13.)+lobe(refl,vec3(.74,.3,.72),9.);
+  c+=mix(pearl,honey,day)*(.57*edge+1.5*glint);
+  c+=honey*.3*pow(sat(dot(n,normalize(vec3(.4,-.9,.0)))),2.);
+  if(jet>.5){
+    float fall=L.y+time*2.2;
+    float side=dot(n,normalize(vec3(-v.z,0.,v.x)));
+    float band=side+.13*sin(17.*fall+6.*side)+.062*sin(39.*fall);
+    float light=line(band-.43,.13)+line(band+.69,.09)+.3*line(band+.28,.26);
+    float glass=.08+.32*edge+.49*light+.08*sin(42.*fall);
+    vec3 stream=mix(vec3(.23,.38,.51),vec3(.51,.44,.34),day);
+    stream+=vec3(.68,.72,.81)*light+.62*edge;
+    frag=vec4(finish(stream),sat(glass));
+    return;
+  }
+  frag=vec4(finish(c),1.);
+}`
+const gliders=shared+`
+uniform sampler2D layer;
+void main(){
+  if(texelFetch(layer,ivec2(gl_FragCoord.xy),0).a>.5)discard;
+  frag=vec4(vec3(.105,.111,.145)+light*(.028+.10*day)*UV.x,1.);
+}`
+const canopy=shared+`
+uniform sampler2D layer,bark,ficus;
+flat in float foliage;
+void main(){
+  // The roots are beyond the edge. The cached opaque terrace occludes them.
+  if(texelFetch(layer,ivec2(gl_FragCoord.xy),0).a>.5)discard;
+  vec3 n=normalize(N);
+  float lambert=dot(n,sunDir);
+  vec3 ground=mix(vec3(.13,.205,.36),vec3(.84,.91,.95),day);
+  vec3 color;
+  float alpha=1.;
+  if(foliage<.5){
+    vec3 timber=texture(bark,UV).rgb;
+    color=timber*(.43*ground+.74*light*max(0.,lambert)*day);
+  }else{
+    // On thin silhouettes an MSAA sample can be covered while the
+    // pixel centre is outside the patch. Never shade the extrapolated
+    // coordinates as bark or reflect them into a neighbouring twig.
+    vec4 leaves=texture(ficus,UV);
+    if(any(greaterThan(abs(UV-.5),vec2(.5))))discard;
+    alpha=smoothstep(.26,.75,leaves.a);
+    if(alpha<.06)discard;
+    float backlit=abs(lambert);
+    float young=.5+.5*sin(L.x*.74+.41*L.z+.63*L.y);
+    vec3 albedo=pigment(leaves);
+    vec3 green=mix(albedo,vec3(luminance(albedo)),.37);
+    float shelter=.46+.33*young+.14*smoothstep(5.,10.,L.y);
+    color=green*ground*(.38+.26*young+.22*backlit);
+    color+=light*vec3(.182,.128,.048)*sq(backlit)*day*shelter;
+  }
+  frag=vec4(color+vec3(.009,.013,.029),alpha);
+}`
+const flags=shared+`
+uniform sampler2D weave;
+void main(){
+  vec3 cloth=texture(weave,UV).rgb;
+  vec3 n=normalize(N+vec3(0.,0.,.000001));
+  float backlight=abs(dot(n,sunDir));
+  float variation=.56+.35*backlight+.095*abs(n.y);
+  vec3 color=cloth*variation*mix(light,vec3(1.),.33)*(.79+.39*day)+vec3(.026,.023,.028);
+  color*=.74+.26*smoothstep(.0,.139,UV.y);
+  if(UV.y<.0)color=vec3(.205,.143,.094)*light;
+  frag=vec4(color,1.);
+}`
+const votive=shared+`
+uniform sampler2D weave,layer;
+void main(){
+  if(texelFetch(layer,ivec2(gl_FragCoord.xy),0).a>.5)discard;
+  vec3 cloth=texture(weave,UV).rgb;
+  float sun=abs(dot(normalize(N),sunDir));
+  vec3 fill=mix(vec3(.203,.27,.42),vec3(1.01,.98,.963),day);
+  vec3 dyed=mix(cloth,vec3(luminance(cloth)),.18);
+  vec3 color=dyed*(.84+.28*sun)*fill+vec3(.026,.036,.061);
+  if(UV.y<0.)color=vec3(.37,.246,.137)*fill;
+  frag=vec4(color*(.78+.22*smoothstep(.0,.18,UV.y)),1.);
+}`
+const plane=shared+`
+uniform vec4 seats[3];
+uniform vec2 size;
+uniform vec3 camera,right,down,forward;
+// A low sun casts a longer, fainter shadow. Diffuse light from the sky
+// keeps a compact contact shadow even if the ridge hides the sun.
+vec2 castDirection(){
+  return mix(-sunDir.xz/(.37+sunDir.y),vec2(.43,.28),studioLight);
+}
+`
+const projectGround=`
+  vec2 px=vec2(UV.x,1.-UV.y)*size;
+  vec2 film=(px-camera.xy)/camera.z;
+  vec3 ray=forward+film.x*right+film.y*down;
+  float k=eye.y/max(.0001,-ray.y);
+  vec2 p=eye.xz+k*ray.xz;
+`
+const shade=plane+atmosphere+`
+uniform vec4 starts[3],ends[3];
+uniform sampler2D layer;
+uniform float lod;
+void main(){
+  vec4 surface=texture(layer,UV);
+  ${projectGround}
+  vec3 world=vec3(0.);
+  if(surface.a<1.){
+    world=landscape(ray,lod);
+    if(surface.a==0.){frag=vec4(world,1.);return;}
+  }
+  float shadow=1.;
+  for(int j=0;j<3;j++){
+    vec4 seat=seats[j];
+    if(seat.z<=0.||starts[j].z>5.)continue;
+    vec4 a=starts[j],b=ends[j];
+    vec2 start=a.xy+castDirection()*a.z*seat.z;
+    vec2 end=b.xy+castDirection()*b.z*seat.z;
+    vec2 tangent=end-start;
+    float u=sat(dot(tangent,p-start)/max(dot(tangent,tangent),.001));
+    float ht=mix(a.z,b.z,u);
+    float dst=length(p-start-tangent*u)/seat.z;
+    float contact=length(p-mix(a.xy,b.xy,u))/seat.z;
+    shadow*=1.-.82*exp(-ht*2.23-sq(contact/(.099+ht*.34)));
+    shadow*=1.-(.39+.21*day)*exp(-ht-sq(dst/(.136+ht*.39)));
+  }
+  frag=vec4(mix(world,surface.rgb*shadow,surface.a),1.);
+}`
+const deck=plane+`
+uniform vec2 matSize;
+uniform float rear,side;
+uniform sampler2D rug;
+float inset(vec2 p){
+  return min(p.y+rear,side-abs(p.x));
+}
+// The board coordinates are in bowl radii. Use different strips of the
+// same cedar scan with local tangents, a soft bevel and recessed joints.
+vec3 board(vec2 p,vec2 dx,vec2 dy,float sun,float glare){
+  float row=(p.y+rear)*.83;
+  row+=.034*sin(row*1.76)+.003*sin(2.82*p.x+row);
+  float i=floor(row);
+  float t=fract(row);
+  float variation=hash(vec2(i,4.));
+  vec2 st=vec2(p.x*.142+5.3*variation,t*.217+hash(vec2(1.,i))*.78);
+  vec2 du=dx*vec2(.142,.202),dv=dy*vec2(.142,.202);
+  vec3 sampleA=textureGrad(cedar,st,du,dv).rgb;
+  vec3 sampleB=textureGrad(cedar,st+vec2(.0007,.0016),du,dv).rgb;
+  float brushed=luminance(sampleA)-luminance(sampleB);
+  float width=clamp(.46*(abs(dx.y)+abs(dy.y)),.001,.085);
+  float dist=min(t,1.-t);
+  float gap=1.-smoothstep(.002-width,.008+width,dist);
+  float edge=exp(-abs(t-.017)*94.);
+  float bevel=1.+.22*edge-.32*exp(-dist*48.)-.49*gap;
+  float peg=length(vec2(mod(p.x+.26,3.04)-1.52,dist-.119));
+  float dowel=1.-smoothstep(.008,.023+width,peg);
+  vec3 woodColor=(sampleA+.22*brushed)*(1.06-.16*variation);
+  vec3 fill=mix(vec3(.20,.28,.42),vec3(.90,.95,1.),day);
+  vec3 color=woodColor*(fill*.68+light*(.14+.26*sun)*(.46+day));
+  color+=glare*(.085+.076*sun+.18*brushed)*mix(pearl,light,day);
+  // Broad sheen from the bright gap in the range on the worn boards.
+  float beam=exp(-sq((p.x-(4.1-p.y)*sunDir.x/(-sunDir.z))*.57));
+  vec3 glint=mix(vec3(.26,.40,.64),vec3(.96,.62,.35),smoothstep(.22,.46,day));
+  color+=glint*beam*(1.-smoothstep(.72,1.,day))*(.018+.115*glare)*(.83+brushed);
+  return color*bevel*(1.-.49*dowel);
+}
+void main(){
+  ${projectGround}
+  // Top of textile at y=0. The floor lies a pile's thickness below.
+  vec2 travel=ray.xz/max(.0001,-ray.y);
+  vec2 floorP=p+.037*travel;
+  vec2 dx=dFdx(floorP),dy=dFdy(floorP);
+  // The sill marks the edge of the veranda. Intersect both its upper
+  // plane and inner face so the thickness is visible at grazing angles.
+  vec2 sillP=floorP-.164*travel;
+  float edge=inset(sillP);
+  float floorEdge=inset(floorP);
+  float edgeAA=clamp(.5*fwidth(edge),.002,.094);
+  vec2 cloth=(p+vec2(.045,.09))*.5/matSize;
+  cloth.y+=.0019*sin(p.x*2.4)+.0012*sin(p.x*5.3);
+  cloth.x+=.0021*sin(p.y*2.8);
+  float hem=max(abs(cloth.x),abs(cloth.y))-.5;
+  float aa=clamp(fwidth(hem),.0006,.012);
+  float border=1.-smoothstep(-aa,aa,hem);
+  vec2 clothX=dFdx(cloth),clothY=dFdy(cloth);
+  float mask=studioLight>.5?1.:smoothstep(-edgeAA,edgeAA,edge);
+  if(studioLight<.5 && (ray.y>=0. || mask==0.)){
+    frag=vec4(0.);return;
+  }
+  float shadow=1.,bounce=0.;
+  for(int j=0;j<3;j++){
+    vec4 seat=seats[j];
+    if(seat.z<=0.)continue;
+    vec2 d=(p-seat.xy)/seat.z;
+    float r=length(d);
+    shadow*=1.-.91*(1.-smoothstep(.50,.79,r));
+    shadow*=1.-.51*exp(-1.58*dot(d,d));
+    vec2 axis=castDirection();
+    float along=sat(dot(d,axis)/dot(axis,axis));
+    float penumbra=.24+.44*along;
+    float shade=1.-smoothstep(.78-penumbra,1.+penumbra,length(d-axis*along));
+    shadow*=1.-mix(.29+.22*day,.59,studioLight)*shade*(1.-.18*along);
+    bounce+=.052*exp(-4.1*abs(r-.91));
+  }
+  float near=exp(-.15*dot(p,p));
+  vec3 color=vec3(.024,.024,.028)+vec3(.08,.055,.046)*near;
+  if(studioLight<.5){
+    float sun=exp(-sq((p.x+(3.3-p.y)*(-sunDir.x)*.67)*.25));
+    vec3 clothColor=textureGrad(rug,clamp(cloth+.5,.001,.999),clothX,clothY).rgb;
+    float fold=exp(-abs(hem)*183.);
+    float fibre=.032*sin(4.*p.x+1.5*p.y);
+    clothColor*=.92+fibre+.17*fold;
+    vec3 ambient=mix(vec3(.23,.32,.51),vec3(.82,.90,1.),day);
+    color=clothColor*(ambient*.72+light*(.12+.24*near+.19*sun));
+    if(border<1.){
+      float grazing=sq(1.+normalize(ray).y);
+      vec3 timber=board(floorP,dx,dy,sun,grazing*(.15+.85*day));
+      // Short side face, followed by a soft contact shadow on the floor.
+      vec2 base=abs((floorP+vec2(.045,.09))*.5/matSize);
+      float rim=max(base.x,base.y)-.5;
+      float face=1.-smoothstep(-aa,aa,rim);
+      vec3 sideColor=color*mix(.56,.27,smoothstep(-.011,.002,rim));
+      timber*=1.-.69*exp(-max(0.,rim)*94.);
+      float beam=1.-smoothstep(.68-edgeAA,.68+edgeAA,floorEdge);
+      timber*=1.-.54*exp(-max(0.,floorEdge-.68)*6.4);
+      if(beam>0.){
+        float face=smoothstep(.68-edgeAA,.68+edgeAA,edge);
+        float v=sat((edge-.68)/max(.001,edge-floorEdge));
+        vec2 hit=mix(sillP,floorP,v);
+        float along=rear+hit.y<side-abs(hit.x)?hit.x:hit.y;
+        vec2 st=vec2(along*.167+.7,.38+.24*min(edge,.68)+v*.057);
+        vec3 sill=textureLod(cedar,st,1.15).rgb;
+        sill*=ambient*.76+light*(.14+sun*.21);
+        sill*=mix(1.,.68-.29*v,face);
+        sill+=light*(.072*exp(-abs(edge-.664)*83.)+.059*exp(-edge*27.));
+        timber=mix(timber,sill,beam);
+      }
+      color=mix(mix(timber,sideColor,face),color,border);
+    }
+    // Skylight falls off under the tree crowns, fixed to the boards.
+    float exposure=1.-.31*smoothstep(3.6,side,abs(p.x))-.18*smoothstep(1.,5.2,p.y);
+    color=color*exposure+honey*bounce*(.31+color.r);
+  }
+  frag=vec4(finish(color*shadow),mask);
+}`
+const surface=vertex.replace('precision highp float;', '#define SURFACE\nprecision highp float;')
+const particles=vertex.replace('precision highp float;', '#define PARTICLES\nprecision highp float;')
+const branches=vertex.replace('precision highp float;', '#define LEAVES\nprecision highp float;')
+const flight=vertex.replace('precision highp float;', '#define FLIGHT\nprecision highp float;')
+const pennant=vertex.replace('precision highp float;', '#define PENNANT\nprecision highp float;')
+return {vertex,flight,gliders,branches,canopy,surface,particles,metal,liquid,mallet,fabric,drops,deck,shade,flags,matte,votive,pennant}
+})()

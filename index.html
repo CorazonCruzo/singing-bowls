@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101717">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2036%2036%22%20fill%3D%22none%22%20stroke%3D%22%23efd3a3%22%20color%3D%22%23efd3a3%22%20stroke-linecap%3D%22round%22%3E%3Crect%20width%3D%2236%22%20height%3D%2236%22%20rx%3D%228%22%20fill%3D%22%23101717%22%20stroke%3D%22none%22%2F%3E%3Cellipse%20cx%3D%2217%22%20cy%3D%2217%22%20rx%3D%2214.8%22%20ry%3D%229.5%22%20stroke-width%3D%221.9%22%2F%3E%3Cellipse%20cx%3D%2217%22%20cy%3D%2217%22%20rx%3D%2211.9%22%20ry%3D%227%22%20stroke-width%3D%221%22%2F%3E%3Cpath%20d%3D%22M2%2017Q2%2033%2017%2033T32%2017%22%20stroke-width%3D%221.8%22%2F%3E%3Cpath%20d%3D%22M19%2015%2033%203%22%20stroke%3D%22%23101717%22%20stroke-width%3D%226%22%2F%3E%3Cpath%20d%3D%22M19%2015%2033%203%22%20stroke-width%3D%222.8%22%2F%3E%3Ccircle%20cx%3D%2219%22%20cy%3D%2215%22%20r%3D%224.5%22%20fill%3D%22currentColor%22%20stroke%3D%22%23101717%22%20stroke-width%3D%221.5%22%2F%3E%3C%2Fsvg%3E">
+<title>Поющие чаши</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="studio.css">
+<body data-mode="play" data-place="0">
+<div id="surround" aria-hidden="true"><div id="horizon"></div><div id="table"></div></div>
+<canvas id="scene" aria-hidden="true"></canvas>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+<symbol id="silent" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5"/></symbol>
+<symbol id="circle" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-8 5M12 3l-3-2m3 2L9 6"/><circle cx="12" cy="12" r="2"/></symbol>
+<symbol id="hand" viewBox="0 0 24 24"><path d="M7 13V6a1.5 1.5 0 0 1 3 0v5-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7c0 8-8 9-12 4l-4-6q-1-3 2-2l2 2Z"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+<symbol id="bowl" viewBox="0 0 36 36"><ellipse cx="17" cy="17" rx="14.8" ry="9.5" stroke-width="1.9"/><ellipse cx="17" cy="17" rx="11.9" ry="7" stroke-width="1"/><path d="M2 17Q2 33 17 33T32 17" stroke-width="1.8"/><path d="M19 15 33 3" stroke="#101717" stroke-width="6"/><path d="M19 15 33 3" stroke-width="2.8"/><circle cx="19" cy="15" r="4.5" fill="currentColor" stroke="#101717" stroke-width="1.5"/></symbol>
+<symbol id="loop" viewBox="0 0 24 24"><path d="M12 12c-2-3-3.5-5-6-5a5 5 0 000 10c2.5 0 4-2 6-5s3.5-5 6-5a5 5 0 010 10c-2.5 0-4-2-6-5Z"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+<symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/></symbol>
+<symbol id="more" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16"/></symbol>
+<symbol id="bookmark" viewBox="0 0 24 24"><path d="M6 21V5a2 2 0 012-2h8a2 2 0 012 2v16l-6-4z"/></symbol>
+<symbol id="waves" viewBox="0 0 24 24"><path d="M4 10v4m4-8v12m4-15v18m4-14v10m4-7v4"/></symbol>
+<symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 116 0c0 2-3 2-3 4.5m0 3v.1"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+<symbol id="rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></symbol>
+<symbol id="crest" viewBox="0 0 42 42">
+<g stroke-width="1.35"><path d="M2 20h38c-1 11-9 16-19 16S3 31 2 20zm11 20h16M6 24h30"/>
+<path d="M21 20C12 13 18 5 21 2c4 4 8 11 0 18ZM20 20C9 20 7 12 7 7c8 0 12 6 13 13Zm2 0c11 0 13-8 13-13-8 0-12 6-13 13Z"/></g>
+</symbol>
+<symbol id="drop" viewBox="0 0 24 24"><path d="M12 2c-2 4-7.1 8.9-7.1 13.1a7.1 7.1 0 0 0 14.2 0C19.1 10.9 14 6 12 2Z"/><path d="M8 15a4 4 0 0 0 3 3.8"/></symbol>
+<symbol id="land" viewBox="0 0 24 24"><path d="M1.5 19 9 6l7.5 13h-15Zm12-5L17 9l6 10h-6.5"/><circle cx="16" cy="5" r="2.1"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+<symbol id="stick" viewBox="0 0 24 24"><path d="m14 8 5-5a2 2 0 0 1 3 3l-5 5M3 16 13 6l5 5L8 21a3.54 3.54 0 0 1-5-5Zm7-7 5 5"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M1.5 9h21a10.7 10.7 0 0 1-21 0ZM8 22h8M4 6h16M8 3h8"/></symbol>
+</svg>
+<header>
+<h1><svg><use href="#crest"/></svg>Поющие чаши</h1>
+<nav id="modes" aria-label="Режим">
+<button id="play" aria-pressed="true">Играть</button><button id="together" aria-pressed="false">Вместе</button><button id="sessions" aria-pressed="false">Слушать</button>
+</nav>
+<nav id="tools" aria-label="Звук и меню">
+<button id="record" aria-label="Записать игру" title="Записать игру"><svg><use href="#rec"/></svg><span>Запись</span></button>
+<button id="stopRecord" hidden title="Остановить и сохранить запись"><svg><use href="#stop"/></svg><span>Стоп</span></button>
+<button id="savePiece" hidden aria-label="Сохранить услышанное" title="Сохранить услышанное"><svg><use href="#bookmark"/></svg><span>Сохранить</span></button>
+<button id="mute" aria-label="Выключить звук"><svg><use href="#sound"/></svg></button>
+<input id="volume" type="range" min="0" max="100" value="55" aria-label="Громкость">
+<button id="menuButton" aria-label="Меню" aria-haspopup="dialog" title="Меню"><svg><use href="#more"/></svg></button>
+</nav>
+<button id="recenter" hidden aria-label="Вернуть взгляд к чашам" title="Вернуть взгляд к чашам (Home)"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M6.5 10h11a5.5 5.5 0 0 1-11 0ZM10 17h4"/></svg></button>
+</header>
+<main id="stage" aria-label="Инструмент"></main>
+<footer>
+<div class="options">
+<button id="tunings" aria-label="Чаши" aria-haspopup="dialog"><svg><use href="#bell"/></svg>Чаши</button>
+<button id="waterButton" aria-label="Вода" aria-controls="waterPanel" aria-expanded="false" title="Вода"><svg><use href="#drop"/></svg><span>Вода</span></button>
+<button id="toolButton" aria-label="Пестик" aria-controls="toolPanel" aria-expanded="false" title="Пестик"><svg><use href="#stick"/></svg><span>Пестик</span></button></div>
+<div class="guide">
+  <span class="pointerHint">Зажмите край для замаха. Для пения ведите по кругу или прокручивайте двумя пальцами.</span>
+  <span class="touchHint">Зажмите край для замаха. Для пения ведите по кругу.</span>
+  <span class="drawHint">Отведите пестик от края. Верните его к чаше или отпустите.</span>
+  <span class="flickHint">Теперь можно без клика. Отведите пестик от края и быстро верните к чаше.</span>
+</div>
+<div class="actions">
+<button id="placeButton" aria-label="Пространство" aria-controls="placePanel" aria-expanded="false" title="Пространство"><svg><use href="#land"/></svg><span>Пространство</span></button><button id="endless" aria-label="Непрерывная игра" hidden aria-pressed="false" title="Чаши продолжат вашу фразу без остановки"><svg><use href="#loop"/></svg><span>Непрерывно</span></button>
+<button id="hush" title="Остановить звук" aria-label="Тишина"><svg><use href="#hand"/></svg><span>Тишина</span></button></div>
+
+<div id="transport" hidden>
+<button id="pickSession" title="Выбрать практику"></button><span id="elapsed"></span>
+<button id="pause">Пауза</button><button id="finish">Завершить</button>
+<progress id="progress" max="1" value="0" aria-label="Ход практики"></progress>
+</div>
+</footer>
+<aside class="drawer" id="waterPanel" role="region" aria-label="Вода" hidden>
+  <div class="drawerTitle"><h2>Вода <output id="percent" for="level"></output></h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+  <label class="slider"><input type="range" id="level" min="0" max="100" value="76" aria-label="Уровень воды"></label>
+  <div class="row"><button id="empty">Без воды</button><button id="pour">Наполнить</button></div>
+</aside>
+<aside class="drawer" id="placePanel" aria-label="Пространство" hidden>
+  <div class="drawerTitle"><h2>Пространство</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+  <div class="scenery" role="group" aria-label="Окружение">
+    <button><i></i>Озеро Фева</button><button><i></i>Аннапурна</button><button><i></i>Темнота</button>
+  </div>
+  <label id="lighting">Время суток
+    <select id="daytime">
+      <option value="auto">Авто</option>
+      <option value="dawn">Рассвет</option>
+      <option value="day">День</option>
+      <option value="sunset">Закат</option>
+      <option value="dusk">Сумерки</option>
+      <option value="night">Ночь</option>
+    </select>
+  </label>
+  <div class="row camera"><button id="front">Сидя</button><button id="above">Вид сверху</button></div>
+  <label class="tilt" id="heightControl">Высота посадки<input type="range" id="seatHeight" min="16" max="35" step="0.5" value="20"></label>
+  <label class="tilt">Наклон взгляда<input type="range" id="tilt" min="-38" max="78" value="20"></label>
+  <label>Масштаб<input type="range" id="zoom" min="72" max="129" value="100"></label>
+  <label class="tilt"><input type="checkbox" id="motion" checked>Ветер и волны</label>
+  <label class="tilt"><input type="checkbox" id="cinema">Движение камеры в «Слушать»</label>
+</aside>
+<aside class="drawer" id="toolPanel" aria-label="Пестик" hidden>
+  <div class="drawerTitle"><h2>Пестик</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+  <div id="mallets" role="group" aria-label="Материал">
+    <button><i></i>Замша<small>Бархатное пение</small></button>
+    <button><i></i>Дерево<small>Яркий удар</small></button>
+    <button><i></i>Войлок<small>Мягкий отклик</small></button>
+  </div>
+</aside>
+
+<dialog id="menu" aria-label="Меню">
+<div id="miniModes"></div>
+<button id="placeMenu"><svg><use href="#land"/></svg>Пространство</button>
+<button id="library"><svg><use href="#bookmark"/></svg>Сохранённое</button>
+<button id="presence"><svg><use href="#circle"/></svg>Присутствие · 10 мин</button>
+<button id="ear"><svg><use href="#waves"/></svg>Подбор на слух</button>
+
+<hr>
+<button id="full"><svg><use href="#expand"/></svg>На весь экран</button>
+<button id="help"><svg><use href="#question"/></svg>Как играть</button>
+</dialog>
+<dialog id="bowls" aria-labelledby="bowlsTitle">
+<div class="dialogTop"><h2 id="bowlsTitle">Чаши</h2><button aria-label="Закрыть" id="closeBowls">×</button></div>
+<div id="counts" role="group" aria-label="Количество чаш"><button aria-pressed="true">Одна</button><button aria-pressed="false">Две</button><button aria-pressed="false">Три</button></div>
+<button id="saveSetup"><svg><use href="#bookmark"/></svg><span>Сохранить чаши</span></button>
+<div id="chords"></div>
+</dialog>
+<dialog id="info"><form method="dialog"><button aria-label="Закрыть">×</button></form>
+<h2>Как играть</h2>
+<p><b>Играть.</b> Чтобы отвлечься от дел и найти собственный ритм. Нажимайте на чаши или рисуйте круги.</p>
+<p><b>Удар.</b> Коротко нажмите на чашу для тихого удара. Для сильного задержите нажатие у обода примерно на полсекунды и отпустите.</p>
+<p><b>Замах.</b> Зажмите край, отведите пестик наружу и верните к чаше. Можно отпустить в любой момент замаха. Чем дальше отведёте пестик, тем сильнее удар. Быстрое движение к ободу добавит громкости.</p>
+<p><b>Трекпад.</b> После первого клика можно играть без нажатия. Для удара отведите курсор от обода наружу и быстро верните. Для пения прокручивайте двумя пальцами над чашей. Можно менять направление или пользоваться колесом мыши.</p>
+<p><b>Пение.</b> Рисуйте небольшие круги вокруг центра чаши. Пестик сам держится за обод. После первого клика можно отпустить кнопку мыши. При игре на нескольких чашах удерживайте кнопку, чтобы остаться на выбранной.</p>
+<p><b>Пестик.</b> Возьмитесь за деревянную ручку, потяните её от чаши и отпустите. Для нескольких ударов подряд держите ручку и двигайте её к ободу и обратно. Внизу можно выбрать замшу, дерево или войлок.</p>
+<p><b>Вода.</b> Капля открывает регулятор. Можно долить, убрать или налить воду заново. С уровнем воды меняются обертоны и длительность звука.</p>
+<p><b>Пространство.</b> Кнопка с горами открывает выбор места и времени суток. В режиме «Авто» свет меняется по часам устройства. В 3D потяните за фон, чтобы оглядеться. С зажатой Shift можно тянуть и за саму чашу. Прокрутка над фоном меняет масштаб. Кнопка с чашей в рамке или клавиша Home возвращает взгляд к инструменту.</p>
+<p><b>Вместе.</b> Когда хочется почувствовать, что вам отвечают. Сыграйте пару нот и подождите две секунды. Чаши повторят ваш ритм чуть медленнее. Вступайте в любой момент. Нажмите ∞ внизу, чтобы чаши продолжали игру без остановки.</p>
+<p><b>Слушать.</b> Выберите, как хочется себя чувствовать. Чаши начнут сами. Под каждой видны ближайшая нота и частота. Знак ≈ означает, что частота немного отличается от указанной ноты. Закладка вверху сохранит всё, что прозвучало с начала практики, до 30 минут.</p>
+<p><b>Присутствие.</b> В режиме «Играть» откройте меню и выберите «Присутствие». Попробуйте вернуться к ощущениям здесь и сейчас. Вы сами решаете, когда прозвучит следующая нота.</p>
+<p><b>Настройка.</b> Нажмите «Чаши», выберите количество, затем созвучие или «Свои частоты». Нота под чашей открывает настройку высоты и непрерывное пение.</p>
+<p><b>Тишина.</b> Удерживайте центр чаши, чтобы заглушить её. Кнопка «Тишина» или пробел остановит все чаши.</p>
+<p><b>Запись.</b> Нажмите ◉ рядом с громкостью, затем квадрат, чтобы сохранить до трёх минут игры. Чтобы сохранить только сочетание чаш, нажмите «Чаши» → «Сохранить чаши». Всё это можно найти в меню → «Сохранённое».</p>
+</dialog>
+<dialog id="tuner" aria-labelledby="tunerTitle">
+<form id="tone">
+<div class="dialogTop"><h2 id="tunerTitle">Чаша</h2><button id="dismiss" aria-label="Закрыть" type="button">×</button></div>
+
+<div class="pitchRow"><div class="stepper"><button type="button" id="stepDown" aria-label="На полтона ниже">−</button><output id="selected" for="steps frequency"></output><button type="button" id="stepUp" aria-label="На полтона выше">+</button></div>
+<label><input id="frequency" type="number" min="60" max="1100" required step="any" aria-label="Частота в герцах" inputmode="decimal"> Гц</label></div>
+<input id="steps" type="range" min="0" max="48" aria-label="Нота">
+<div class="marks"><span>До₂</span><span>До₃</span><span>До₄</span><span>До₅</span><span>До₆</span></div>
+<div class="octaves"><button id="lower" type="button">− октава</button><button id="higher" type="button">+ октава</button></div>
+<button type="button" id="sustain"><svg><use href="#circle"/></svg>Непрерывное пение</button>
+<div class="apply"><button id="listen" type="button">Послушать</button><button type="submit">Выбрать</button></div>
+</form></dialog>
+<dialog id="panel" aria-labelledby="panelTitle">
+<div class="dialogTop"><h2 id="panelTitle"></h2><button id="closePanel" aria-label="Закрыть">×</button></div>
+<div id="content"></div>
+</dialog>
+<div id="notice" role="status" hidden></div>
+<script src="vendor/geometry.js"></script><script src="assets/palette.js"></script>
+<script src="materials.js"></script><script src="scene.js"></script><script src="terrace.js"></script>
+<script src="gesture.js"></script><script src="mallet.js"></script><script src="sound.js"></script><script src="instrument.js"></script>
+<script src="scores.js"></script><script src="tape.js"></script><script src="studio.js"></script>
+<script src="controls.js"></script>
+</body></html>

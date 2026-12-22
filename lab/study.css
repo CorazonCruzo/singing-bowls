@@ -1,0 +1,19 @@
+.tune{display:none}
+.metal.keyFocus:focus + .toneLabel{display:flex;gap:6px}
+.guide{display:block;font-size:clamp(13px,1.6vw,20px);bottom:108px}
+footer{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;pointer-events:auto}
+.modes{display:flex;border-radius:30px;border:1px solid var(--line);padding:3px;background:#0612249e}
+.modes button,#reveal{padding:0 19px}
+.modes button[aria-pressed=true]{background:var(--gold);color:#101717;border-radius:22px}
+#reveal{font-size:14px;color:var(--gold)}
+#hush{font-size:14px;gap:7px}
+header{display:flex;justify-content:space-between}
+@media(max-width:600px){
+  footer{gap:4px;bottom:6px}.modes button,#reveal{padding:0 11px}
+  #reveal{order:3;width:100%}.guide{bottom:112px}.modes button{font-size:14px}
+  #tools #volume{display:none}
+}
+@media(max-height:510px){
+  .guide{bottom:61px;font-size:12px}.modes button,#reveal{padding:0 7px}
+  .modes button,#hush,#reveal{min-height:34px}
+}
