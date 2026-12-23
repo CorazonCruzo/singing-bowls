@@ -64,7 +64,8 @@ const near = (a, b, eps = 1e-6, what = '') => assert(Math.abs(a - b) <= eps, `${
   const s = bowl()
   s.add(m.planSong(s, 0))
   for (let i = 0; i < 40; i++) s.rub(m.planRub(s, s.song, i * .09, {force:.8,speed:.5,angle:i * .1}))
-  near(s.read(1.85).antinode, m.quarter(2), 1e-9, 'singing crest')
+  // Between two planned rubs, at 1.80 and 1.89, the pad is on its way.
+  near(s.read(1.85).antinode, m.quarter(2 + .1 * .05 / .09), 1e-9, 'singing crest')
   assert(s.read(1.85).contact === .8)
 
   // Taking plans back leaves what already sounds untouched.

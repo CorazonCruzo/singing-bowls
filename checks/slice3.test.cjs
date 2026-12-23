@@ -68,8 +68,10 @@ const m = vm.runInNewContext(['vendor/geometry.js','gesture.js','scene.js','mall
   }
   assert(Math.max(...angles) < .12, 'the crest follows the mallet: ' + Math.max(...angles))
 }
-// Nothing in the shaders turns the pattern by itself any more, and every use
-// of the crest repeats after a quarter turn, where its bearing wraps.
+// Nothing in the shaders turns the pattern by itself. Whatever follows the crest
+// of the fundamental repeats after a quarter turn, where its bearing wraps. The
+// higher shapes have 6, 8, 10 and 12 crests and bearings of their own, see
+// cymatics.test.cjs.
 {
   const {liquid, metal, surface} = m.shaders
   assert(!/cos\(2\.\*a\s*\+\s*phase/.test(liquid), 'the pattern does not spin on its own')
@@ -79,6 +81,11 @@ const m = vm.runInNewContext(['vendor/geometry.js','gesture.js','scene.js','mall
       assert(+k % 4 === 0 || +k === 2 && /abs\(cos\(2\.\*\(a-antinode\)\)\)/.test(code), `${name}: ${k} fold`)
   }
   assert(/2\.\*crest\*crest-1\./.test(surface) && /energy\*contrast\*lobes/.test(surface))
+  // The figure itself knows no time at all.
+  for (const code of [liquid,surface]) {
+    const figure = code.slice(code.indexOf('Water mandala('), code.indexOf('\n}', code.indexOf('Water mandala(')))
+    assert(figure.length > 500 && !/\b(time|phase|wind)\b/.test(figure))
+  }
 }
 
 // А6. Drops leave the four crests, fly along parabolas and land in the bowl.
@@ -266,7 +273,8 @@ for (const fill of [.08,.3,.76,1]) {
     const pose = new m.Mallet()
     pose.aim(1.3 - i, 0)
     return {i,pose,ripples:i ? [] : [{a:.3,t:400,v:.8}],level:() => .9,
-      sound:t => ({level:.9,peak:1,antinode:(t * .001 + i) % 1.5 - .75,contrast:.5 + .1 * i,contact:.2})}
+      sound:t => ({level:.9,peak:1,antinode:(t * .001 + i) % 1.5 - .75,contrast:.5 + .1 * i,contact:.2,ring:.1,
+        waves:i < 2 ? [2,3,4,5,6].map(n => ({hz:150 * n + t % 7,level:.9 / n,antinode:(t * .001 + i) % (Math.PI / n),contrast:.8})) : undefined})}
   })
   const pool = new m.Frame(), one = team(3), two = team(3)
   const scenes = [

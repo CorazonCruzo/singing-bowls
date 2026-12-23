@@ -74,6 +74,173 @@ function wetRadius(h){
   }
   return 0
 }
+// Standing waves on the water. A wall that rings at f Hz shakes the water, which
+// answers at half of that pitch (Faraday 1831, Terwagne & Bush 2011). Metres,
+// seconds: the radius of the bowl, surface tension over density, gravity.
+const basin=.085,tension=7.28e-5,earth=9.81
+const depthOf=water=>basin*Math.max(0,water-.221)
+// Solve ω²=(gk+σ/ρ·k³)·tanh(kh) with ω=πf for the wave number k, per metre.
+function waveNumber(f,depth){
+  const w2=(Math.PI*f)**2,h=Math.max(1e-4,depth)
+  let k=Math.cbrt(w2/tension)
+  for(let i=0;i<6;i++){
+    const th=Math.tanh(k*h),lift=earth*k+tension*k**3
+    k-=(lift*th-w2)/((earth+3*tension*k*k)*th+lift*h*(1-th*th))
+  }
+  return k
+}
+// Real waves are 9 mm to 1 mm long, 60 to 450 radians from the middle to the
+// wall. The large figure shows them ten times closer, as in a dish ten times
+// smaller. Above `fine` it is squeezed so that a petal never gets too thin for
+// a screen. Both numbers are chosen by eye. Only the small ripples under a loud
+// crest keep their true length.
+const closeUp=10,fine=26,finest=54
+const shownWave=k=>k<fine?k:finest-(finest-fine)*Math.exp((fine-k)/(finest-fine))
+// Bessel functions J of the orders 0…top at one point, Miller's recurrence.
+function besselAt(x,top,out=[]){
+  if(x<1e-9){for(let m=0;m<=top;m++)out[m]=m?0:1;return out}
+  let n=2*Math.ceil((Math.max(top,x)+18+3*Math.cbrt(x))/2),above=0,here=1e-30,sum=0
+  for(;n>=0;n--){
+    if(n<=top)out[n]=here
+    if(n%2===0)sum+=n?2*here:here
+    const below=2*n/x*here-above
+    above=here;here=below
+    if(Math.abs(here)>1e100){
+      here*=1e-100;above*=1e-100;sum*=1e-100
+      for(let m=n;m<=top;m++)out[m]*=1e-100
+    }
+  }
+  for(let m=0;m<=top;m++)out[m]/=sum
+  return out
+}
+// J and its slope for the orders of the figure, one row each. The second
+// derivative follows from Bessel's equation, so nobody has to store it.
+const besselChart={orders:20,width:1024,reach:64}
+function besselMap(){
+  const {orders,width,reach}=besselChart,data=new Float32Array(2*orders*width),j=[]
+  for(let i=0;i<width;i++){
+    besselAt(i*reach/width,orders,j)
+    for(let m=0;m<orders;m++){
+      data[2*(m*width+i)]=j[m]
+      data[2*(m*width+i)+1]=m?(j[m-1]-j[m+1])/2:-j[1]
+    }
+  }
+  return {data,width,height:orders}
+}
+let besselCopy
+const besselTable=()=>{
+  if(besselCopy)return besselCopy
+  besselCopy=besselMap()
+  for(const [m] of petals)eigenvalues(m)
+  return besselCopy
+}
+// A round basin with a hard wall holds only waves that stand level at it,
+// J′(α)=0. Those α for one order, up to the end of the chart.
+const eigen=[]
+function eigenvalues(m){
+  if(eigen[m])return eigen[m]
+  const {width,reach}=besselChart,{data}=besselCopy??=besselMap(),step=reach/width
+  const list=[],j=[],row=2*m*width
+  const start=Math.max(1,Math.floor(Math.max(.5,m*.9)/step))
+  for(let i=start;i<width-1;i++){
+    const a=data[row+2*i+1],b=data[row+2*i+3]
+    if(a*b>0)continue
+    let x=(i+(a===b?.5:a/(a-b)))*step
+    // Newton using Bessel's equation for J″ converges to full precision in 4 steps.
+    for(let k=0;k<5;k++){
+      besselAt(x,m+1,j)
+      const d=m?(j[m-1]-j[m+1])/2:-j[1]
+      const dd=-d/x-(1-m*m/(x*x))*j[m]
+      if(Math.abs(dd)<1e-12)break
+      x-=d/dd
+    }
+    if(x>=.5&&x<reach&&(!list.length||x-list.at(-1)>1))list.push(x)
+  }
+  return eigen[m]=list
+}
+// A tone between two of these waves moves both. Their shares change smoothly
+// with the pitch and one of them stands alone at its own tone, where the water
+// also answers best. Below the first of them there is hardly any answer.
+function neighbours(m,k){
+  const list=eigenvalues(m)
+  let i=0
+  while(i<list.length-2&&list[i+1]<=k)i++
+  const a=list[i],b=list[i+1],u=clip((k-a)/(b-a)),turn=.5*Math.PI*ease(u)
+  return {a,b,one:Math.cos(turn),two:Math.sin(turn),
+    answer:mix(.45,1.25,Math.cos(Math.PI*u)**2)*Math.exp(-(Math.max(0,a-k)**2))}
+}
+// The figure on the water from what BowlState.read tells about the metal. One
+// shape of the metal moves a family of waves with the same crests at the wall:
+// cos 2θ also moves cos 6θ, cos 10θ and cos 14θ. Together they turn round petals
+// into the square cells that a strong Faraday wave has in water. Which of them
+// is near its own tone differs from note to note, and so does the figure.
+//   [order of the wave, shape of the metal], -1 for plain circles
+const petals=[[0,-1],[2,0],[6,0],[10,0],[14,0],[3,1],[9,1],[15,1],[4,2],[12,2],[5,3],[15,3],[6,4],[18,4]]
+// `figure` holds two wave numbers and two sizes for every order, `stance` the
+// order, the bearing of a crest, how still it stands and the height of the whole
+// family with its last wave.
+function drawFigure(out,{waves,ring=0},{fill,water,wet,flow=0}){
+  const table=besselTable(),{figure,stance,relief,ripples}=out,depth=depthOf(water),radius=basin*wet
+  figure.fill(0);stance.fill(0);relief.fill(0);ripples.fill(0)
+  out.crest=.95
+  if(!waves||wet<.05||fill<.002)return
+  // A full bowl swings most at the water line, a shallow puddle hardly at all.
+  const swing=mix(.5,1,Math.sqrt(fill)),lengths=waves.map(w=>waveNumber(w.hz,depth)),[first]=lengths
+  const drive=smoothstep(.3,.95,waves[0].level*swing),grid=mix(.35,1,drive)
+  // Short waves tire on their way from the wall to the middle.
+  const middle=mix(.3,.14,smoothstep(100,700,waves[0].hz)),families=[]
+  let total=0
+  for(const [i,[m,j]] of petals.entries()){
+    const own=waves[Math.max(0,j)],k=lengths[Math.max(0,j)],shown=shownWave(k*radius/closeUp)
+    const wave={i,m,...neighbours(m,shown)},same=petals[i-1]?.[1]===j
+    if(same)families.at(-1).list.push(wave)
+    else{
+      // Equal heights make a short wave steeper. The tones compete for the same
+      // water, so a weak one gets less than its share. How much is chosen by eye.
+      const tone=own.level*k/first,steep=j<0?ring+.35*flow:j?1.6*tone*tone/(tone+.35*waves[0].level+1e-9):tone
+      total+=(steep*wave.answer)**2
+      families.push({shown,steep:steep*wave.answer,list:[wave]})
+    }
+    stance[4*i]=m;stance[4*i+1]=j<0?0:own.antinode;stance[4*i+2]=j<0?1:own.contrast
+  }
+  if(total<1e-8)return
+  // Tones of different pitch add up by energy. Steepness grows with the sound
+  // and saturates, as the waves themselves do.
+  total=Math.sqrt(total)
+  const steepness=.2*swing*(1-Math.exp(-2.4*total**.75))
+  let height=0
+  for(const {shown,steep,list} of families){
+    let top=0,where=0
+    for(let r=.02;r<=1;r+=.02){
+      let sum=0
+      for(const [n,{m,a,b,one,two,answer}] of list.entries())
+        sum+=(n?grid:1)*answer*(one*chartAt(table,m,a*r)+two*chartAt(table,m,b*r))
+      const v=(middle+(1-middle)*r*r)*sum*sum
+      if(v>top){top=v;where=r}
+    }
+    if(list[0].m===2)out.crest=Math.max(.3,where)
+    const size=steepness*steep/total*wet/(shown*Math.sqrt(top))
+    if(size*Math.sqrt(top)<1e-5)continue
+    for(const [n,{i,a,b,one,two,answer}] of list.entries()){
+      const own=size*answer*(n?grid:1)
+      figure[4*i]=a;figure[4*i+1]=b;figure[4*i+2]=own*one;figure[4*i+3]=own*two
+    }
+    const tall=size*Math.sqrt(top)
+    stance[4*list.at(-1).i+3]=tall
+    height+=tall
+  }
+  // How much sharper the crests are than the hollows, the typical height, the
+  // strength of the waves in the middle and of the light they gather. Drawn ten
+  // times closer a long wave would be too flat to focus anything.
+  relief[0]=mix(.15,1.5,drive)/height;relief[1]=height;relief[2]=middle
+  relief[3]=(20/shownWave(first*radius/closeUp))**.8/(wet*wet)
+  ripples[0]=first*radius;ripples[1]=4*Math.round(first*radius*.2);ripples[2]=smoothstep(.55,1,waves[0].level*swing)
+}
+// The chart read as the graphics card reads it.
+function chartAt({data,width},m,x){
+  const u=Math.min(width-1.001,x*width/besselChart.reach),i=Math.floor(u),at=2*(m*width+i)
+  return mix(data[at],data[at+2],u-i)
+}
 // A normal and patina map shared by the three vessels. Irregular hammer
 // depressions, soft edges and several octaves of grain in a periodic tile.
 function hammeredMap(){
@@ -519,7 +686,7 @@ class Spray{
   }
   random(){return (this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0)/4294967296}
   start(d,i,wave,flow){
-    const {energy,antinode,contrast,fill,water,wet,pour}=wave,splash=i>=swarm/2
+    const {energy,antinode,contrast,fill,water,wet,pour,crest=.95}=wave,splash=i>=swarm/2
     const power=splash?flow>.12?flow:0:clip((energy-.54)*2)
     if(!power)return
     let angle,from,run,height
@@ -531,7 +698,8 @@ class Spray{
     }else{
       // Higher and further from a full bowl, where the wall swings most.
       angle=antinode+i%4*Math.PI/2+(this.random()-this.random())*mix(.6,.17,contrast)
-      from=.95*wet;run=-wet*(.06+.24*this.random())
+      // Every third one leaves the brightest petals of the figure instead.
+      from=(i%3?.95:crest)*wet;run=-wet*(.06+.24*this.random())
       height=(.045+.17*this.random())*power*(.35+.65*fill)
     }
     d.vy=Math.sqrt(2*gravity*height);d.life=2*d.vy/gravity;d.age=0;d.y=water
@@ -585,7 +753,8 @@ class BowlGL {
     const gl=this.gl
     let began=performance.now()
     // Unit 2 is mixed from the pictures of two hours, see blendSky. Units 16
-    // and 17 hold the painted distance, 18 to 20 belong to blendSky.
+    // and 17 hold the painted distance, 18 to 20 belong to blendSky. Unit 21 is
+    // the chart of Bessel functions, WebGL 2 promises 32 of them.
     const maps=[hammeredMap(),art.walnut,null,art.cedar,art.craft,art.prayer,art.khaden,hillsideMap(),null,art.chorten,art.range,weatherMap(),art.spurs,art.bark,art.ficus,art.gompa]
     const aniso=gl.getExtension('EXT_texture_filter_anisotropic')
     for(const [i,source] of maps.entries()){
@@ -617,6 +786,13 @@ class BowlGL {
       }
       gl.generateMipmap(gl.TEXTURE_2D);this.atlas[i]=tex
     }
+    // Half floats with linear filtering belong to the core of WebGL 2.
+    const {data,width,height}=besselTable()
+    this.atlas[21]=gl.createTexture()
+    gl.activeTexture(gl.TEXTURE21);gl.bindTexture(gl.TEXTURE_2D,this.atlas[21])
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RG16F,width,height,0,gl.RG,gl.FLOAT,data)
+    for(const filter of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,filter,gl.LINEAR)
+    for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
     this.layer=gl.createTexture()
     gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,this.layer)
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
@@ -1109,12 +1285,13 @@ function veranda(deck,camera,out=matrix()){
 // one: what all of the scene shares, then a bowl, then one part of the bowl.
 // The page keeps a single frame and fills it again, so nothing is left for the
 // garbage collector sixty times a second. Tests ask for a fresh one each time.
+const unheard={}
 const under=(base,own)=>Object.assign(Object.create(base),own)
 class Frame{
   constructor(){
     const id=matrix().elements,weave=5,layer=8
     const common=this.common={jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,
-      spurs:12,bark:13,ficus:14,lamps:7,vista:16,forest:17,sunDir:[0,0,0]}
+      spurs:12,bark:13,ficus:14,lamps:7,vista:16,forest:17,bessel:21,sunDir:[0,0,0]}
     this.deck=under(common,{layer,model:id,view:id,size:[0,0],matSize:[0,0],optics:[0,0,0,0],
       seats:Array(12).fill(0),starts:Array(12).fill(0),ends:Array(12).fill(0)})
     const structure=this.structure=under(common)
@@ -1131,9 +1308,10 @@ class Frame{
     const place=()=>{const m=matrix();return [m,m.elements]}
     const [level,surface]=place(),[foot,jet]=place(),rod=newRod()
     const all=under(this.common,{model:matrix().elements,tint:finishes[j],tip:[0,0,0],handle:[0,0,0],
-      knocks:Array(12).fill(0),pourPoint:[-.28,-.1],spray:null})
+      knocks:Array(12).fill(0),pourPoint:[-.28,-.1],spray:null,
+      figure:Array(4*petals.length).fill(0),stance:Array(4*petals.length).fill(0),relief:[0,0,0,0],ripples:[0,0,0,0]})
     return this.sets[j]={all,rod,level,foot,stick:[[0,0],[0,0]],queue:[],
-      wave:{energy:0,antinode:0,contrast:0,fill:0,water:0,wet:0,pour:all.pourPoint},
+      wave:{energy:0,antinode:0,contrast:0,fill:0,water:0,wet:0,crest:.95,pour:all.pourPoint},
       fabric:['fabric',all],metal:['metal',all],liquid:['liquid',under(all,{model:surface})],
       stream:['drops',under(all,{jet:1,model:jet}),'stream'],drops:['drops',all,'drops',0],
       mallet:['mallet',under(all,{model:rod.matrix.elements,shown:1})]}
@@ -1174,6 +1352,8 @@ function sceneFrame(units,t,s,w,h,frame=new Frame()){
     wave.antinode=heard?.antinode??0;wave.contrast=heard?.contrast??0
     const water=wave.water=waterY(s.fill),wet=wave.wet=wetRadius(water)
     wave.fill=s.fill
+    drawFigure(all,heard??unheard,{fill:s.fill,water,wet,flow:s.flow})
+    wave.crest=all.crest
     for(let k=0;k<3;k++){
       const hit=u.ripples.at(-1-k),n=4*k
       all.knocks[n]=hit?Math.cos(hit.a)*.85*wet:0

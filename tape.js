@@ -441,11 +441,11 @@ function postcard(tape){
   if(problem)throw Error(problem)
   const title=String(tape.name).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   const data=JSON.stringify(tape).replaceAll('<','\\u003c'),n=tape.notes.length
-  const js='const '+Object.entries({spectra,colors,richer,waterShift,mallets,palming,usualAngle,timing,hush60,hair,wettest,airs,studioTime}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
-    [doublet,ladderOf,richPartials,partials,ringTime,strikeOf,planHit,planBlow,planSong,planRub,planStroke,
+  const js='const '+Object.entries({spectra,colors,richer,waterShift,mallets,palming,shapes,usualAngle,timing,hush60,hair,wettest,airs,studioTime}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
+    [doublet,ladderOf,richPartials,partials,ringTime,strikeOf,planHit,planBlow,planSong,planRub,planStroke,axesOf,padAt,gripAt,axesAt,
       current,envelope,damping,BowlState,airOf,Room,Bronze,perform,tapeProblem,validEvents,
       seat,Curve,Sheet,Rehearsal,renderBlocks,drawBowls,playCard].join('\n')+
-    '\nconst '+Object.entries({tuned,colorOf,dampingOf,axisOf,palmRate,quarter,voiceOf,turning}).map(([name,f])=>name+'='+f).join()
+    '\nconst '+Object.entries({tuned,colorOf,dampingOf,ringOf,palmRate,quarter,voiceOf,turning}).map(([name,f])=>name+'='+f).join()
   return new Blob([`<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{background:radial-gradient(ellipse at 50% 30%,#274565,#081326 75%) fixed;color:#ffdfaa;min-height:100vh;margin:0;display:grid;place-content:center;justify-items:center;text-align:center;font:17px Georgia,serif}h1{font-weight:400;overflow-wrap:anywhere;max-width:85vw;margin:.4em 0 0}canvas{display:block;width:min(${n>1?94:78}vw,${n*290}px,${n*56}vh);aspect-ratio:${n}}button{min-width:150px;min-height:48px;padding:0 26px;border-radius:24px;background:#ffde9a1c;border:1px solid #ffde9a88;color:#fff3da;font:18px Georgia,serif;cursor:pointer}button:focus-visible{outline:2px solid #ffdfaa;outline-offset:3px}input{margin:22px 0 8px;width:170px;accent-color:#ffdfaa}time{font-size:14px;font-variant-numeric:tabular-nums;color:#e8d3aecc}</style>

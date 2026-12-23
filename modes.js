@@ -32,16 +32,20 @@ const waterShift=[0,1,1.7,2.2,2.6,2.9,3.1,3.2]
 // Suede, wood, felt. `attack` is the time of contact in seconds and `cut` the
 // highest pitch in Hz it excites well, both for a blow of middle strength.
 // `sing` shares a rub among the modes, `bloom` slows the entry of the high ones.
+// `ring` is the share of plain circles on the water, see ringOf.
 const mallets=[
-  {attack:.0085,cut:1300,upper:.95,sing:[1,.2,.07,.024,.01,.004,.002,.001],bloom:.12},
-  {attack:.0028,cut:5200,upper:1.5,sing:[1,.42,.2,.095,.05,.024,.012,.006],bloom:.34},
-  {attack:.016,cut:560,upper:.85,sing:[1,.09,.02,.005,.0015,.0005,.0002,.0001],bloom:.12}
+  {attack:.0085,cut:1300,upper:.95,sing:[1,.2,.07,.024,.01,.004,.002,.001],bloom:.12,ring:.2},
+  {attack:.0028,cut:5200,upper:1.5,sing:[1,.42,.2,.095,.05,.024,.012,.006],bloom:.34,ring:.1},
+  {attack:.016,cut:560,upper:.85,sing:[1,.09,.02,.005,.0015,.0005,.0002,.0001],bloom:.12,ring:.36}
 ]
 // A palm in the middle: seconds in which it takes the fundamental down by 1/e,
 // how much faster each higher mode goes, and the longest touch on a tape.
 const palming={fade:.2,rise:1.1,longest:4}
-// Seconds. A rub feeds the metal for `hold` and is repeated before it ends.
-const timing={attack:.009,build:.16,hold:.115,fade:.028,cut:.2}
+// The shapes of the rim that the water shows, from four crests to twelve.
+const shapes=5
+// Seconds. A rub feeds the metal for `hold` and is repeated before it ends. The
+// figure on the water takes `follow` to gather under the mallet or to let it go.
+const timing={attack:.009,build:.16,hold:.115,fade:.028,cut:.2,follow:.2}
 const hush60=.001 // -60 dB against a full strike
 // Seconds. A moment meant for a sample can come out a rounding error short of
 // it. Chromium then bends the envelope one sample late, -38 dB off at the end
@@ -141,7 +145,8 @@ function planHit(bowl,at,{r,force,angle}){
     p.attack=timing.attack
     p.tau=p.natural*dampingOf(bowl)
   }
-  return {at,angle,force,phase,f:bowl.f,index:bowl.index,parts,end:at+parts[0].life}
+  return {at,angle,axes:axesOf(angle??0,parts,parts.map(p=>p.peak)),ring:ringOf(bowl,r),force,phase,
+    f:bowl.f,index:bowl.index,parts,end:at+parts[0].life}
 }
 function planBlow(bowl,at,{r,force,angle}){
   const phase=bowl.phaseAt(at),{attack,gain}=strikeOf(bowl,force)
@@ -153,11 +158,20 @@ function planBlow(bowl,at,{r,force,angle}){
     p.tau=p.natural*dampingOf(bowl)
     p.lines=[{at:at+attack,from:p.peak,to:0,tau:p.tau}]
   }
-  return {at,angle,axis:axisOf(angle,parts[0].peak,parts[1].j?0:parts[1].peak),force,phase,
+  return {at,angle,axes:axesOf(angle,parts,parts.map(p=>p.peak)),ring:ringOf(bowl,r),force,phase,
     f:bowl.f,index:bowl.index,parts,end:at+parts[0].life}
 }
-// Direction of the pair for which its crest is under the mallet.
-const axisOf=(angle,a,b)=>2*(angle??usualAngle)-Math.atan2(b,a)
+// Direction of every pair for which its crest is under the mallet.
+function axesOf(angle,parts,levels){
+  const axes=[]
+  for(const [i,p] of parts.entries())if(p.side<1&&p.j<shapes)
+    axes[p.j]=(p.j+2)*(angle??usualAngle)-Math.atan2(parts[i+1]?.j===p.j?levels[i+1]:0,levels[i])
+  return axes
+}
+// Plain circles run from a blow as well, most of all from one inside the bowl
+// or from a soft pad. No sounding mode is round, so this share is chosen by eye
+// and rings away with the fundamental.
+const ringOf=(bowl,r)=>mallets[bowl.tool].ring*(1+2.4*Math.max(0,1-r*r))
 // The continuous voice has its own bank so a strike never resets the singing.
 function planSong(bowl,at){
   const parts=partials(bowl)
@@ -169,11 +183,11 @@ function planSong(bowl,at){
 function planRub(bowl,song,at,{force,speed,angle}){
   at=bowl.snap(at)
   if(bowl.model===2)return planStroke(bowl,song,at,{force,speed,angle})
-  return {at,until:at+timing.hold,force,angle,damping:dampingOf(bowl),
-    targets:song.parts.map(p=>{
-      const color=p.j&&angle!=null?1+.18*Math.cos((p.j+2)*angle):1
-      return p.level*force*[1,.34,.11,.035,.014][p.j]*color*colorOf(bowl,p.j)*(p.j?.55+speed*.85:1.19)
-    })}
+  const targets=song.parts.map(p=>{
+    const color=p.j&&angle!=null?1+.18*Math.cos((p.j+2)*angle):1
+    return p.level*force*[1,.34,.11,.035,.014][p.j]*color*colorOf(bowl,p.j)*(p.j?.55+speed*.85:1.19)
+  })
+  return {at,until:at+timing.hold,force,angle,damping:dampingOf(bowl),targets,axes:axesOf(angle??0,song.parts,targets)}
 }
 
 // The pair turns behind the mallet. Its two halves change places four times in
@@ -188,9 +202,8 @@ function planStroke(bowl,song,at,{force,speed,angle}){
     const pass=1+(p.j?.18:.25)*Math.cos(2*(p.j+2)*turn)
     return p.weight*share*force*sing[p.j]*pass*(p.j?(.4+1.2*drive*drive)*(1-.31*bowl.amount):1.05)
   })
-  const [a,b]=song.parts
   return {at,until:at+timing.hold,force,angle,damping:dampingOf(bowl),targets,
-    builds:song.parts.map(p=>timing.build*(1+bloom*p.j)),axis:axisOf(angle,targets[0],b.j===a.j?targets[1]:0)}
+    builds:song.parts.map(p=>timing.build*(1+bloom*p.j)),axes:axesOf(angle,song.parts,targets)}
 }
 
 // The latest entry of a list in time that has already begun.
@@ -202,6 +215,25 @@ function current(list,t){
     else to=i
   }
   return list[from-1]
+}
+// Where the pad is on its way from this rub to the next one already planned.
+function padAt(touches,touch,t){
+  const next=touches[touches.indexOf(touch)+1],from=touch.angle??0
+  if(next?.angle==null||next.at>touch.until)return from
+  const way=Math.atan2(Math.sin(next.angle-from),Math.cos(next.angle-from))
+  return from+way*Math.max(0,Math.min(1,(t-touch.at)/(next.at-touch.at)))
+}
+// How firmly the pad holds the figure under itself, 0 to 1. A row of rubs
+// counts as one long touch that began at `since`.
+function gripAt({since,until},t){
+  const grown=Math.min(1,(Math.min(t,until)-since)/timing.follow)
+  return t<until?grown:grown*Math.exp((until-t)/timing.follow)
+}
+// The metal swings over to a new touch, it does not jump there.
+function axesAt({at,axes,from},t){
+  if(!from)return axes
+  const way=Math.min(1,(t-at)/timing.follow)
+  return axes.map((axis,j)=>from[j]+way*Math.atan2(Math.sin(axis-from[j]),Math.cos(axis-from[j])))
 }
 // Envelope of one partial, before a hand on the metal damps the voice.
 function envelope(voice,p,t){
@@ -240,6 +272,7 @@ class BowlState{
   constructor(id,f,{rich=1,pulse=1,amount=0,tool=0,count=0,model=1}={},rate=48000){
     Object.assign(this,{id,f,rich,pulse,amount,tool,count,model,rate})
     this.voices=[];this.song=null;this.index=0;this.palm=null
+    this.ratios=ladderOf(id).slice(0,shapes).map(step=>step.ratio)
   }
   // A partial starts at zero exactly on a sample, as its oscillator does.
   snap(t){return Math.round(t*this.rate)/this.rate+(this.model===2?hair:0)}
@@ -282,6 +315,11 @@ class BowlState{
       p.lines.push({at,from,to,tau:build},{at:until,from:top,to:0,tau:p.tau})
     }
     while(touches.at(-1)?.at>=at)touches.pop()
+    const last=touches.at(-1)
+    plan.since=at-(last?timing.follow*gripAt(last,at):0)
+    plan.from=last&&axesAt(last,at)
+    // A lifted mallet that lands elsewhere takes over from its old place.
+    plan.past=last?.until<at?{at,pad:last.angle??0,grip:gripAt(last,at)}:last?.past
     touches.push(plan)
   }
   // A partial decays differently from this moment on. Returns what its node
@@ -389,40 +427,61 @@ class BowlState{
   //   antinode bearing of a crest of the standing wave, within a quarter turn
   //   contrast 0 when the crest moves all around, 1 for a clear standing wave
   //   contact  how firmly the mallet feeds the metal right now
+  //   ring     the share of plain circles on the water
+  //   waves    the shapes with 4, 6, 8, 10 and 12 crests. Each has its pitch
+  //            `hz`, the size of its motion `level` (both halves of the pair
+  //            together, 1 is a full strike of the fundamental) and the same
+  //            two numbers that tell where it stands
   //   quietAt  when the bowl falls silent if nobody touches it again
   read(t){
-    let peak=0,x=0,y=0,contact=0,touch=null,song
-    // Complex amplitudes of the two shapes cos 2θ and sin 2θ.
-    const c=[0,0],s=[0,0]
+    let peak=0,x=0,y=0,contact=0,ring=0,held=0,pad=0,old=0,song
+    // Complex amplitudes of the two shapes cos nθ and sin nθ.
+    const sums=this.ratios.map(()=>[0,0,0,0])
     for(const v of this.voices){
       if(t<v.at||t>=v.end)continue
       const dim=damping(v,t)
       if(v.song){
         song=current(v.touches,t)
-        if(t<song?.until&&dim===1){
-          touch=song
-          contact=Math.max(contact,touch.force)
+        if(song&&dim===1){
+          pad=padAt(v.touches,song,t)
+          held=gripAt(song,t)
+          if(song.past)old=song.past.grip*Math.max(0,1-(t-song.past.at)/timing.follow)
+          if(t<song.until)contact=Math.max(contact,song.force)
         }
       }else if(t<v.at+.034)contact=Math.max(contact,v.force)
-      const angle=v.song?song?.angle:v.angle
+      const axes=v.song?song&&axesAt(song,t):v.axes
       for(const p of v.parts){
         const level=envelope(v,p,t)*dim
         peak+=level
-        if(p.j)continue
+        if(p.j>=shapes||!axes)continue
         const phase=2*Math.PI*p.hz*(t-v.at)+p.phase
         const re=level*Math.cos(phase),im=level*Math.sin(phase)
-        x+=re;y+=im
+        if(!p.j){
+          x+=re;y+=im
+          ring+=level*(v.ring??.6*mallets[this.tool].ring)
+        }
         // The unequal pair adds up to a crest under the mallet at contact.
-        const axis=(v.song?song:v)?.axis??2*((angle??0)-(this.pulse?.5*Math.atan(.39):0))
+        const axis=axes[p.j],sum=sums[p.j]
         const k=p.side===1?-Math.sin(axis):Math.cos(axis)
         const n=p.side===1?Math.cos(axis):Math.sin(axis)
-        c[0]+=k*re;c[1]+=k*im;s[0]+=n*re;s[1]+=n*im
+        sum[0]+=k*re;sum[1]+=k*im;sum[2]+=n*re;sum[3]+=n*im
       }
     }
-    const a2=c[0]**2+c[1]**2,b2=s[0]**2+s[1]**2,cross=2*(c[0]*s[0]+c[1]*s[1])
-    const {pair,all}=this.full,sum=a2+b2
-    return {peak:peak/all,level:Math.hypot(x,y)/pair,contact,
-      antinode:touch?quarter(touch.angle??0):sum?Math.atan2(cross,a2-b2)/4:0,
-      contrast:touch?1:sum?Math.hypot(a2-b2,cross)/sum:0,quietAt:this.quietAt}
+    const {pair,all}=this.full
+    const waves=sums.map(([a,b,c,d],j)=>{
+      const n=j+2,sum=a*a+b*b+c*c+d*d
+      // Twice the bearing of the crest, as long as the wave is still. The pad
+      // holds the crest under itself, a free pair beats.
+      const free=sum?(1-held)/sum:0
+      let along=free*(a*a+b*b-c*c-d*d)+(held-old)*Math.cos(2*n*pad),aside=free*2*(a*c+b*d)+(held-old)*Math.sin(2*n*pad)
+      if(old){
+        along+=old*Math.cos(2*n*song.past.pad)
+        aside+=old*Math.sin(2*n*song.past.pad)
+      }
+      return {hz:this.f*this.ratios[j]*tuned(this,j),level:Math.sqrt(sum)/pair,
+        antinode:Math.atan2(aside,along)/(2*n),contrast:held===1&&!old?1:Math.min(1,Math.hypot(along,aside))}
+    })
+    const [{antinode,contrast}]=waves
+    return {peak:peak/all,level:Math.hypot(x,y)/pair,contact,antinode,contrast,ring:ring/pair,waves,quietAt:this.quietAt}
   }
 }

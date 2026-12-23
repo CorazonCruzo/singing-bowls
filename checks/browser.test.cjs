@@ -807,7 +807,8 @@ async function run() {
       await cdp.eval('unlock();space(0);settings.motion=false;settings.daytime="day";syncLighting()')
 
       // Run the vertex shader of the water over a circle of points and read
-      // the raised surface back.
+      // the raised surface back. The swell of the bowl and the figure on it
+      // are looked at one by one.
       await cdp.eval(`(() => {
         const gl = document.createElement('canvas').getContext('webgl2'), p = gl.createProgram(), count = 720
         for (const [kind, src] of [[gl.VERTEX_SHADER, shaders.surface], [gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float;out vec4 c;void main(){c=vec4(1.);}']]) {
@@ -823,9 +824,17 @@ async function run() {
         gl.bindBuffer(gl.ARRAY_BUFFER, null)
         gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, out); gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 12 * count, gl.STREAM_READ)
         const at = name => gl.getUniformLocation(p, name), id = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]
+        const {width, height, data} = besselTable(), flat = new Float32Array(56), petals = ['figure', 'stance']
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, width, height, 0, gl.RG, gl.FLOAT, data)
+        for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR)
+        for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)
         globalThis.relief = u => {
+          gl.uniform1i(at('bessel'), 0)
+          for (const k of petals) gl.uniform4fv(at(k), u[k] || flat)
+          gl.uniform4fv(at('relief'), u.relief || [0, 0, 0, 0])
           gl.uniformMatrix4fv(at('model'), false, id); gl.uniformMatrix4fv(at('view'), false, id)
-          for (const k of ['time', 'energy', 'antinode', 'contrast']) gl.uniform1f(at(k), u[k])
+          for (const k of ['energy', 'antinode', 'contrast']) gl.uniform1f(at(k), u[k])
           gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, out)
           gl.enable(gl.RASTERIZER_DISCARD); gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, count); gl.endTransformFeedback()
           gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null); gl.bindBuffer(gl.ARRAY_BUFFER, out)
@@ -839,15 +848,23 @@ async function run() {
           const now = performance.now()
           units[0].damp(); units[0].strike(1, .9, ${angle}, now)
           terrace.paint(now + 80); cancelAnimationFrame(frame); frame = 0
-          const {time, energy, antinode, contrast} = terrace.frame.sets[0].all
-          return {energy, contrast, antinode, ...relief({time, energy, antinode, contrast})}
+          const all = terrace.frame.sets[0].all, {energy, antinode, contrast, figure, stance} = all
+          // The same figure while every wave runs around.
+          const loose = Array.from(stance, (v, i) => i % 4 === 2 ? 0 : v)
+          return {energy, contrast, antinode, ...relief({energy, antinode, contrast}),
+            petals: relief({energy: 0, antinode, contrast, figure, stance, relief: all.relief}),
+            loose: relief({energy: 0, antinode, contrast, figure, stance: loose, relief: all.relief})}
         })()`)
         assert.equal(seen.error, 0)
         assert(seen.energy > .3 && seen.top > .001 && seen.low < -.001, 'the water rises: ' + JSON.stringify(seen))
         assert(apart(seen.crest, angle) < .05, `the water rises under the strike at ${angle}: ` + JSON.stringify(seen))
         assert(apart(seen.node, angle + Math.PI / 4) < .05, 'and sinks between the crests')
+        const {petals, loose} = seen
+        assert(petals.error === 0 && petals.low >= -1e-6 && petals.top - petals.low > .001, 'petals on the water: ' + JSON.stringify(petals))
+        assert(apart(petals.crest, angle) < .05, `a petal stands under the strike at ${angle}: ` + JSON.stringify(petals))
+        assert(loose.top > .0005 && loose.top - loose.low < 1e-5, 'waves that run around leave rings: ' + JSON.stringify(loose))
       }
-      const calm = await cdp.eval('relief({time:3,energy:1,antinode:.3,contrast:0})')
+      const calm = await cdp.eval('relief({energy:1,antinode:.3,contrast:0})')
       assert(calm.top - calm.low < 1e-6, 'a wave that runs around has no crest')
 
       // The number of calls does not depend on the number of drops.
