@@ -536,9 +536,10 @@ uniform mat4 view, model;
 uniform vec4 optics;
 #ifdef PARTICLES
 uniform float time, jet;
+uniform vec4 spray[24];
 #endif
 #ifdef SURFACE
-uniform float time,phase,energy;
+uniform float time,energy,antinode,contrast;
 #endif
 #ifdef LEAVES
 layout(location=3) in vec3 joint;
@@ -608,9 +609,14 @@ void main(){
   P=(model*vec4(point+shift,1.)).xyz;
 #endif
 #ifdef SURFACE
+  // The water climbs at the four crests of the wall, the first of them
+  // under the mallet, and sinks at the nodes between them. The crests are
+  // clear when the wave stands still and vanish while it runs around.
   float radius=length(position.xz);
-  float lobes=position.x*position.x-position.z*position.z;
-  P.y+=energy*lobes*(.005*sin(radius*52.-time*12.)+.008*sin(phase))*(1.-smoothstep(.93,1.,radius));
+  vec2 twice=vec2(position.x*position.x-position.z*position.z,2.*position.x*position.z)/max(.0001,radius*radius);
+  float crest=dot(twice,vec2(cos(2.*antinode),sin(2.*antinode)));
+  float lobes=radius*radius*(2.*crest*crest-1.);
+  P.y+=energy*contrast*lobes*(.008+.005*sin(radius*52.-time*12.))*(1.-smoothstep(.93,1.,radius));
 #endif
 #ifdef PARTICLES
   if(jet>.5){
@@ -619,6 +625,9 @@ void main(){
     P.x-=(.12+.063*x)*x+.0035*sin(26.*fall);
     P.z+=.003*cos(13.*fall);
     P.xz+=position.xz*.084*sin(29.*fall);
+  }else{
+    vec4 drop=spray[gl_InstanceID];
+    P=drop.xyz+vec3(1.,1.3,1.)*drop.w*position;
   }
 #endif
   UV=uv;
@@ -639,6 +648,8 @@ uniform vec3 light,sunDir;
 uniform float twilight,valley,wind,air,pixelCone;
 uniform vec3 eye,handle,tip,tint;
 uniform float day,studioLight,time,energy,phase,water,wetRadius,flow,quality;
+// The standing wave of the wall, as the sound model hears it right now.
+uniform float antinode,contrast,contact;
 const float PI=3.14159265;
 const vec3 honey=vec3(1.,.72,.45);
 const vec3 pearl=vec3(.66,.8,1.);
@@ -654,21 +665,27 @@ float segment(vec3 p,vec3 a,vec3 b){
 }
 float luminance(vec3 c){return dot(c,vec3(.24,.68,.08));}
 vec3 pigment(vec4 s){return s.rgb/max(s.a,.004);}
+// The hours flow into each other, so every grade has a weight. At the five
+// named hours of scene.js exactly one of them is 1.
+float atDusk(){return smoothstep(.5,1.,twilight);}
+float atSunset(){return smoothstep(0.,.5,twilight)-atDusk();}
+// Stars and the cold light on the snow begin after sunset. The deep night,
+// with the moon behind the lake, comes only after dusk.
+float starlight(){return 1.-smoothstep(.23,.46,day);}
+float moonlit(){return (1.-smoothstep(0.,.23,day))*(1.-studioLight);}
+// Cloth and wood next to the bowl lose the lamp together with it.
+vec3 nightly(){return mix(vec3(1.),vec3(.66,.77,.97),moonlit());}
 vec3 skyLight(vec2 uv,float bias){
-  vec3 c=textureLod(sky,uv,bias).rgb;
-  if(twilight>.75){
-    float haze=exp(-sq((uv.y-.39)*4.));
-    c=c*vec3(1.15,1.07,1.05)+vec3(.14,.05,.082)*(.38+1.25*haze);
-    c+=vec3(.19,.079,.018)*haze*smoothstep(.35,.73,c.b);
-  }else if(twilight>.25){
-    // Soft peach highlights over cool shadows. Preserve the lightness of
-    // the mist instead of driving just the red channel into clipping.
-    c=mix(vec3(luminance(c)),c,.69);
-    c=c*vec3(.966,.912,.913)+vec3(.016,.011,.028);
-  }else if(day>.5){
-    c=mix(vec3(luminance(c)),c,mix(.82,.75,valley));
-  }
-  return c;
+  vec3 c=textureLod(sky,uv,bias).rgb,grey=vec3(luminance(c));
+  float late=atDusk(),low=atSunset(),high=(1.-late-low)*smoothstep(.3,.69,day);
+  float haze=exp(-sq((uv.y-.39)*4.));
+  vec3 violet=c*vec3(1.15,1.07,1.05)+vec3(.14,.05,.082)*(.38+1.25*haze);
+  violet+=vec3(.19,.079,.018)*haze*smoothstep(.35,.73,violet.b);
+  // Soft peach highlights over cool shadows. Preserve the lightness of
+  // the mist instead of driving just the red channel into clipping.
+  vec3 peach=mix(grey,c,.69)*vec3(.966,.912,.913)+vec3(.016,.011,.028);
+  vec3 clear=mix(grey,c,mix(.82,.75,valley));
+  return c+late*(violet-c)+low*(peach-c)+high*(clear-c);
 }
 float engraving(vec2 p){
   float t=atan(p.y,p.x),r=length(p);
@@ -719,6 +736,11 @@ void main(){
   float patina=.70+.21*micro.b+.13*marks.b+.19*(coarse-.46)+.80*dapples+.018*grooves;
   float ao=mix(.45+.55*smoothstep(.18,.68,z),.52+.48*smoothstep(.28,.98,z),inside);
   float sun=sat(dot(key,n));
+  // At night nobody holds a lamp in front of the bowl. The wide sky lights
+  // the near wall from the same side, cool and without hot spots, and the
+  // moon behind the lake draws the lip.
+  float moon=moonlit(),lit=1.-moon;
+  vec3 keyTint=mix(vec3(1.),vec3(.78,.83,.93),moon);
   float diffuse=.127+.094*n.y+.20*sun+.055*sat(dot(accent,n))+.04*day;
   // Broad reflected sky and floor light keep the hammering visible
   // without pin lights breaking into spots as the eye moves.
@@ -726,22 +748,29 @@ void main(){
   float rib=.78*lobe(refl,vec3(.85,.45,.38),7.);
   float back=.86*lobe(refl,vec3(.55,.85,-.75),5.);
   float softbox=.82*lobe(refl,vec3(-.72,.78,-.62),8.);
-  float hot=.64*lobe(refl,key,32.)+.88*lobe(refl,accent,72.);
+  float hot=.64*lit*lobe(refl,key,32.)+.88*lobe(refl,accent,72.);
   float edge=lobe(refl,vec3(-.2,.65,-1.),18.);
   float slit=pow(sat(1.-abs(refl.y-.055)),11.);
   float lower=pow(sat(1.-abs(refl.y+.55)),6.);
-  vec3 env=skyLight(clamp(vec2(.50+refl.x*.47,.56-refl.y*.78),.01,.99),3.25);
+  // Soft at night, or the lamps of the village would scratch the wall.
+  vec3 env=skyLight(clamp(vec2(.50+refl.x*.47,.56-refl.y*.78),.01,.99),3.25+2.*moon);
   vec3 bronze=tint*mix(vec3(.8,.55,.38),vec3(1.,.86,.77),sat(patina+rim*.25));
-  vec3 c=bronze*(diffuse+flash*.56+rib*.39+back*.37+softbox*.55+lower*.18+slit*.25);
-  c+=env*vec3(.68,.57,.45)*(.38+.31*inside)*(1.-studioLight);
+  vec3 c=bronze*keyTint*(diffuse+flash*mix(.56,.40,moon)+rib*mix(.39,.27,moon)+back*mix(.37,.30,moon)+softbox*mix(.55,.38,moon)+lower*.18+slit*.25);
+  c+=env*vec3(.68,.57,.45)*(.38+.31*inside)*(1.-studioLight)*(1.+.25*moon);
   c+=mix(pearl,honey,day)*edge*.46;
-  c+=vec3(1.,.89,.72)*(hot*.77+.14*fres+.14*rim);
+  c+=mix(vec3(1.,.89,.72),vec3(.72,.83,1.),moon)*(hot*.77+.14*fres+.14*rim);
   c+=(.10+.30*inside)*bronze*sat(dot(n,normalize(vec3(.42,-.08,-.65))))*sat(z);
   c*=ao*(patina+.065*rim+.015*(detail.b-.5));
   vec3 facing=normalize(vec3(-.49,-.67,.53));
   float lamp=lobe(refl,facing,13.)+.44*lobe(refl,vec3(.69,-.55,.41),21.);
-  c+=bronze*lamp*patina*(.42+.45*sat(z))+.18*honey*sq(lamp);
-  c+=rim*(.16+.24*sun+flash*.25)*bronze;
+  c+=(bronze*keyTint*lamp*patina*(.42+.45*sat(z))+.18*honey*sq(lamp)*lit)*mix(1.,.3,moon);
+  c+=rim*(.16+.24*sun+flash*.25)*bronze*keyTint;
+  if(moon>0.){
+    // Backlight: a broad glint along the lip and a thin edge on both flanks.
+    float grazing=pow(1.-sat(dot(n,v)),2.)*sat(.35+dot(n,normalize(sunDir)));
+    // Bronze lends its colour even to moonlight.
+    c+=moon*mix(vec3(.70,.84,1.12),bronze*1.15,.36)*(rim*(.62*lobe(refl,sunDir,9.)+.55*lobe(refl,sunDir,60.))+.30*grazing*(1.-inside)+.10*rim);
+  }
   c*=mix(vec3(1.),light,.43);
   c*=1.-stripe*.52-etch*.65;
   c*=mix(1.,.56+.24*day,inside*(1.-smoothstep(water-.01,water+.015,z)));
@@ -749,7 +778,11 @@ void main(){
   float reflected=segment(P+refl*min(shadow,1.6),tip,handle);
   c*=1.-.56*(1.-smoothstep(.089,.24,shadow))-.31*(1.-smoothstep(.08,.18,reflected));
   c+=vec3(.48,.62,.8)*fres*.23;
-  c+=energy*vec3(.12,.085,.04)*sin(phase+UV.x*4.*PI)*rim;
+  // The lip shimmers at the crests of the standing wave and under the pad.
+  float bearing=atan(P.z,P.x);
+  float crest=mix(.35,cos(4.*(bearing-antinode)),contrast);
+  float pad=contact*exp(-14.*(1.-cos(bearing-atan(tip.z,tip.x))));
+  c+=energy*(crest*(.75+.25*sin(phase*2.))+.6*pad)*vec3(.12,.085,.04)*rim;
   frag=vec4(finish(c)+.014*grain(),1.);
 }`
 // Unmix the pale backing between branches, not the whitewashed stone.
@@ -780,18 +813,30 @@ void main(){
   c=mix(c,vec3(.126,.168,.095),crown*smoothstep(pale,white,edge));
   frag=vec4(c*opacity,opacity);
 }`
-const atmosphere=`
-uniform sampler2D gompa,chorten,ridge,weather,spurs,lamps;
-// Two drifting fields of density at different heights. The sampling point
-// follows a world ray, so a head turn cannot drag a cloud across the sky.
-float veil(vec2 p,float t){
-  vec2 a=p-vec2(t,.18*t);
-  vec2 b=mat2(1.86,.72,-.72,1.86)*a;
-  float v=textureLod(weather,a,0.).r*.52+textureLod(weather,b,0.).g*.26;
-  v+=textureLod(weather,b*2.17+.24*t,0.).b*.145;
-  v+=textureLod(weather,b*4.34+.32*t,0.).r*.075;
-  return smoothstep(.34,.78,v);
+// The far side of the landscape is painted once for every light into two wide
+// charts, see BowlGL.paintFar. `vista` holds the open sky with the range on
+// both sides, its alpha tells where the sky is open. `forest` holds the wooded
+// slopes. Mist, stars and the lake pass between the two on every frame.
+const chart=`
+vec2 vistaUV(float az,float alt){
+  // Most of the rows go to the range. The dome above it is smooth.
+  return vec2(az/(2.*PI)+.5,alt<.56?(alt+.36)*.9565:.88+(alt-.56)*.1187);
 }
+vec2 forestUV(float az,float alt){
+  return vec2(.5+sign(az)*(abs(az)-.25)/2.7,(alt+.38)/.74);
+}
+// Bearing from the tip of the wooded promontory, and how far below the
+// horizon its shore lies there. The near end of the shore is lower.
+float inland(float az){
+  return abs(az)-mix(az>0.?.484:.396,az>0.?.068:.166,valley);
+}
+float shore(float side){
+  return .007+.113*smoothstep(.0,.53,side)+.26*smoothstep(.59,1.01,side);
+}
+`
+const far=shared+chart+`
+uniform sampler2D ridge,spurs;
+uniform float slopes,lod;
 vec3 skyDome(vec3 d,float altitude){
   vec3 top=skyLight(vec2(.51,.036),6.);
   float low=1.-smoothstep(-.08,.46,altitude);
@@ -802,19 +847,103 @@ vec3 skyDome(vec3 d,float altitude){
   mist=mix(mist,vec3(.943,.743,.613),glow);
   vec3 dome=mix(top,top*vec3(.37,.53,.76),smoothstep(.18,1.34,altitude));
   dome=mix(dome,mist,low);
-  if(twilight>.75){
-    // The last light on the horizon continues beyond the central vista.
-    float blush=exp(-sq((altitude-.162)*6.7))*(.58+.42*sat(dot(d,sunDir)));
-    dome+=vec3(.206,.068,.077)*blush;
-  }
-  if(day<.35){
-    vec3 cell=d*212.;
-    float star=hash(floor(cell.xy)+floor(cell.z)*vec2(.31,.97));
-    vec3 local=fract(cell)-.5;
-    float shine=exp(-dot(local,local)*31.);
-    dome+=shine*smoothstep(.977,1.,star)*.7*smoothstep(.18,.46,altitude);
-  }
+  // The last light on the horizon continues beyond the central vista.
+  float blush=atDusk()*exp(-sq((altitude-.162)*6.7))*(.58+.42*sat(dot(d,sunDir)));
+  dome+=vec3(.206,.068,.077)*blush;
   return dome;
+}
+// A second range with an irregular alpha silhouette closes the horizon.
+vec4 mountains(float az,float altitude){
+  vec3 d=vec3(sin(az)*cos(altitude),sin(altitude),-cos(az)*cos(altitude));
+  float angle=abs(az),gold=1.-smoothstep(.10,.33,abs(day-.57));
+  vec3 dome=skyDome(d,altitude);
+  if(angle<=.469 || altitude>=.55)return vec4(dome,1.);
+  float s=(angle-.469)/3.66;
+  vec2 coord=vec2(az>0.?s:1.-s,.634-altitude/.72);
+  vec4 range=textureLod(ridge,clamp(coord,.001,.999),max(0.,lod-.63));
+  vec3 rock=pigment(range);
+  float snow=smoothstep(.42,.79,luminance(rock));
+  vec3 tone=mix(vec3(.099,.207,.384),vec3(1.04,1.07,1.06),day);
+  vec3 hills=rock*tone;
+  hills+=rock*gold*vec3(.45,.147,.052)*(.46+snow);
+  hills+=vec3(.097,.044,.059)*gold;
+  if(valley>.5){
+    hills*=mix(vec3(1.),vec3(.89,.89,.835),gold);
+    hills=mix(hills,dome,.11);
+  }
+  // The same afterglow reaches the lateral snowfields. Retain
+  // blue light on the shadowed side of the valley.
+  float glow=smoothstep(.065,.22,altitude);
+  hills+=starlight()*rock*vec3(.416,.417,.408)*(.35+.65*glow)*(.34+.66*snow);
+  hills+=atDusk()*(vec3(.155,.052,.077)*(.56+glow*.43)+vec3(.212,.06,.008)*snow*glow);
+  float cover=range.a*smoothstep(.469,.57,angle);
+  return vec4(mix(dome,mix(hills,dome,.165),cover),1.-cover);
+}
+// A wooded promontory in front of the snow line. The slopes keep upright
+// trees of natural proportions. Most of the fall of the crest comes from the
+// picture itself, only a slight lean is added. Its derivatives choose the detail.
+vec4 woods(float az,float alt){
+  float side=inland(az);
+  if(side<0.||side>1.08||alt>.35)return vec4(0.);
+  // Let the promontory descend behind the near forest before it ends.
+  // Fading out upright trees in the open sky produces ghost silhouettes.
+  float height=alt+shore(side);
+  vec2 uv=vec2(.5+sign(az)*side*.49,1.-(alt+max(.012+.3*side,shore(side)))/.41);
+  if(valley>.5){
+    // The path around the stupa passes in front of the village. Follow
+    // the wooded crest all the way back down behind the monastery.
+    uv.x=.5+sign(az)*min(.8*side-.144,.94-.8*side);
+    uv.y=.622-alt/.608-.17*(1.-smoothstep(.15,.66,side))-.1*smoothstep(.75,1.,side);
+  }
+  vec4 land=textureGrad(spurs,clamp(uv,.001,.999),dFdx(uv),dFdy(uv));
+  float mask=land.a;
+  float sun=1.-smoothstep(.11,.33,abs(day-.576));
+  vec3 c=pigment(land);
+  vec3 dusky=vec3(.064,.051,.094)+luminance(c)*vec3(.39,.382,.40);
+  c=c*mix(vec3(.114,.195,.27),vec3(.86,.97,.934),day);
+  c+=mix(vec3(.02,.034,.059),vec3(.032,.066,.08),day);
+  c=mix(c,dusky,(.88-.58*valley)*sun);
+  c+=valley*vec3(.102,.054,.025)*sun;
+  c=mix(c,mix(vec3(.083,.118,.18),vec3(.44,.575,.67),day),.11+.16*max(0.,1.-side*2.3));
+  if(valley>.5)mask*=smoothstep(.228,.305,side)*(1.-smoothstep(.93,1.01,side));
+  else mask*=smoothstep(.0,.034,side)*(1.-smoothstep(.87,1.02,side));
+  return vec4(c*mask,mask);
+}
+void main(){
+  if(slopes>.5){
+    float s=UV.x-.5;
+    frag=woods((s<0.?-1.:1.)*(.25+2.7*abs(s)),UV.y*.74-.38);
+  }else frag=mountains((UV.x-.5)*2.*PI,UV.y<.88?UV.y/.9565-.36:.56+(UV.y-.88)/.1187);
+  // Break up the bands of a smooth sky in eight bits.
+  frag.rgb+=.004*grain()*(slopes>.5?frag.a:1.);
+}`
+// Two neighbouring skies and what was shown before a change of mind.
+const blend=shared+`
+uniform sampler2D earlier,later,before;
+uniform float turn,part;
+void main(){
+  frag=mix(texture(before,UV),mix(texture(earlier,UV),texture(later,UV),turn),part);
+}`
+const atmosphere=chart+`
+uniform sampler2D gompa,chorten,weather,lamps,vista,forest;
+// Two drifting fields of density at different heights. The sampling point
+// follows a world ray, so a head turn cannot drag a cloud across the sky.
+float veil(vec2 p,float t){
+  vec2 a=p-vec2(t,.18*t);
+  vec2 b=mat2(1.86,.72,-.72,1.86)*a;
+  float v=textureLod(weather,a,0.).r*.52+textureLod(weather,b,0.).g*.26;
+  v+=textureLod(weather,b*2.17+.24*t,0.).b*.145;
+  v+=textureLod(weather,b*4.34+.32*t,0.).r*.075;
+  return smoothstep(.34,.78,v);
+}
+vec3 stars(vec3 d,float altitude){
+  float night=starlight();
+  if(night<=0.||altitude<.18)return vec3(0.);
+  vec3 cell=d*212.;
+  float star=hash(floor(cell.xy)+floor(cell.z)*vec2(.31,.97));
+  vec3 local=fract(cell)-.5;
+  float shine=exp(-dot(local,local)*31.);
+  return vec3(shine*smoothstep(.977,1.,star)*.7*smoothstep(.18,.46,altitude)*night);
 }
 // Two additional ridges with irregular alpha silhouettes. The near slopes
 // are on finite cylinders. Evaluate the intersection from the actual eye,
@@ -840,10 +969,10 @@ vec3 hillside(vec3 col,vec3 d,float az,float bias){
   c+=base*gold*vec3(.36,.113,.052)*(.19+brightness);
   c+=mix(vec3(.011,.02,.046),vec3(.043,.059,.082),day);
   c+=gold*vec3(.045,.014,.014);
-  if(az>0. && day<.69){
+  float heat=1.-smoothstep(.14,.65,day);
+  if(az>0. && heat>0.){
     vec2 pane=(uv*vec2(2172.,724.)-vec2(512.,320.))/vec2(768.,256.);
     if(all(lessThan(abs(pane-.5),vec2(.5)))){
-      float heat=1.-smoothstep(.14,.65,day);
       float flame=.975+.018*sin(2.73*wind+u*115.)+.007*sin(4.91*wind+v*40.);
       vec2 lit=textureLod(lamps,pane,bias).rg;
       float soft=textureLod(lamps,pane,max(3.6,bias)).g;
@@ -893,79 +1022,36 @@ vec3 lakeSurface(vec3 d,float az,float dep,float bias){
   lakeColor+=shine*.085*glitter*nearWater;
   return lakeColor;
 }
-// A wooded promontory in front of the snow line. Continue the lake to
-// the actual foot of each slope, with small ripples in its reflection.
+// The wooded slopes over the distance and, upside down with small ripples,
+// in the lake at their foot.
 vec3 headland(vec3 col,float az,float alt,float bias){
-  float side=abs(az)-mix(az>0.?.484:.396,az>0.?.068:.166,valley);
+  float side=inland(az);
   if(side<0.||side>1.08||alt>.35)return col;
-  // Let the promontory descend behind the near forest before it ends.
-  // Fading out upright trees in the open sky produces ghost silhouettes.
-  float coast=.007+.113*smoothstep(.0,.53,side)+.26*smoothstep(.59,1.01,side);
-  float height=alt+mix(coast,.237,valley);
-  if(valley<.5 && height<-.10)return col;
-  vec2 uv=vec2(.5+sign(az)*side*.49,1.-height/.41);
-  if(valley>.5){
-    // The path around the stupa passes in front of the village. Follow
-    // the wooded crest all the way back down behind the monastery.
-    uv.x=.5+sign(az)*min(.588*side,.745-.51*side);
-    uv.y=.622-alt/.608-.397*(1.-smoothstep(.214,.545,side))-.34*smoothstep(.7,1.,side);
+  float detail=bias+log2(float(textureSize(forest,0).x)/2916.);
+  float seen=1.,glint=0.;
+  vec2 at=vec2(az,alt);
+  if(valley<.5){
+    float height=alt+shore(side);
+    if(height<-.10)return col;
+    if(height<0.){
+      vec2 waves=textureLod(weather,vec2(az*.22,alt*5.)+wind*vec2(.006,.02),.5).xy-.5;
+      waves*=smoothstep(0.,.025,-height);
+      at+=vec2(sign(az)*.067*waves.x,.0135*waves.y-2.*height);
+      seen=.62*exp(28.*height);
+      detail+=2.*(1.-seen);
+    }
+    glint=.037*exp(-abs(height/.0025));
   }
-  float reflection=0.;
-  if(height<0.&&valley<.5){
-    vec2 waves=textureLod(weather,vec2(az*.22,alt*5.)+wind*vec2(.006,.02),.5).xy-.5;
-    uv+=.033*waves*smoothstep(0.,.025,-height);
-    uv.y=2.-uv.y;
-    reflection=1.-.62*exp(28.*height);
-  }
-  vec4 land=textureLod(spurs,clamp(uv,.001,.999),bias+.59+reflection*2.);
-  float mask=land.a;
-  float sun=1.-smoothstep(.11,.33,abs(day-.576));
-  vec3 c=pigment(land);
-  vec3 dusk=vec3(.064,.051,.094)+luminance(c)*vec3(.39,.382,.40);
-  c=c*mix(vec3(.114,.195,.27),vec3(.86,.97,.934),day);
-  c+=mix(vec3(.02,.034,.059),vec3(.032,.066,.08),day);
-  c=mix(c,dusk,(.88-.58*valley)*sun);
-  c+=valley*vec3(.102,.054,.025)*sun;
-  c=mix(c,mix(vec3(.083,.118,.18),vec3(.44,.575,.67),day),.11+.16*max(0.,1.-side*2.3));
-  c+=.037*exp(-abs(height/.0025))*light;
-  if(valley>.5)mask*=smoothstep(.228,.305,side)*(1.-smoothstep(.93,1.01,side));
-  else mask*=smoothstep(.0,.034,side)*(1.-smoothstep(.87,1.02,side));
-  return mix(col,c,mask*(1.-reflection));
+  vec4 land=textureLod(forest,forestUV(at.x,at.y),detail)*seen;
+  return col*(1.-land.a)+land.rgb+glint*land.a*light;
 }
 vec3 landscape(vec3 direction,float bias){
   vec3 d=normalize(direction);
   float az=atan(d.x,-d.z),angle=abs(az);
   float altitude=atan(d.y,length(d.xz));
   float gold=1.-smoothstep(.10,.33,abs(day-.57));
-  vec3 dome=skyDome(d,altitude);
-  vec3 col=dome;
-  if(angle>.469 && altitude<.55){
-    float s=(angle-.469)/3.66;
-    vec2 coord=vec2(az>0.?s:1.-s,.634-altitude/.72);
-    vec4 range=textureLod(ridge,clamp(coord,.001,.999),max(0.,bias-.63));
-    vec3 rock=pigment(range);
-    float snow=smoothstep(.42,.79,luminance(rock));
-    vec3 dusk=mix(vec3(.099,.207,.384),vec3(1.04,1.07,1.06),day);
-    vec3 hills=rock*dusk;
-    hills+=rock*gold*vec3(.45,.147,.052)*(.46+snow);
-    hills+=vec3(.097,.044,.059)*gold;
-    if(valley>.5){
-      hills*=mix(vec3(1.),vec3(.89,.89,.835),gold);
-      hills=mix(hills,dome,.11);
-    }
-    if(day<.35){
-      // The same afterglow reaches the lateral snowfields. Retain
-      // blue light on the shadowed side of the valley.
-      float glow=smoothstep(.065,.22,altitude);
-      float moon=(.35+.65*glow)*(.34+.66*snow);
-      hills+=rock*vec3(.416,.417,.408)*moon;
-      if(twilight>.75){
-        hills+=vec3(.155,.052,.077)*(.56+glow*.43);
-        hills+=vec3(.212,.06,.008)*snow*glow;
-      }
-    }
-    col=mix(dome,mix(hills,dome,.165),range.a*smoothstep(.469,.57,angle));
-  }
+  vec4 distant=textureLod(vista,vistaUV(az,altitude),bias+log2(float(textureSize(vista,0).x)/6786.));
+  vec3 col=distant.rgb+distant.a*stars(d,altitude);
   if(angle<.77){
     const float extent=1.54;
     vec2 uv=vec2(.5+az/extent,mix(.701,.552,valley)-altitude*(3./extent));
@@ -977,6 +1063,9 @@ vec3 landscape(vec3 direction,float bias){
       middle=mix(middle,lake,smoothstep(.006,.027,-altitude));
     }
     float transition=mix(.645,.53,smoothstep(.02,.204,altitude));
+    // The lake picture ends with a few tall pines on the right. Leave it
+    // before them, or their tops would float above the wooded slope.
+    transition-=.075*(1.-valley)*step(0.,az)*smoothstep(-.004,.016,altitude)*(1.-smoothstep(.06,.125,altitude));
     col=mix(middle,col,smoothstep(transition,transition+.123,angle));
   }
   float lastLight=max(gold,twilight*.63);
@@ -1010,6 +1099,44 @@ vec3 landscape(vec3 direction,float bias){
 const liquid=shared+atmosphere+`
 uniform vec4 knocks[3];
 uniform vec2 pourPoint;
+// How much the wall under this bearing swings, from 0 at a node to 1 at a
+// crest. Everything here repeats every quarter turn, as the crests do.
+float swing(float a){return mix(.6,abs(cos(2.*(a-antinode))),contrast);}
+float wake(float rr,float a){
+  // A pad that feeds the metal keeps the water by its side busier.
+  float pad=contact*exp(-9.*(1.-cos(a-atan(tip.z,tip.x))));
+  return .49*energy*(.19+.81*rr*rr)*(.22+.95*swing(a)+.4*pad);
+}
+// Under a loud crest the water by the wall breaks into small standing ripples.
+// They swing faster than the eye can follow, so all one sees is their lattice.
+// It gathers in four fans at the crests and thins out at the quiet nodes.
+vec3 lattice(vec2 p,float rr,float a){
+  // Living water is never as even as engraving.
+  vec2 stir=vec2(sin(p.x*7.3+p.y*4.1+time*.9)+sin(p.y*11.-time*.7),sin(p.y*6.7-p.x*5.2-time*.8)+sin(p.x*12.+time*1.1));
+  float crest=swing(a),turn=48.*(a-antinode)+.55*stir.x,away=58.*(1.-rr)+.8+.6*stir.y;
+  float seen=smoothstep(.06,.75,energy)*crest*crest*crest*smoothstep(.3,.92,rr);
+  seen*=(.82+.18*cos(phase*2.))*(.84+.13*stir.x*stir.y);
+  return seen*vec3(cos(turn)*sin(away),cos(turn)*cos(away),sin(turn)*sin(away)/max(.3,rr));
+}
+// A curved surface is a lens. Its power is the divergence of the slopes
+// below, written out for the waves that matter: the rings from the wall, the
+// drift at rest and the fresh knocks. Light from one point of the surface
+// spreads over 1/|1-power*depth| of the floor and draws bright lines at the focus.
+float lens(vec2 p){
+  vec2 q=p/wetRadius;
+  float rr=length(q),a=atan(q.y,q.x),amp=wake(rr,a);
+  float power=amp*(6.8*cos(52.*rr-time*12.)+10.7*cos(89.*rr+time*7.)+9.*lattice(p,rr,a).x)/wetRadius;
+  for(int i=0;i<3;i++){
+    float front=length(p-knocks[i].xy)-knocks[i].z*1.77;
+    power+=10.*knocks[i].w*cos(front*48.)*exp(-12.*abs(front+.12)-1.2*knocks[i].z);
+  }
+  // Even a still bowl trembles a little. Several crossing swells give the
+  // slow net of light on the floor of any shallow water.
+  vec2 w=p+.045*vec2(sin(p.y*7.+time*.61),cos(p.x*6.-time*.47));
+  float net=sin(dot(w,vec2(13.1,4.2))+time*.74)+sin(dot(w,vec2(-5.4,14.6))-time*.63)
+    +sin(dot(w,vec2(-12.2,-9.7))+time*.52)+.7*sin(dot(w,vec2(9.3,-17.8))-time*.81);
+  return power+(1.1+1.5*energy)*net;
+}
 vec2 ripple(vec2 d,float age,float amp){
   float r=length(d);
   float front=r-age*1.77;
@@ -1018,16 +1145,13 @@ vec2 ripple(vec2 d,float age,float amp){
 void main(){
   vec2 p=P.xz, q=p/wetRadius;
   float rr=length(q), a=atan(q.y,q.x), dist=1.-rr;
-  float field=cos(2.*a+phase*.44);
-  float amp=.49*energy*(.19+.81*rr*rr)*(.35+.82*abs(field));
+  float field=swing(a),amp=wake(rr,a);
   vec2 dir=q/(rr+.0001);
   vec2 slope=dir*(sin(52.*rr-time*12.)*.13+sin(89.*rr+time*7.)*.12)*amp;
-  slope+=vec2(-dir.y,dir.x)*sin(18.*a+phase)*amp*.058;
-  if(quality>.62){
-    float nodes=pow(abs(field),3.);
-    float standing=sin(108.*dist+cos(32.*a)*.35)*cos(phase*2.)*nodes;
-    slope+=dir*amp*(field*sin(68.*rr+phase)*.16+energy*.24*standing);
-  }
+  slope+=vec2(-dir.y,dir.x)*sin(20.*(a-antinode))*cos(phase)*amp*.058;
+  if(quality>.62)slope+=dir*amp*field*sin(68.*rr+phase)*.16;
+  vec3 fan=lattice(p,rr,a);
+  slope+=.11*(dir*fan.y+vec2(-dir.y,dir.x)*fan.z);
   // Capillary drift is continuous and tiny at rest.
   slope+=vec2(sin(p.x*16.+p.y*6.+time*.82)+.37*cos(p.y*22.-time*1.3),
               cos(p.y*21.-time+sin(p.x*8.))+.45*sin(p.x*18.+p.y*28.+time))*(.004+.008*energy);
@@ -1061,7 +1185,21 @@ void main(){
   vec3 bottom=mix(tint,bronze,.58)*(.35+.08*day+.22*path+.36*broad+polish);
   bottom*=.97+.06*patina.b-.34*engraving(bed.xz);
   bottom+=honey*(.30*lobe(along,vec3(-.56,.84,.26),33.)+.18*broad*broad);
-  bottom*=mix(light,vec3(1.),.55)*mix(vec3(.71,.85,.91),vec3(1.),path);
+  bottom*=mix(light,vec3(1.),.55)*mix(vec3(.71,.85,.91),vec3(1.),path)*mix(vec3(1.),vec3(.72,.79,.93),moonlit());
+  // Trace the sun back from the floor to the surface. Its light has to pass
+  // over the lip first, so a low sun or the moon never reaches the lotus.
+  float direct=smoothstep(.12,.7,sunDir.y)*smoothstep(.69,1.,day);
+  if(direct>0.){
+    vec3 sunRay=refract(-sunDir,vec3(0.,1.,0.),.7502);
+    float down=P.y-bed.y;
+    vec2 entry=bed.xz+sunRay.xz*down/sunRay.y;
+    vec2 toSun=normalize(sunDir.xz);
+    float past=dot(entry,toSun);
+    float reach=sqrt(max(0.,past*past+.966*.966-dot(entry,entry)))-past;
+    float lit=direct*smoothstep(.96,1.05,P.y+reach*sunDir.y/length(sunDir.xz));
+    float focus=1./(.24+abs(1.-.55*down*lens(entry)));
+    bottom*=1.+lit*(.62*min(focus,3.4)-.52);
+  }
   // A ray skimming the water sees the curved bronze band above the
   // waterline before it can reach the distant sky.
   vec2 az=ref.xz/max(.0001,length(ref.xz));
@@ -1094,6 +1232,9 @@ void main(){
   c+=light*.17*glint*line(dist-.012-.15*bend,.006);
   c+=light*vec3(1.,.89,.71)*(.035+.22*glow)*exp(-abs(dist-.012)*170.);
   c+=light*(.24+energy)*pow(sat(sparkle),3.);
+  // Every ripple holds a small image of the bright sky.
+  c*=1.+.42*fan.x;
+  c+=light*(.10+.08*day)*sq(max(0.,fan.x));
   frag=vec4(finish(c)+.009*grain(),1.);
 }`
 const fabric=shared+`
@@ -1105,7 +1246,7 @@ void main(){
   vec3 col=silk*vec3(.78,.70,.75)+honey*.34*line(UV.y-.005,.014);
   col*=.45+.32*day+.42*sat(dot(n,normalize(vec3(-1.,1.,.54))))+.26*sat(dot(n,v));
   col*=.86+.09*fold+grain()*.1;
-  col*=smoothstep(.001,.062,P.y)*(.37+.63*smoothstep(.47,.71,length(P.xz)));
+  col*=smoothstep(.001,.062,P.y)*(.37+.63*smoothstep(.47,.71,length(P.xz)))*nightly();
   frag=vec4(col,1.);
 }`
 const mallet=shared+`
@@ -1132,7 +1273,7 @@ void main(){
   }
   if(t>.655&&t<.692)col=honey*(.19+.64*diffuse+1.27*shine+.77*top+.41*fres);
   col+=pearl*fres*.21;
-  frag=vec4(finish(col)*(.43+.57*smoothstep(.0,.126,P.y)),shown);
+  frag=vec4(finish(col)*nightly()*(.43+.57*smoothstep(.0,.126,P.y)),shown);
 }`
 const drops=shared+`
 uniform float jet;
@@ -1159,9 +1300,10 @@ void main(){
 }`
 const gliders=shared+`
 uniform sampler2D layer;
+uniform float shown;
 void main(){
   if(texelFetch(layer,ivec2(gl_FragCoord.xy),0).a>.5)discard;
-  frag=vec4(vec3(.105,.111,.145)+light*(.028+.10*day)*UV.x,1.);
+  frag=vec4(vec3(.105,.111,.145)+light*(.028+.10*day)*UV.x,shown);
 }`
 const canopy=shared+`
 uniform sampler2D layer,bark,ficus;
@@ -1259,8 +1401,8 @@ void main(){
     float u=sat(dot(tangent,p-start)/max(dot(tangent,tangent),.001));
     float ht=mix(a.z,b.z,u);
     float dst=length(p-start-tangent*u)/seat.z;
-    float contact=length(p-mix(a.xy,b.xy,u))/seat.z;
-    shadow*=1.-a.w*.82*exp(-ht*2.23-sq(contact/(.099+ht*.34)));
+    float beneath=length(p-mix(a.xy,b.xy,u))/seat.z;
+    shadow*=1.-a.w*.82*exp(-ht*2.23-sq(beneath/(.099+ht*.34)));
     shadow*=1.-a.w*(.39+.21*day)*exp(-ht-sq(dst/(.136+ht*.39)));
   }
   frag=vec4(mix(world,surface.rgb*shadow,surface.a),1.);
@@ -1293,7 +1435,7 @@ vec3 board(vec2 p,vec2 dx,vec2 dy,float sun,float glare){
   float peg=length(vec2(mod(p.x+.26,3.04)-1.52,dist-.119));
   float dowel=1.-smoothstep(.008,.023+width,peg);
   vec3 woodColor=(sampleA+.22*brushed)*(1.06-.16*variation);
-  vec3 fill=mix(vec3(.20,.28,.42),vec3(.90,.95,1.),day);
+  vec3 fill=mix(vec3(.20,.28,.42)*(1.+1.05*moonlit()),vec3(.90,.95,1.),day);
   vec3 color=woodColor*(fill*.68+light*(.14+.26*sun)*(.46+day));
   color+=glare*(.085+.076*sun+.18*brushed)*mix(pearl,light,day);
   // Broad sheen from the bright gap in the range on the worn boards.
@@ -1348,7 +1490,7 @@ void main(){
     float fold=exp(-abs(hem)*183.);
     float fibre=.032*sin(4.*p.x+1.5*p.y);
     clothColor*=.92+fibre+.17*fold;
-    vec3 ambient=mix(vec3(.23,.32,.51),vec3(.82,.90,1.),day);
+    vec3 ambient=mix(vec3(.23,.32,.51)*(1.+.7*moonlit()),vec3(.82,.90,1.),day);
     color=clothColor*(ambient*.72+light*(.12+.24*near+.19*sun));
     if(border<1.){
       float grazing=sq(1.+normalize(ray).y);
@@ -1386,7 +1528,7 @@ const particles=vertex.replace('precision highp float;', '#define PARTICLES\npre
 const branches=vertex.replace('precision highp float;', '#define LEAVES\nprecision highp float;')
 const flight=vertex.replace('precision highp float;', '#define FLIGHT\nprecision highp float;')
 const pennant=vertex.replace('precision highp float;', '#define PENNANT\nprecision highp float;')
-return {vertex,flight,gliders,branches,canopy,surface,particles,metal,liquid,mallet,fabric,drops,deck,shade,flags,matte,votive,pennant}
+return {vertex,flight,gliders,branches,canopy,surface,particles,metal,liquid,mallet,fabric,drops,deck,shade,flags,matte,votive,pennant,far,blend}
 })()
 ;
 'use strict'
@@ -1412,14 +1554,41 @@ function localLight(hour){
 function currentLight(mode){
   return Object.hasOwn(sunlight,mode)?mode:localLight(new Date().getHours())
 }
+// Hours of the clock with the light that is fully there. One light turns into
+// the next between two entries, and halfway through its name changes too.
+const daylight=[[4.25,'night'],[5.75,'dawn'],[7.25,'dawn'],[8.75,'day'],[16.25,'day'],
+  [17.75,'sunset'],[18.5,'sunset'],[19.5,'dusk'],[20.5,'night']]
+function clockHour(date=new Date()){
+  return date.getHours()+date.getMinutes()/60+date.getSeconds()/3600
+}
+function mixLight(a,b,t){
+  return {day:mix(a.day,b.day,t),twilight:mix(a.twilight,b.twilight,t),
+    light:a.light.map((v,i)=>mix(v,b.light[i],t))}
+}
+// The light of a named hour, or of this minute for «auto». `turn` is the way
+// already gone from one named light to the other.
+function lightAt(mode,hour=clockHour()){
+  let from=mode,to=mode,turn=1
+  if(!Object.hasOwn(sunlight,mode)){
+    const i=daylight.findIndex(([h])=>hour<h),[start,a]=daylight.at(i<1?-1:i-1),[end,b]=daylight[Math.max(0,i)]
+    from=a;to=b
+    // Eight bits of colour cannot show a finer step than this.
+    if(a!==b)turn=Math.round(256*ease((hour-start)/(end-start)))/256
+  }
+  return {...mixLight(sunlight[from],sunlight[to],turn),from,to,turn,mode:turn<.5?from:to}
+}
 // Bearings and apparent heights of the sun or moon on the two panoramas.
 // These directions and the soft cast shadows never depend on head pose.
-function skySource(place,day){
-  const valley=place===1
-  const az=day===1?-.72:valley?(day<.35?-.342:-.711):-.215
-  const alt=day===1?.94:valley?(day<.35?.209:.068):day<.35?.148:.117
-  return [Math.sin(az)*Math.cos(alt),Math.sin(alt),-Math.cos(az)*Math.cos(alt)]
+// Between the named hours the source glides from one place to the next.
+function skySource(place,day,out=[0,0,0]){
+  const valley=place===1,moon=1-smoothstep(.23,.46,day),high=smoothstep(.69,1,day)
+  const az=mix(mix(valley?-.711:-.215,valley?-.342:-.215,moon),-.72,high)
+  const alt=mix(mix(valley?.068:.117,valley?.209:.148,moon),.94,high)
+  out[0]=Math.sin(az)*Math.cos(alt);out[1]=Math.sin(alt);out[2]=-Math.cos(az)*Math.cos(alt)
+  return out
 }
+// As in the shaders.
+const smoothstep=(a,b,x)=>ease(clip((x-a)/(b-a)))
 const tableEdge=(tilt,single,portrait)=>tilt===overhead?0:single?.54:portrait?.225:.38
 const waterY=amount=>.225+.69*amount
 const vessel=[
@@ -1870,29 +2039,101 @@ function models(){
   }
 }
 
+// Drops thrown off the four crests of the water and splashed up around the
+// stream. A drop takes its place and speed from the moment it starts and then
+// only falls, so it finishes its arc when the crest turns away or the stream
+// ends. The first half of the swarm belongs to the crests, the rest to the stream.
+const swarm=24,gravity=11
+class Spray{
+  constructor(){
+    this.drops=new Float32Array(4*swarm);this.count=0;this.last=null;this.seed=917
+    this.flights=Array.from({length:swarm},()=>
+      ({size:0,age:0,life:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,wait:.24*this.random()}))
+  }
+  random(){return (this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0)/4294967296}
+  start(d,i,wave,flow){
+    const {energy,antinode,contrast,fill,water,wet,pour}=wave,splash=i>=swarm/2
+    const power=splash?flow>.12?flow:0:clip((energy-.54)*2)
+    if(!power)return
+    let angle,from,run,height
+    if(splash){
+      // A small crown. It never reaches the wall, even in a shallow bowl.
+      angle=i*2.4+.9*this.random();from=.05
+      run=Math.min(.07+.12*this.random(),wet*.94-from-Math.hypot(pour[0],pour[1]))
+      height=(.045+.10*this.random())*power
+    }else{
+      // Higher and further from a full bowl, where the wall swings most.
+      angle=antinode+i%4*Math.PI/2+(this.random()-this.random())*mix(.6,.17,contrast)
+      from=.95*wet;run=-wet*(.06+.24*this.random())
+      height=(.045+.17*this.random())*power*(.35+.65*fill)
+    }
+    d.vy=Math.sqrt(2*gravity*height);d.life=2*d.vy/gravity;d.age=0;d.y=water
+    const c=Math.cos(angle),s=Math.sin(angle)
+    d.x=c*from+(splash?pour[0]:0);d.z=s*from+(splash?pour[1]:0)
+    d.vx=c*run/d.life;d.vz=s*run/d.life
+    d.size=power*(.007+.0085*this.random())
+  }
+  // `quality` below .65 keeps every other drop on the ground.
+  step(t,wave,flow,quality){
+    const dt=this.last==null?0:clip((t-this.last)/1000,0,.07)
+    this.last=t;this.count=0
+    for(const [i,d] of this.flights.entries()){
+      if(d.size){
+        d.age+=dt
+        if(d.age>=d.life){d.size=0;d.wait=.02+.12*this.random()}
+      }else if((d.wait-=dt)<=0&&(quality>.65||i%2===0))this.start(d,i,wave,flow)
+      if(!d.size)continue
+      const k=4*this.count++
+      this.drops[k]=d.x+d.vx*d.age
+      this.drops[k+1]=d.y+d.vy*d.age-.5*gravity*d.age*d.age
+      this.drops[k+2]=d.z+d.vz*d.age
+      this.drops[k+3]=d.size
+    }
+    return this.count
+  }
+}
+
 class BowlGL {
-  constructor(gl,art){
+  constructor(gl){
     this.gl=gl;this.programs={};this.meshes={};this.atlas=[]
     this.textureLimit=gl.getParameter(gl.MAX_TEXTURE_SIZE)
-    for(const name of ['metal','deck','shade','flags','votive','canopy','gliders','liquid','mallet','drops','fabric','matte'])this.programs[name]=this.program(name)
-    for(const [key,geo] of Object.entries(models()))this.meshes[key]=this.upload(geo)
     this.multisample=gl.getParameter(gl.SAMPLES)>1
     this.background=gl.createFramebuffer()
-    const maps=[hammeredMap(),art.walnut,art.sky,art.cedar,art.craft,art.prayer,art.khaden,hillsideMap(),null,art.chorten,art.range,weatherMap(),art.spurs,art.bark,art.ficus,art.gompa]
+    this.skies=new Map()
+  }
+  // Hand all shaders to the driver at once and build the shapes while it
+  // compiles. Asking for a status too early would wait for each one in turn.
+  async open(art){
+    const gl=this.gl,parallel=gl.getExtension('KHR_parallel_shader_compile')
+    const queue=['metal','deck','shade','flags','votive','canopy','gliders','liquid','mallet','drops','fabric','matte','far','blend'].map(name=>[name,this.compile(name)])
+    for(const [key,geo] of Object.entries(models()))this.meshes[key]=this.upload(geo)
+    while(parallel&&!queue.every(([,p])=>gl.getProgramParameter(p,parallel.COMPLETION_STATUS_KHR)))
+      await new Promise(done=>setTimeout(done,6))
+    for(const [name,p] of queue)this.programs[name]=this.program(name,p)
+    await this.load(art)
+    return this
+  }
+  // The pictures are large. Let the page breathe between them.
+  async load(art){
+    const gl=this.gl
+    let began=performance.now()
+    // Unit 2 is mixed from the pictures of two hours, see blendSky. Units 16
+    // and 17 hold the painted distance, 18 to 20 belong to blendSky.
+    const maps=[hammeredMap(),art.walnut,null,art.cedar,art.craft,art.prayer,art.khaden,hillsideMap(),null,art.chorten,art.range,weatherMap(),art.spurs,art.bark,art.ficus,art.gompa]
     const aniso=gl.getExtension('EXT_texture_filter_anisotropic')
-    maps.forEach((source,i)=>{
+    for(const [i,source] of maps.entries()){
       // Unit 8 holds the cached floor and contact shadows.
-      if(!source)return
+      if(!source)continue
+      if(performance.now()-began>20){
+        await new Promise(done=>setTimeout(done))
+        began=performance.now()
+      }
       let tex=gl.createTexture()
       gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,tex)
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
       for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])
         gl.texParameteri(gl.TEXTURE_2D,axis,source.data?gl.REPEAT:gl.MIRRORED_REPEAT)
-      if(aniso && (source===art.cedar || source===art.khaden)){
-        const limit=gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
-        gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,limit))
-      }
       if(source.data)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,source.width,source.height,0,gl.RGBA,gl.UNSIGNED_BYTE,source.data)
       else if(source===art.chorten||source===art.spurs){
         tex=this.cleanMatte(tex,source,i,source===art.chorten)
@@ -1902,8 +2143,13 @@ class BowlGL {
         this.uploadImage(source)
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
       }
+      // The slopes are squeezed and leaned a little when they are painted.
+      if(aniso && (source===art.cedar || source===art.khaden || source===art.spurs)){
+        const limit=gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
+        gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,limit))
+      }
       gl.generateMipmap(gl.TEXTURE_2D);this.atlas[i]=tex
-    })
+    }
     this.layer=gl.createTexture()
     gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,this.layer)
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
@@ -1945,14 +2191,91 @@ class BowlGL {
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image)
     return image
   }
-  setSky(image){
-    // Only the central vista changes with the time and selected place.
+  // An empty picture on this unit to draw into.
+  canvas(unit,width,height,wrap=this.gl.CLAMP_TO_EDGE){
+    const gl=this.gl,tex=gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+    return Object.assign(tex,{width,height})
+  }
+  // Fill a picture with a full-screen pass and derive its smaller copies.
+  fill(tex,unit,name,uniforms){
     const gl=this.gl
-    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.atlas[2])
-    this.uploadImage(image)
+    gl.bindFramebuffer(gl.FRAMEBUFFER,this.background)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0)
+    gl.viewport(0,0,tex.width,tex.height)
+    this.draw(name,uniforms,'deck')
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex)
     gl.generateMipmap(gl.TEXTURE_2D)
   }
-  program(name){
+  // The central vista on unit 2 lies `turn` of the way between the pictures
+  // of two hours. After a change of mind it departs from what was on the
+  // screen, see holdSky, and `part` leads from there to the new sky.
+  blendSky(from,to,turn,part=1){
+    if(from===to)turn=1
+    const gl=this.gl,last=this.sky
+    if(last&&last.from===from&&last.to===to&&last.turn===turn&&last.part===part)return
+    if(last&&last.to!==to){
+      gl.deleteTexture(this.atlas[2]);this.atlas[2]=null
+    }
+    this.sky={from,to,turn,part}
+    const used=turn<1?[from,to]:[to]
+    for(const [image,tex] of this.skies)if(!used.includes(image)){
+      gl.deleteTexture(tex);this.skies.delete(image)
+    }
+    for(const image of used)if(!this.skies.has(image)){
+      const tex=gl.createTexture()
+      gl.activeTexture(gl.TEXTURE18);gl.bindTexture(gl.TEXTURE_2D,tex)
+      const {width,height}=this.uploadImage(image)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+      for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
+      this.skies.set(image,Object.assign(tex,{width,height}))
+    }
+    const later=this.skies.get(to),earlier=this.skies.get(from)||later
+    this.atlas[2]??=this.canvas(2,later.width,later.height)
+    const units=[earlier,later,this.before||later]
+    for(const [i,tex] of units.entries()){
+      gl.activeTexture(gl.TEXTURE18+i);gl.bindTexture(gl.TEXTURE_2D,tex)
+    }
+    const id=this.identity??=matrix().elements
+    this.fill(this.atlas[2],2,'blend',{view:id,model:id,optics:[0,0,0,0],earlier:18,later:19,before:20,turn,part})
+    this.distance=null
+    // On the plateau of a named hour the finished copy is all that is needed.
+    if(part===1){
+      if(this.before)gl.deleteTexture(this.before)
+      this.before=null
+      if(turn===1){
+        gl.deleteTexture(later);this.skies.clear()
+      }
+    }
+  }
+  // Remember the present sky as the start of a passage to another one.
+  holdSky(){
+    if(this.before)this.gl.deleteTexture(this.before)
+    this.before=this.atlas[2]
+    this.atlas[2]=this.sky=null
+  }
+  // Everything beyond the lake that stands still while the light does: the
+  // open sky, the range and the wooded slopes. The view and the reflection in
+  // the bowls both read these two charts.
+  paintFar(u){
+    const {valley,day,twilight}=u,last=this.distance
+    if(last&&last.valley===valley&&last.day===day&&last.twilight===twilight)return
+    const gl=this.gl,width=Math.min(4096,this.textureLimit),height=width*3/16
+    this.atlas[16]??=this.canvas(16,width,height,gl.REPEAT)
+    this.atlas[17]??=this.canvas(17,width,height)
+    const own=Object.assign(Object.create(u),{lod:Math.log2(1080*2*Math.PI/width)})
+    for(const slopes of [0,1]){
+      own.slopes=slopes
+      this.fill(this.atlas[16+slopes],16+slopes,'far',own)
+    }
+    this.distance={valley,day,twilight}
+  }
+  compile(name){
     const gl=this.gl,p=gl.createProgram()
     const vertex={liquid:shaders.surface,drops:shaders.particles,canopy:shaders.branches,gliders:shaders.flight,votive:shaders.pennant}[name]||shaders.vertex
     for(const [kind,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,shaders[name]]]){
@@ -1960,6 +2283,10 @@ class BowlGL {
       gl.shaderSource(s,src);gl.compileShader(s);gl.attachShader(p,s);gl.deleteShader(s)
     }
     gl.linkProgram(p)
+    return p
+  }
+  program(name,p){
+    const gl=this.gl
     if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(name+': '+gl.getProgramInfoLog(p))
     const slots=[]
     for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){
@@ -1987,7 +2314,7 @@ class BowlGL {
     buffer(gl.ELEMENT_ARRAY_BUFFER,geometry.index.array)
     return {vao,count:geometry.index.count,cloth:geometry.cloth,updates}
   }
-  draw(name,u,mesh=name){
+  draw(name,u,mesh=name,copies=0){
     const gl=this.gl,{p,slots}=this.programs[name],{vao,count,cloth,updates}=this.meshes[mesh]
     gl.useProgram(p);gl.bindVertexArray(vao)
     if(cloth?.advance(u.wind)){
@@ -2012,11 +2339,13 @@ class BowlGL {
       gl.enable(gl.BLEND)
       gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
     }
-    gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0)
+    if(copies)gl.drawElementsInstanced(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0,copies)
+    else gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0)
     if(blended)gl.disable(gl.BLEND)
   }
   render(frame){
     const gl=this.gl
+    if(frame.trees)this.paintFar(frame.deck)
     gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight)
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
     // Only the wood, rug and contact shadows are baked. A transparent
@@ -2028,9 +2357,9 @@ class BowlGL {
       if(w!==this.layerW||h!==this.layerH){
         gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,this.layer)
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
-        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.layer,0)
         this.layerW=w;this.layerH=h
       }
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.layer,0)
       this.draw('deck',frame.deck)
       gl.bindFramebuffer(gl.FRAMEBUFFER,null)
       this.lastView=frame.layout
@@ -2110,9 +2439,11 @@ function headCamera(w,h,cx,aimY,radius,seat,tilt,yaw,zoom=1,lens=distance,offset
     function depth(p){
       return p.dot(forward)-localEye.dot(forward)
     }
-    function point(p){
-      const v=p.clone().sub(localEye),z=depth(p),x=v.dot(right)
-      return [cx+x*focal/z,cy+v.dot(down)*focal/z]
+    const sideways=localEye.dot(right),below=localEye.dot(down)
+    function point(p,out=[0,0]){
+      const k=focal/depth(p)
+      out[0]=cx+(p.dot(right)-sideways)*k;out[1]=cy+(p.dot(down)-below)*k
+      return out
     }
     const centre=vec(0,1,0)
     const z=depth(centre)
@@ -2165,17 +2496,26 @@ function wallClearance(height, outward, up) {
   }
   return distance
 }
-function stickPose(p, s, compact) {
+// The mallet is placed on every frame. These are the intermediate steps of
+// that sum, they mean nothing between two calls.
+const up = vec(0, 1, 0), upright = new THREE.Quaternion()
+const scratch = {radial:vec(), tangent:vec(), grip:vec(), shaft:vec(), lean:vec(), at:vec(), eye:vec(), q:new THREE.Quaternion(),
+  roll:new THREE.Quaternion(), rotation:new THREE.Quaternion(), size:vec(1, 1, 1)}
+const newPose = () => ({position:vec(), q:new THREE.Quaternion()})
+const departure = newPose()
+// A rod in the hand of one player. Whoever keeps it can fill it again.
+const newRod = () => ({...newPose(), matrix:matrix(), tip:vec(), end:vec()})
+function stickPose(p, s, compact, {position, q}) {
   const {rest, lift, angle, wrist, gap, recoil} = p
-  const up = vec(0, 1, 0), radial = vec(Math.cos(angle), 0, Math.sin(angle))
-  const tangent = vec(-radial.z, 0, radial.x)
+  const radial = scratch.radial.set(Math.cos(angle), 0, Math.sin(angle))
+  const tangent = scratch.tangent.set(-radial.z, 0, radial.x)
   // A right-handed grip: the elbow stays on the player's side of the
   // bowl. On the far arc the arm reaches out while the wrist tilts in.
   // The lean varies continuously with reach, even when turning around.
   const reachAcross = .5 - radial.z*.5
   const high = ease(clip((s.seat - 47) / 36))
   const lateral = .42 + .14*reachAcross
-  const grip = vec(lateral,1,.31 + .5*reachAcross*reachAcross + .41*high)
+  const grip = scratch.grip.set(lateral,1,.31 + .5*reachAcross*reachAcross + .41*high)
     .addScaledVector(tangent,.19*wrist)
     .addScaledVector(radial,.055 + recoil*.68 + gap*.16)
   grip.x -= radial.x*.125
@@ -2195,20 +2535,19 @@ function stickPose(p, s, compact) {
   const rollAside = Math.exp(-(((grip.z-sightZ)/.47)**2))
   grip.x += rollAside * Math.max(0,sightX + .49 - grip.x)
   grip.normalize()
-  const q = new THREE.Quaternion().setFromUnitVectors(up, vec(rest.dx, 0, rest.dz))
-  q.slerp(new THREE.Quaternion().setFromUnitVectors(up, grip), lift + .46 * lift * (1 - lift))
-  const shaft = up.clone().applyQuaternion(q)
+  q.setFromUnitVectors(up, scratch.shaft.set(rest.dx, 0, rest.dz))
+  q.slerp(scratch.q.setFromUnitVectors(up, grip), lift + .46 * lift * (1 - lift))
+  const shaft = scratch.shaft.copy(up).applyQuaternion(q)
   const height = .111 + pivot * shaft.y + .556 * ease(lift) +
     lift * (.011 * radial.z + .021 * wrist * radial.x + gap * .18 + recoil * .48)
   const wall = wallClearance(height, shaft.dot(radial), shaft.y)
   const blend = ease(lift)
   const reach = mix(rest.radius, wall + gap + recoil, blend) + .16 * lift * (1 - lift)
-  const contact = radial.clone().multiplyScalar(Math.max(wall, reach))
-  contact.y = height
-  const position = contact.addScaledVector(shaft, -pivot)
+  position.copy(radial).multiplyScalar(Math.max(wall, reach))
+  position.y = height
+  position.addScaledVector(shaft, -pivot)
   const roll = lift * (.19 * radial.x + .24 * wrist)
-  q.multiply(new THREE.Quaternion().setFromAxisAngle(up, roll))
-  return {position, q}
+  q.multiply(scratch.roll.setFromAxisAngle(up, roll))
 }
 // A fraction along the projected shaft is not the same fraction along
 // the wood. Recover the material point once, on pointer down.
@@ -2220,7 +2559,8 @@ function gripPoint({rod,view,r}, drag) {
   const point = rod.tip.clone().lerp(rod.end,drag.wood)
   const [x,y] = view.point(point)
   drag.anchor ??= [x-r*drag.baseX,y-r*drag.baseY]
-  return {point, view, along:.103+1.407*drag.wood, q:rod.q,
+  // The rod itself moves on, the hold keeps its first direction.
+  return {point, view, along:.103+1.407*drag.wood, q:rod.q.clone(),
     baseX:(x-drag.anchor[0])/r, baseY:(y-drag.anchor[1])/r,
     dx:0, dy:0, trailX:0, trailY:0, blend:0}
 }
@@ -2229,58 +2569,56 @@ function holdRod(position,q,grip) {
   const lift = ease(clip(Math.hypot(dx,dy)/.65))
   // Let the wrist tip the wood up a little on pickup. The fingers stay
   // fixed while the heavier padded end pivots around them.
-  const rotation = grip.q.clone().slerp(new THREE.Quaternion(),.19*lift)
-  const shaft = vec(0,1,0).applyQuaternion(rotation)
+  const rotation = scratch.rotation.copy(grip.q).slerp(upright,.19*lift)
+  const shaft = scratch.shaft.copy(up).applyQuaternion(rotation)
   // Only the head trails the hand. Limit the tilt on a fast reversal.
   const trail = view.slide(dx-grip.trailX,dy-grip.trailY,point).clampLength(0,.16)
-  const lean = shaft.clone().addScaledVector(trail,.52)
+  const lean = scratch.lean.copy(shaft).addScaledVector(trail,.52)
   lean.y = Math.max(0,lean.y)
   lean.normalize()
-  rotation.premultiply(new THREE.Quaternion().setFromUnitVectors(shaft,lean))
-  const at = point.clone().add(view.slide(dx,dy,point))
+  rotation.premultiply(scratch.q.setFromUnitVectors(shaft,lean))
+  const at = scratch.at.copy(point).add(view.slide(dx,dy,point))
   // Drawing down towards the player would push the pad through the mat.
   // Come closer on the same viewing ray, preserving the screen position.
   const floor = .111 + lean.y*along + .075*lift
-  const eye = vec(...view.eye)
+  const eye = scratch.eye.fromArray(view.eye)
   if (at.y < floor && eye.y > floor) at.lerp(eye,(floor-at.y)/(eye.y-at.y))
   at.addScaledVector(lean,-along)
   position.lerp(at,1-blend)
   q.slerp(rotation,1-blend)
 }
-function striker(p, s, compact) {
-  const {position, q} = stickPose(p, s, compact)
-  const up = vec(0, 1, 0)
+function striker(p, s, compact, rod = newRod()) {
+  const {position, q, matrix:model} = rod
+  stickPose(p, s, compact, rod)
   if (p.flight) {
     const {from, progress} = p.flight
     // Continue a pickup into a reach across the opening when the pointer
     // moves on. Avoid changing the arc's direction at the angle seam.
     const crossing = Math.max(p.flight.crossing, ease(clip((Math.abs(wrapAngle(p.angle-from.angle))-.72)/.9)))
-    const start = stickPose(from, s, compact)
+    stickPose(from, s, compact, departure)
     const fraction = ease(progress)
     const over = ease(clip((progress - .285) / .495))
-    const height = mix(start.position.y, position.y, fraction)
+    const height = mix(departure.position.y, position.y, fraction)
     // Nearby placements follow the outside wall. For a large change of
     // bearing, lift clear of the lip before moving across the opening.
-    const a = Math.atan2(start.position.z, start.position.x)
+    const a = Math.atan2(departure.position.z, departure.position.x)
     const b = Math.atan2(position.z, position.x)
     const arc = a + wrapAngle(b - a) * fraction
-    const reach = mix(Math.hypot(start.position.x, start.position.z), Math.hypot(position.x, position.z), fraction)
+    const reach = mix(Math.hypot(departure.position.x, departure.position.z), Math.hypot(position.x, position.z), fraction)
       + .124 * Math.sin(progress * Math.PI)
-    position.x = mix(Math.cos(arc) * reach, mix(start.position.x, position.x, over), crossing)
-    position.z = mix(Math.sin(arc) * reach, mix(start.position.z, position.z, over), crossing)
+    position.x = mix(Math.cos(arc) * reach, mix(departure.position.x, position.x, over), crossing)
+    position.z = mix(Math.sin(arc) * reach, mix(departure.position.z, position.z, over), crossing)
     const arcHeight = Math.sin(progress*Math.PI)
     position.y = height + arcHeight*(.11 + 1.01*crossing)
     position.x += .072 * arcHeight*arcHeight * crossing
-    q.slerp(start.q, 1 - fraction)
+    q.slerp(departure.q, 1 - fraction)
   }
   if (p.carry) holdRod(position,q,p.carry)
-  const shaft = up.clone().applyQuaternion(q)
-  const model = matrix().compose(position, q, vec(1, 1, 1))
-  return {
-    model: model.elements, q,
-    tip: position.clone().addScaledVector(shaft, .103),
-    end: position.clone().addScaledVector(shaft, 1.51)
-  }
+  const shaft = scratch.shaft.copy(up).applyQuaternion(q)
+  model.compose(position, q, scratch.size)
+  rod.tip.copy(position).addScaledVector(shaft, .103)
+  rod.end.copy(position).addScaledVector(shaft, 1.51)
+  return rod
 }
 // A narrow portrait crop must still leave both ends of the resting mallet
 // on screen in the initial view.
@@ -2294,94 +2632,137 @@ function restHalfWidth(rest,tilt,lens){
   return Math.max(side(-pivot),side(1.598-pivot))+.17
 }
 // The low sill, trees and cord keep their world positions through a turn.
-function veranda(deck,camera){
+function veranda(deck,camera,out=matrix()){
   const y=1+camera.lens*Math.sin(seated*radians),z=camera.lens*Math.cos(seated*radians)
   const scale=(z+deck.rear)/15.4
   deck.side=15.4*scale
-  return matrix().makeScale(scale,scale,scale).setPosition(0,y-2.86*scale,z-4.4*scale).elements
+  return out.makeScale(scale,scale,scale).setPosition(0,y-2.86*scale,z-4.4*scale).elements
 }
-function sceneFrame(units,t,s,w,h){
-  const {day,light,twilight}=sunlight[s.place===2?'night':s.lightMode||currentLight(s.daytime)]
-  const common={jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,spurs:12,bark:13,ficus:14,lamps:7,wind:s.wind??0,air:s.air??.5,day,light,twilight,studioLight:+(s.place===2),
-    optics:s.camera.optics,valley:+(s.place===1),sunDir:skySource(s.place,day),
-    pixelCone:1/(s.camera.focal*(s.pixelRatio||1)),
-    time:(t*.001)%4096,quality:s.quality,tool:s.tool}
-  const id=matrix().elements
-  const deck={...common,layer:8,model:id,view:id,seats:Array(12).fill(0),starts:Array(12).fill(0),ends:Array(12).fill(0),
-    lod:Math.max(0,Math.log2(1080*common.pixelCone)),
-    size:[w,h],...s.camera.uniforms,optics:[0,0,0,0],rear:11.2}
-  const bowls=[]
+// Everything one frame hands to the shaders. Each list inherits from a wider
+// one: what all of the scene shares, then a bowl, then one part of the bowl.
+// The page keeps a single frame and fills it again, so nothing is left for the
+// garbage collector sixty times a second. Tests ask for a fresh one each time.
+const under=(base,own)=>Object.assign(Object.create(base),own)
+class Frame{
+  constructor(){
+    const id=matrix().elements,weave=5,layer=8
+    const common=this.common={jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,
+      spurs:12,bark:13,ficus:14,lamps:7,vista:16,forest:17,sunDir:[0,0,0]}
+    this.deck=under(common,{layer,model:id,view:id,size:[0,0],matSize:[0,0],optics:[0,0,0,0],
+      seats:Array(12).fill(0),starts:Array(12).fill(0),ends:Array(12).fill(0)})
+    const structure=this.structure=under(common)
+    this.cord=matrix()
+    this.trees=under(structure,{layer,model:this.cord.elements})
+    this.flags=under(structure,{weave,model:this.cord.elements})
+    this.votive=under(structure,{layer,weave,model:id})
+    this.flight=under(structure,{layer,model:id})
+    this.bowls=[];this.sets=[]
+  }
+  // The parts of one bowl in the order they are drawn.
+  set(j){
+    if(this.sets[j])return this.sets[j]
+    const place=()=>{const m=matrix();return [m,m.elements]}
+    const [level,surface]=place(),[foot,jet]=place(),rod=newRod()
+    const all=under(this.common,{model:matrix().elements,tint:finishes[j],tip:[0,0,0],handle:[0,0,0],
+      knocks:Array(12).fill(0),pourPoint:[-.28,-.1],spray:null})
+    return this.sets[j]={all,rod,level,foot,stick:[[0,0],[0,0]],queue:[],
+      wave:{energy:0,antinode:0,contrast:0,fill:0,water:0,wet:0,pour:all.pourPoint},
+      fabric:['fabric',all],metal:['metal',all],liquid:['liquid',under(all,{model:surface})],
+      stream:['drops',under(all,{jet:1,model:jet}),'stream'],drops:['drops',all,'drops',0],
+      mallet:['mallet',under(all,{model:rod.matrix.elements,shown:1})]}
+  }
+}
+function sceneFrame(units,t,s,w,h,frame=new Frame()){
+  const dark=s.place===2,{common,deck,structure,bowls}=frame
+  const {day,light,twilight}=dark?sunlight.night:s.daylight||sunlight[s.lightMode||currentLight(s.daytime)]
+  const time=(t*.001)%4096,pixelCone=1/(s.camera.focal*(s.pixelRatio||1))
+  Object.assign(common,{wind:s.wind??0,air:s.air??.5,day,light,twilight,studioLight:+dark,
+    optics:s.camera.optics,valley:+(s.place===1),pixelCone,time,quality:s.quality,tool:s.tool})
+  skySource(s.place,day,common.sunDir)
+  Object.assign(deck,s.camera.uniforms,{lod:Math.max(0,Math.log2(1080*pixelCone)),rear:11.2})
+  deck.size[0]=w;deck.size[1]=h
+  for(const list of [deck.seats,deck.starts,deck.ends])list.fill(0)
+  bowls.length=0
   for(const u of units){
     const {view,place}=u.geom
     const compact=w<h*1.13
-    const j=u.i,i=j*4
+    const j=u.i,i=j*4,set=frame.set(j),{all,rod,wave,queue}=set
     if(!u.pose.rest)u.pose.advance(t,s.multi?ensembleRest:compact?narrowRest:wideRest)
-    const shown=s.multi?u.pose.shown:1,active=shown>0
-    const rod=striker(u.pose,s,compact)
-    u.geom.rod=rod
-    u.geom.stick=shown>.3&&view.depth(rod.tip)>0&&view.depth(rod.end)>0?[view.point(rod.tip),view.point(rod.end)]:null
+    const shown=s.multi?u.pose.shown:1
+    u.geom.rod=striker(u.pose,s,compact,rod)
+    const visible=shown>.3&&view.depth(rod.tip)>0&&view.depth(rod.end)>0
+    if(visible){view.point(rod.tip,set.stick[0]);view.point(rod.end,set.stick[1])}
+    u.geom.stick=visible?set.stick:null
     const [cx,cz,scale]=place
-    deck.seats.splice(i,4,cx,cz,scale,1)
+    deck.seats[i]=cx;deck.seats[i+1]=cz;deck.seats[i+2]=scale;deck.seats[i+3]=1
     deck.rear=Math.max(deck.rear,1.38*scale-cz)
-    for(const [point,list] of [[rod.tip,deck.starts],[rod.end,deck.ends]]){
-      list.splice(i,4,cx+point.x*scale,cz+point.z*scale,point.y,shown)
+    for(let end=0;end<2;end++){
+      const point=end?rod.end:rod.tip,list=end?deck.ends:deck.starts
+      list[i]=cx+point.x*scale;list[i+1]=cz+point.z*scale;list[i+2]=point.y;list[i+3]=shown
+      point.toArray(end?all.handle:all.tip)
     }
-    const energy=u.level(t),water=waterY(s.fill),wet=wetRadius(water)
-    const knocks=[]
+    // The bowl is asked once for the whole state of its wave.
+    const heard=u.sound?.(t)
+    const energy=wave.energy=heard?clip(heard.level):u.level(t)
+    wave.antinode=heard?.antinode??0;wave.contrast=heard?.contrast??0
+    const water=wave.water=waterY(s.fill),wet=wave.wet=wetRadius(water)
+    wave.fill=s.fill
     for(let k=0;k<3;k++){
-      const hit=u.ripples.at(-1-k)
-      if(hit)knocks.push(Math.cos(hit.a)*.85*wet,Math.sin(hit.a)*.85*wet,(t-hit.t)/1000,hit.v)
-      else knocks.push(0,0,10,0)
+      const hit=u.ripples.at(-1-k),n=4*k
+      all.knocks[n]=hit?Math.cos(hit.a)*.85*wet:0
+      all.knocks[n+1]=hit?Math.sin(hit.a)*.85*wet:0
+      all.knocks[n+2]=hit?(t-hit.t)/1000:10
+      all.knocks[n+3]=hit?hit.v:0
     }
-    const phase=common.time*(4.5+j*.75)+j
-    const uniforms={...common,eye:view.eye,view:view.view,tip:rod.tip.toArray(),handle:rod.end.toArray(),
-      model:id,tint:finishes[j],energy,water:water,phase,wetRadius:wet,knocks,flow:s.flow,pourPoint:[-.28,-.1]}
-    const queue=[['fabric',uniforms],['metal',uniforms]]
+    const spray=u.spray??=new Spray()
+    Object.assign(all,{eye:view.eye,view:view.view,energy,water,wetRadius:wet,phase:time*(4.5+j*.75)+j,flow:s.flow,
+      antinode:wave.antinode,contrast:wave.contrast,contact:heard?.contact??0,spray:spray.drops})
+    queue.length=0
+    queue.push(set.fabric,set.metal)
+    const airborne=set.drops[3]=spray.step(t,wave,s.fill>.002?s.flow:0,s.quality)
     if(s.fill>.002){
-      queue.push(['liquid',{...uniforms,model:matrix().makeScale(wet,1,wet).setPosition(0,water,0).elements}])
+      set.level.makeScale(wet,1,wet).setPosition(0,water,0)
+      queue.push(set.liquid)
       if(s.flow>.015){
-        queue.push(['drops',{...uniforms,jet:1,model:matrix().makeScale(s.flow,1,s.flow).setPosition(-.28,water,-.1).elements},'stream'])
+        set.foot.makeScale(s.flow,1,s.flow).setPosition(all.pourPoint[0],water,all.pourPoint[1])
+        queue.push(set.stream)
       }
-      if(energy>.54||s.flow>.12){
-        const power=clip(Math.max(0,energy-.54)*2+s.flow)
-        for(let k=0;k<(s.quality>.65?13:5);k++){
-          const f=(common.time*(1.91+k*.063)+k*.43)%1
-          const a=k*1.62+Math.floor((common.time*(1.91+k*.063)+k*.43)%23)*.27
-          const d=power*(.009+.004*Math.sin(k*31))
-          const radius=s.flow>.12?.2*f:wet*(.93-.29*f)
-          const model=matrix().makeScale(d,d*1.3,d).setPosition(
-            Math.cos(a)*radius+(s.flow>.12?-.28:0),
-            water+4*f*(1-f)*power*(.16+.14*Math.cos(32*k)),
-            Math.sin(a)*radius+(s.flow>.12?-.1:0))
-          queue.push(['drops',{...uniforms,model:model.elements}])
-        }
-      }
+      if(airborne)queue.push(set.drops)
     }
-    if(active)queue.push(['mallet',{...uniforms,model:rod.model,shown}])
+    if(shown>0){
+      set.mallet[1].shown=shown
+      queue.push(set.mallet)
+    }
     bowls.push(queue)
   }
-  const span=[2.56,1.71]
-  if(s.multi)for(let i=0;i<units.length;i++){
-    const [x,z,r]=deck.seats.slice(4*i,4*i+3)
+  const span=deck.matSize
+  span[0]=2.56;span[1]=1.71
+  if(s.multi)for(let i=0;i<4*units.length;i+=4){
+    const x=deck.seats[i],z=deck.seats[i+1],r=deck.seats[i+2]
     span[0]=Math.max(span[0],Math.abs(x)+1.32*r)
     span[1]=Math.max(span[1],Math.abs(z+.17)*1.36+1.6*r)
   }
-  deck.matSize=span
   deck.rear=Math.max(deck.rear,span[1]+1.9)
-  const cord=veranda(deck,s.camera)
-  const structure={...common,view:s.camera.projection}
-  const flags=s.place!==2&&!s.multi&&s.seat!==overhead?
-    {...structure,time:s.wind??0,model:cord,weave:5}:null
-  const trees=s.place===2?null:{...structure,model:cord,layer:8}
-  const votive=trees?{...structure,model:id,layer:8,weave:5}:null
-  const flight=trees&&day>.35&&s.motion?{...structure,model:id,layer:8}:null
-  return {deck,trees,votive,flight,flags,bowls,layout:s}
+  veranda(deck,s.camera,frame.cord)
+  structure.view=s.camera.projection
+  frame.flags.time=s.wind??0
+  // The birds go to sleep at sunset and disappear against a darker sky.
+  frame.flight.shown=smoothstep(.35,.46,day)
+  return {deck,trees:dark?null:frame.trees,votive:dark?null:frame.votive,
+    flight:!dark&&day>.35&&s.motion?frame.flight:null,
+    flags:!dark&&!s.multi&&s.seat!==overhead?frame.flags:null,bowls,layout:s}
 }
 ;
 // A display may refresh at 30 Hz to save power. Frames are then a steady 33 ms
 // apart with little work in each. Give up detail only below about 24 frames
 // a second, or when drawing itself takes most of a long frame.
 const overloaded=(dt,renderMs)=>dt>42||dt>29&&renderMs>22
+// Enough pixels for a sharp rim on a dense display. Slower devices step down
+// from here by themselves.
+const mostPixels=4500000
+// How long the light takes to follow a choice in the menu, in ms, and how long
+// to wait for a lost WebGL context while somebody is looking.
+const lightTurn=1200,patience=4000
 // Static views use the same models rendered from two camera positions. A
 // projected clip keeps the water behind the lip even when the level is low.
 class StillView{
@@ -2435,11 +2816,11 @@ class StillView{
     }
     g.save();g.beginPath();g.ellipse(...ellipse(.962,.992),0,0,2*Math.PI);g.clip()
     const energy=clip(u.level(t)+s.flow*.7)
-    if(s.fill>.002)this.surface(t,s,u.i,energy,ellipse(a.wetRadius,a.water))
+    if(s.fill>.002)this.surface(t,s,u.i,energy,a,ellipse(a.wetRadius,a.water))
     g.restore()
     if(s.fill>.002)this.drops(view,r,t,s,a,energy)
   }
-  surface(t,s,i,e,[x,cy,R,ry]){
+  surface(t,s,i,e,{antinode,contrast},[x,cy,R,ry]){
     const id=s.place===2?'water2':s.elevation>68?'waterTop':
       s.lightMode==='night'||s.lightMode==='dusk'?'water0':s.lightMode==='day'?'waterDay':'water1'
     const g=this.g,water=this.art[id]||this.art.water1
@@ -2463,7 +2844,7 @@ class StillView{
         g.beginPath()
         for(let k=0;k<=96;k++){
           const ph=k*Math.PI/48
-          const rr=v*(1+.064*e*Math.cos(4*ph+v*8)*Math.cos(t*.006))
+          const rr=v*(1+.064*e*contrast*Math.cos(4*(ph-antinode))*Math.cos(t*.006-v*8))
           g.lineTo(rr*Math.cos(ph),rr*Math.sin(ph))
         }
         g.strokeStyle='rgba(255,234,199,'+(e*v*.24)+')';g.stroke()
@@ -2516,6 +2897,8 @@ class Terrace {
     this.last=0;this.pressure=0;this.renderMs=0;this.quality=1;this.wind=0
     this.art={}
     this.ready=false
+    this.hour=null;this.losses=[];this.attempt=0
+    this.frame=new Frame()
   }
   async loadArt(names){
     await Promise.all(names.map(async name=>{
@@ -2525,46 +2908,110 @@ class Terrace {
       })
     }))
   }
-  updateSky(){
-    const mode=currentLight(settings.daytime)
-    if(document.body.dataset.light!==mode){
-      document.body.dataset.light=mode
-      const light=sunlight[mode]
+  // The light of this moment. By the clock it changes a little every few
+  // seconds. A choice in the menu, or a page that wakes up at another time of
+  // the day, gets there in about a second from whatever is on the screen.
+  daylight(t){
+    const goal=lightAt(settings.daytime),{place,daytime}=settings,{style,dataset}=document.body
+    if(dataset.light!==goal.mode){
+      dataset.light=goal.mode
       for(const [i,id] of ['lake','garden'].entries())
-        document.body.style.setProperty('--'+id,'url('+bowlArt[light.sky[i]]+')')
+        style.setProperty('--'+id,'url('+bowlArt[sunlight[goal.mode].sky[i]]+')')
     }
-    if(!this.ready||this.still||settings.place===2)return mode
-    const id=sunlight[mode].sky[settings.place]
-    if(!this.art[id]){
-      this.loadArt([id]).then(layout).catch(()=>{delete this.art[id]})
-    }else if(this.art[id].naturalWidth && this.art.sky!==this.art[id]){
-      this.art.sky=this.art[id]
-      this.backend.setSky(this.art.sky)
+    if(!this.ready||this.still||place===2){
+      this.hour=null
+      return goal
     }
-    return mode
+    const skies=[goal.from,goal.to].map(name=>sunlight[name].sky[place])
+    if(!skies.every(id=>this.art[id]?.naturalWidth)){
+      const missing=skies.filter((id,i)=>!this.art[id]&&skies.indexOf(id)===i)
+      if(missing.length)this.loadArt(missing).then(layout).catch(()=>{for(const id of missing)delete this.art[id]})
+      // The present light stays until the picture for the next one is here.
+      return this.hour?.place===place?this.hour.now:goal
+    }
+    let h=this.hour
+    if(!h||h.place!==place||reduce)h=this.hour={place,daytime,now:goal,since:null}
+    else{
+      const way=Math.abs(goal.day-h.now.day)+Math.abs(goal.twilight-h.now.twilight)
+      if(way>(h.daytime!==daytime?.004:h.since==null?.1:Infinity)){
+        this.backend.holdSky()
+        h.past=h.now;h.since=t
+      }
+      h.daytime=daytime
+    }
+    // Thirty steps a second are enough for a slow change, and every other
+    // frame is spared the painting of the distance.
+    const part=h.since==null?1:ease(Math.floor(36*clip((t-h.since)/lightTurn))/36)
+    if(part===1)h.since=null
+    h.now=part<1?{...goal,...mixLight(h.past,goal,part)}:goal
+    this.backend.blendSky(...skies.map(id=>this.art[id]),goal.turn,part)
+    return h.now
+  }
+  get turning(){return this.hour?.since!=null}
+  // Has the clock moved on since the last picture?
+  get late(){
+    const now=this.hour?.now,goal=now&&lightAt(settings.daytime)
+    return !!now&&(goal.day!==now.day||goal.twilight!==now.twilight)
   }
   async init(){
-    const id=sunlight[currentLight(settings.daytime)].sky[settings.place]||'lake'
-    await this.loadArt([id,'gompa','chorten','range','spurs','bark','ficus','walnut','craft','prayer','cedar','khaden'])
-    this.art.sky=this.art[id]
+    const {from,to}=lightAt(settings.daytime)
+    const skies=new Set([from,to].map(name=>sunlight[name].sky[settings.place]||'lake'))
+    await this.loadArt([...skies,'gompa','chorten','range','spurs','bark','ficus','walnut','craft','prayer','cedar','khaden'])
     const canvas=this.canvas
-    try{
-      const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})
-      if(!gl)throw Error('WebGL 2 unavailable')
-      this.backend=new BowlGL(gl,this.art)
+    const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})
+    if(gl){
       canvas.addEventListener('webglcontextlost',e=>{
+        // Without this the browser would never offer the context again.
         e.preventDefault()
-        if(this.canvas===canvas)this.useStill()
+        if(this.canvas===canvas)this.lose()
       })
+      canvas.addEventListener('webglcontextrestored',()=>{
+        if(this.canvas===canvas&&!this.leaving)this.start(gl)
+      })
+    }
+    await this.start(gl)
+  }
+  // Build everything from scratch for a new or a returned context.
+  async start(gl){
+    const attempt=++this.attempt
+    clearTimeout(this.waiting)
+    try{
+      if(!gl)throw Error('WebGL 2 unavailable')
+      const backend=await new BowlGL(gl).open(this.art)
+      if(attempt!==this.attempt)return
+      if(gl.isContextLost())throw Error('WebGL context lost')
+      this.backend=backend
       document.body.dataset.renderer='webgl'
+      this.hour=null;this.ready=true
+      layout();this.paint(performance.now());wake()
     }catch(error){
+      // A context that has just been lost again may still come back.
+      if(attempt!==this.attempt||gl?.isContextLost())return
       console.info('Canvas 2D:',error.message)
       await this.useStill()
     }
-    this.ready=true;layout();this.paint(performance.now());wake()
+  }
+  // Sleep, a driver update or a hungry neighbour can take the context away.
+  // The browser usually returns it within moments. Until then the page shows
+  // its plain background and the music goes on. The prepared views take over
+  // only if the context stays away or keeps breaking.
+  lose(){
+    const now=performance.now()
+    this.losses=[...this.losses.filter(t=>now-t<60000),now]
+    this.attempt++
+    this.ready=false;this.backend=null
+    delete document.body.dataset.renderer
+    if(this.losses.length>3)this.useStill()
+    else this.await()
+  }
+  await(){
+    clearTimeout(this.waiting)
+    this.waiting=setTimeout(()=>document.hidden?this.await():this.useStill(),patience)
   }
   async useStill(){
-    this.ready=false
+    if(this.leaving)return
+    this.leaving=true;this.ready=false;this.hour=null
+    clearTimeout(this.waiting)
     await this.loadArt(Object.keys(bowlArt).filter(name=>/^(bronze|top|stick|water|garland)/.test(name)))
     for(const name of ['khaden','cedar'])document.body.style.setProperty('--'+name,'url('+bowlArt[name]+')')
     const next=this.canvas.cloneNode(false)
@@ -2578,7 +3025,7 @@ class Terrace {
   }
   resize(w,h){
     const limit=this.backend?.textureLimit??Infinity
-    const ratio=Math.min(devicePixelRatio||1,this.still?1.5:2,Math.sqrt(2500000/(w*h)),limit/Math.max(w,h))*this.quality
+    const ratio=Math.min(devicePixelRatio||1,this.still?1.5:2,Math.sqrt(mostPixels/(w*h)),limit/Math.max(w,h))*this.quality
     if(this.canvas.width!==Math.round(w*ratio)||this.canvas.height!==Math.round(h*ratio)){
       this.canvas.width=Math.round(w*ratio);this.canvas.height=Math.round(h*ratio)
     }
@@ -2596,7 +3043,8 @@ class Terrace {
     const angle=this.still&&settings.seat!==overhead?21:settings.seat
     const seat=angle*radians,tilt=this.still?seat:elevation*radians
     const edge=settings.place===2?0:tableEdge(settings.seat,single,stack)
-    this.state={...settings,lightMode:this.updateSky(),tilt,yaw,edge,elevation,quality:this.quality,fill:this.fill,flow:this.flow,multi:!single,cinematic}
+    const daylight=this.daylight(t)
+    this.state={...settings,daylight,lightMode:daylight.mode,tilt,yaw,edge,elevation,quality:this.quality,fill:this.fill,flow:this.flow,multi:!single,cinematic}
     this.resize(w,h)
     this.state.pixelRatio=this.canvas.width/w
     const bg=$('horizon'),bgW=Math.max(w*1.02,h*edge*3.03)
@@ -2718,11 +3166,12 @@ class Terrace {
     // Restore full detail after a gesture. Deliberately spaced quiet
     // frames are not evidence of GPU pressure.
     const playing=moved||this.running||units.some(u=>u.pose.needsFrame||u.ringing(t))
-    let reframe=moved||this.state.cinematic
+    const turning=this.turning
+    let reframe=moved||this.state.cinematic||turning
     if(this.wasPlaying&&!playing&&this.quality<1&&!this.still){
       this.quality=1;this.pressure=0
       reframe=true
-    }else if(this.wasPlaying&&playing&&dt>0&&t-this.last<500&&!this.still){
+    }else if(this.wasPlaying&&playing&&dt>0&&t-this.last<500&&!this.still&&!turning){
       // Hysteresis avoids resizing the buffer on an occasional long frame.
       this.pressure=clip(this.pressure+(overloaded(dt,this.renderMs)?1:-.38),0,16)
       if(this.pressure>=16&&this.quality>.61){
@@ -2740,13 +3189,13 @@ class Terrace {
       this.running=true
     }
     if(reframe)this.compose(t)
-    if(this.state.cinematic)this.running=true
+    if(this.state.cinematic||turning)this.running=true
     const s=this.state
     const horizon=s.camera.ray(this.w*.5,0)
     const outside=horizon.y>-.4*Math.hypot(horizon.x,horizon.z)
     this.animateLandscape(t,outside,this.running||moved||!!frame)
     s.fill=this.fill;s.flow=this.flow
-    const scene=sceneFrame(units,t,s,this.w,this.h)
+    const scene=sceneFrame(units,t,s,this.w,this.h,this.frame)
     const began=performance.now()
     this.backend.render(scene,units,t,s,this.w,this.h)
     this.renderMs=mix(this.renderMs,performance.now()-began,.2)

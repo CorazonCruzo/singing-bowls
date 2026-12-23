@@ -228,23 +228,16 @@ async function run() {
       console.log('OK index.html:', JSON.stringify(info))
 
       if (shotsDir) {
-        const combos = [
-          ['lake-night', 0, 'night'],
-          ['lake-dawn', 0, 'dawn'],
-          ['lake-day', 0, 'day'],
-          ['lake-sunset', 0, 'sunset'],
-          ['lake-dusk', 0, 'dusk'],
-          ['annapurna-dawn', 1, 'dawn'],
-          ['annapurna-day', 1, 'day'],
-          ['annapurna-night', 1, 'night'],
-        ]
+        const combos = [['lake', 0], ['annapurna', 1], ['darkness', 2]].flatMap(([name, place]) =>
+          (place === 2 ? ['night'] : ['dawn', 'day', 'sunset', 'dusk', 'night']).map(light => [`${name}-${light}`, place, light]))
         for (const [name, place, light] of combos) {
           await tab.cdp.eval(`(async () => {
             settings.motion = false;
             space(${place});
             settings.daytime = ${JSON.stringify(light)};
             syncLighting();
-            await new Promise(r => setTimeout(r, 450));
+            // The light takes 1.2 s to get there.
+            await new Promise(r => setTimeout(r, 1800));
             layout();
             terrace.paint(performance.now());
           })()`)
@@ -563,6 +556,164 @@ async function run() {
       await cdp.eval('stop()')
       assert.deepEqual(tab.errors, [], 'comparison errors: ' + tab.errors.join('; '))
       console.log('OK compare-v1-v2.html: 5 scenes, switching, reveal')
+      await tab.close()
+    }
+
+    // 2f. Slice 3 on a real WebGL 2: the crest of the water, one call for the
+    // drops, the passage of the light and a context that is lost and returned
+    {
+      const tab = await openTab(chrome.wsUrl, `${base}/index.html`, 560, 420)
+      const { cdp } = tab
+      const until = async (code, what, tries = 200) => {
+        for (let i = 0; i < tries; i++) {
+          if (await cdp.eval(`!!(${code})`)) return
+          await sleep(50)
+        }
+        assert.fail(what + ': ' + code)
+      }
+      const apart = (a, b) => Math.abs(Math.atan2(Math.sin(4 * (a - b)), Math.cos(4 * (a - b)))) / 4
+      await until('terrace.ready&&units[0].geom', 'scene')
+      await cdp.eval('unlock();space(0);settings.motion=false;settings.daytime="day";syncLighting()')
+
+      // Run the vertex shader of the water over a circle of points and read
+      // the raised surface back.
+      await cdp.eval(`(() => {
+        const gl = document.createElement('canvas').getContext('webgl2'), p = gl.createProgram(), count = 720
+        for (const [kind, src] of [[gl.VERTEX_SHADER, shaders.surface], [gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float;out vec4 c;void main(){c=vec4(1.);}']]) {
+          const s = gl.createShader(kind); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s)
+        }
+        gl.transformFeedbackVaryings(p, ['P'], gl.SEPARATE_ATTRIBS); gl.linkProgram(p); gl.useProgram(p)
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
+        const points = new Float32Array(3 * count)
+        for (let i = 0; i < count; i++) points.set([.75 * Math.cos(i * 2 * Math.PI / count), 0, .75 * Math.sin(i * 2 * Math.PI / count)], 3 * i)
+        const place = gl.getAttribLocation(p, 'position'), out = gl.createBuffer()
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW)
+        gl.enableVertexAttribArray(place); gl.vertexAttribPointer(place, 3, gl.FLOAT, false, 0, 0)
+        gl.bindBuffer(gl.ARRAY_BUFFER, null)
+        gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, out); gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 12 * count, gl.STREAM_READ)
+        const at = name => gl.getUniformLocation(p, name), id = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]
+        globalThis.relief = u => {
+          gl.uniformMatrix4fv(at('model'), false, id); gl.uniformMatrix4fv(at('view'), false, id)
+          for (const k of ['time', 'energy', 'antinode', 'contrast']) gl.uniform1f(at(k), u[k])
+          gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, out)
+          gl.enable(gl.RASTERIZER_DISCARD); gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, count); gl.endTransformFeedback()
+          gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null); gl.bindBuffer(gl.ARRAY_BUFFER, out)
+          const y = new Float32Array(3 * count); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, y); gl.bindBuffer(gl.ARRAY_BUFFER, null)
+          const h = Array.from({length: count}, (_, i) => y[3 * i + 1]), top = Math.max(...h), low = Math.min(...h)
+          return {top, low, crest: h.indexOf(top) * 2 * Math.PI / count, node: h.indexOf(low) * 2 * Math.PI / count, error: gl.getError()}
+        }
+      })()`)
+      for (const angle of [0, .4, 1.1, 2.6, -2]) {
+        const seen = await cdp.eval(`(() => {
+          const now = performance.now()
+          units[0].damp(); units[0].strike(1, .9, ${angle}, now)
+          terrace.paint(now + 80); cancelAnimationFrame(frame); frame = 0
+          const {time, energy, antinode, contrast} = terrace.frame.sets[0].all
+          return {energy, contrast, antinode, ...relief({time, energy, antinode, contrast})}
+        })()`)
+        assert.equal(seen.error, 0)
+        assert(seen.energy > .3 && seen.top > .001 && seen.low < -.001, 'the water rises: ' + JSON.stringify(seen))
+        assert(apart(seen.crest, angle) < .05, `the water rises under the strike at ${angle}: ` + JSON.stringify(seen))
+        assert(apart(seen.node, angle + Math.PI / 4) < .05, 'and sinks between the crests')
+      }
+      const calm = await cdp.eval('relief({time:3,energy:1,antinode:.3,contrast:0})')
+      assert(calm.top - calm.low < 1e-6, 'a wave that runs around has no crest')
+
+      // The number of calls does not depend on the number of drops.
+      const calls = await cdp.eval(`(() => {
+        count(3)
+        for (const u of units) u.sound = () => ({level: .97, peak: 1, antinode: .4, contrast: 1, contact: 0})
+        layout()
+        const gl = terrace.backend.gl, seen = []
+        for (const name of ['drawElements', 'drawElementsInstanced']) {
+          const f = gl[name]
+          gl[name] = function(...a) { seen.push(a[4] || 0); return f.apply(gl, a) }
+        }
+        let t = performance.now()
+        for (let i = 0; i < 30; i++) { t += 16; terrace.paint(t) }
+        seen.length = 0
+        terrace.paint(t + 16)
+        const drops = units.map(u => u.spray.count)
+        delete gl.drawElements; delete gl.drawElementsInstanced
+        for (const u of units) delete u.sound
+        const error = gl.getError()
+        count(1)
+        return {all: seen.length, copies: seen.filter(Boolean), drops, error}
+      })()`)
+      assert.equal(calls.error, 0)
+      assert(calls.drops.every(n => n > 3), 'drops in the air: ' + calls.drops)
+      assert.deepEqual(calls.copies, calls.drops, 'one call for the drops of each bowl')
+      assert(calls.all <= 20, 'calls for three loud bowls: ' + calls.all)
+
+      // The light follows a choice in the menu without a jump.
+      await until('!terrace.turning', 'daylight')
+      const passage = await cdp.eval(`(async () => {
+        // Let the software renderer finish what it was asked for before.
+        const gl = terrace.backend.gl, seen = []
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+        $('daytime').value = 'dusk'; $('daytime').onchange({target: $('daytime')})
+        const start = performance.now()
+        while (performance.now() - start < 8000) {
+          await new Promise(requestAnimationFrame)
+          seen.push(terrace.state.daylight.day)
+          if (!terrace.turning && seen.at(-1) === sunlight.dusk.day) break
+        }
+        return {seen, ms: performance.now() - start, error: terrace.backend.gl.getError()}
+      })()`)
+      assert.equal(passage.error, 0)
+      assert(passage.ms > 1100, 'the passage takes its time: ' + passage.ms)
+      assert(passage.seen.filter(x => x > .24 && x < .99).length >= 3, 'there is a light in between: ' + passage.seen)
+      assert(passage.seen.every((x, i) => !i || x <= passage.seen[i - 1]), 'and no way back')
+
+      // Lose the context for real and get it back.
+      await cdp.eval(`(() => {
+        // The same moment painted twice gives the same picture.
+        globalThis.look = () => {
+          const gl = terrace.backend.gl, {width, height} = terrace.canvas, px = new Uint8Array(4 * width * height)
+          units[0].damp(); units[0].ripples = []; units[0].pose = new Mallet(); units[0].spray = null
+          terrace.wind = 7.3; terrace.quality = 1; terrace.moved = true; layout(); terrace.paint(61234)
+          cancelAnimationFrame(frame); frame = 0
+          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px)
+          return {px, error: gl.getError()}
+        }
+        globalThis.picture = look()
+        globalThis.painter = terrace.backend
+        globalThis.cut = painter.gl.getExtension('WEBGL_lose_context')
+        units[0].hit(1, 1)
+        cut.loseContext()
+      })()`)
+      await until('!terrace.ready&&!document.body.dataset.renderer', 'the page notices the loss')
+      assert(await cdp.eval('units[0].ringing(performance.now())&&!terrace.still'), 'the sound goes on, no other view yet')
+      await cdp.eval('cut.restoreContext()')
+      await until('terrace.ready&&document.body.dataset.renderer==="webgl"', 'WebGL is back', 400)
+      const back = await cdp.eval(`(() => {
+        const {px, error} = look()
+        let sum = 0, bright = 0
+        for (let i = 0; i < px.length; i++) { sum += Math.abs(px[i] - picture.px[i]); bright = Math.max(bright, i % 4 < 3 ? px[i] : 0) }
+        return {error, bright, difference: sum / px.length, fresh: terrace.backend !== painter, first: picture.error, still: terrace.still}
+      })()`)
+      assert.equal(back.error, 0)
+      assert(back.fresh && !back.still && back.bright > 120, JSON.stringify(back))
+      assert(back.difference < .5, 'the same picture as before the loss: ' + back.difference)
+      // Lost again in the middle of the repair.
+      await cdp.eval('cut.loseContext()')
+      await until('!terrace.ready', 'the second loss')
+      await cdp.eval(`new Promise(done => {
+        terrace.canvas.addEventListener('webglcontextrestored', () => setTimeout(() => { cut.loseContext(); done() }), {once: true})
+        cut.restoreContext()
+      })`)
+      await sleep(300)
+      assert(await cdp.eval('!terrace.ready&&!terrace.still'))
+      await cdp.eval('cut.restoreContext()')
+      await until('terrace.ready&&document.body.dataset.renderer==="webgl"', 'back after a broken repair', 400)
+      assert.equal(await cdp.eval('look().error'), 0)
+      // A context that never returns.
+      await cdp.eval('terrace.losses=[];cut.loseContext()')
+      await until('terrace.still&&terrace.ready&&document.body.dataset.renderer==="canvas"', 'the prepared views take over', 300)
+      await cdp.eval('layout();terrace.paint(performance.now())')
+      assert.deepEqual(tab.errors, [], 'slice 3 errors: ' + tab.errors.join('; '))
+      console.log(`OK slice 3: crest under the strike, ${calls.all} calls for three bowls with ${calls.drops.join('+')} drops, ` +
+        `passage ${passage.ms.toFixed(0)} ms, context lost and returned (difference ${back.difference.toFixed(3)} of 255), fallback`)
       await tab.close()
     }
 

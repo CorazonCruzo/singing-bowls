@@ -2,6 +2,12 @@
 // apart with little work in each. Give up detail only below about 24 frames
 // a second, or when drawing itself takes most of a long frame.
 const overloaded=(dt,renderMs)=>dt>42||dt>29&&renderMs>22
+// Enough pixels for a sharp rim on a dense display. Slower devices step down
+// from here by themselves.
+const mostPixels=4500000
+// How long the light takes to follow a choice in the menu, in ms, and how long
+// to wait for a lost WebGL context while somebody is looking.
+const lightTurn=1200,patience=4000
 // Static views use the same models rendered from two camera positions. A
 // projected clip keeps the water behind the lip even when the level is low.
 class StillView{
@@ -55,11 +61,11 @@ class StillView{
     }
     g.save();g.beginPath();g.ellipse(...ellipse(.962,.992),0,0,2*Math.PI);g.clip()
     const energy=clip(u.level(t)+s.flow*.7)
-    if(s.fill>.002)this.surface(t,s,u.i,energy,ellipse(a.wetRadius,a.water))
+    if(s.fill>.002)this.surface(t,s,u.i,energy,a,ellipse(a.wetRadius,a.water))
     g.restore()
     if(s.fill>.002)this.drops(view,r,t,s,a,energy)
   }
-  surface(t,s,i,e,[x,cy,R,ry]){
+  surface(t,s,i,e,{antinode,contrast},[x,cy,R,ry]){
     const id=s.place===2?'water2':s.elevation>68?'waterTop':
       s.lightMode==='night'||s.lightMode==='dusk'?'water0':s.lightMode==='day'?'waterDay':'water1'
     const g=this.g,water=this.art[id]||this.art.water1
@@ -83,7 +89,7 @@ class StillView{
         g.beginPath()
         for(let k=0;k<=96;k++){
           const ph=k*Math.PI/48
-          const rr=v*(1+.064*e*Math.cos(4*ph+v*8)*Math.cos(t*.006))
+          const rr=v*(1+.064*e*contrast*Math.cos(4*(ph-antinode))*Math.cos(t*.006-v*8))
           g.lineTo(rr*Math.cos(ph),rr*Math.sin(ph))
         }
         g.strokeStyle='rgba(255,234,199,'+(e*v*.24)+')';g.stroke()
@@ -136,6 +142,8 @@ class Terrace {
     this.last=0;this.pressure=0;this.renderMs=0;this.quality=1;this.wind=0
     this.art={}
     this.ready=false
+    this.hour=null;this.losses=[];this.attempt=0
+    this.frame=new Frame()
   }
   async loadArt(names){
     await Promise.all(names.map(async name=>{
@@ -145,46 +153,110 @@ class Terrace {
       })
     }))
   }
-  updateSky(){
-    const mode=currentLight(settings.daytime)
-    if(document.body.dataset.light!==mode){
-      document.body.dataset.light=mode
-      const light=sunlight[mode]
+  // The light of this moment. By the clock it changes a little every few
+  // seconds. A choice in the menu, or a page that wakes up at another time of
+  // the day, gets there in about a second from whatever is on the screen.
+  daylight(t){
+    const goal=lightAt(settings.daytime),{place,daytime}=settings,{style,dataset}=document.body
+    if(dataset.light!==goal.mode){
+      dataset.light=goal.mode
       for(const [i,id] of ['lake','garden'].entries())
-        document.body.style.setProperty('--'+id,'url('+bowlArt[light.sky[i]]+')')
+        style.setProperty('--'+id,'url('+bowlArt[sunlight[goal.mode].sky[i]]+')')
     }
-    if(!this.ready||this.still||settings.place===2)return mode
-    const id=sunlight[mode].sky[settings.place]
-    if(!this.art[id]){
-      this.loadArt([id]).then(layout).catch(()=>{delete this.art[id]})
-    }else if(this.art[id].naturalWidth && this.art.sky!==this.art[id]){
-      this.art.sky=this.art[id]
-      this.backend.setSky(this.art.sky)
+    if(!this.ready||this.still||place===2){
+      this.hour=null
+      return goal
     }
-    return mode
+    const skies=[goal.from,goal.to].map(name=>sunlight[name].sky[place])
+    if(!skies.every(id=>this.art[id]?.naturalWidth)){
+      const missing=skies.filter((id,i)=>!this.art[id]&&skies.indexOf(id)===i)
+      if(missing.length)this.loadArt(missing).then(layout).catch(()=>{for(const id of missing)delete this.art[id]})
+      // The present light stays until the picture for the next one is here.
+      return this.hour?.place===place?this.hour.now:goal
+    }
+    let h=this.hour
+    if(!h||h.place!==place||reduce)h=this.hour={place,daytime,now:goal,since:null}
+    else{
+      const way=Math.abs(goal.day-h.now.day)+Math.abs(goal.twilight-h.now.twilight)
+      if(way>(h.daytime!==daytime?.004:h.since==null?.1:Infinity)){
+        this.backend.holdSky()
+        h.past=h.now;h.since=t
+      }
+      h.daytime=daytime
+    }
+    // Thirty steps a second are enough for a slow change, and every other
+    // frame is spared the painting of the distance.
+    const part=h.since==null?1:ease(Math.floor(36*clip((t-h.since)/lightTurn))/36)
+    if(part===1)h.since=null
+    h.now=part<1?{...goal,...mixLight(h.past,goal,part)}:goal
+    this.backend.blendSky(...skies.map(id=>this.art[id]),goal.turn,part)
+    return h.now
+  }
+  get turning(){return this.hour?.since!=null}
+  // Has the clock moved on since the last picture?
+  get late(){
+    const now=this.hour?.now,goal=now&&lightAt(settings.daytime)
+    return !!now&&(goal.day!==now.day||goal.twilight!==now.twilight)
   }
   async init(){
-    const id=sunlight[currentLight(settings.daytime)].sky[settings.place]||'lake'
-    await this.loadArt([id,'gompa','chorten','range','spurs','bark','ficus','walnut','craft','prayer','cedar','khaden'])
-    this.art.sky=this.art[id]
+    const {from,to}=lightAt(settings.daytime)
+    const skies=new Set([from,to].map(name=>sunlight[name].sky[settings.place]||'lake'))
+    await this.loadArt([...skies,'gompa','chorten','range','spurs','bark','ficus','walnut','craft','prayer','cedar','khaden'])
     const canvas=this.canvas
-    try{
-      const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})
-      if(!gl)throw Error('WebGL 2 unavailable')
-      this.backend=new BowlGL(gl,this.art)
+    const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})
+    if(gl){
       canvas.addEventListener('webglcontextlost',e=>{
+        // Without this the browser would never offer the context again.
         e.preventDefault()
-        if(this.canvas===canvas)this.useStill()
+        if(this.canvas===canvas)this.lose()
       })
+      canvas.addEventListener('webglcontextrestored',()=>{
+        if(this.canvas===canvas&&!this.leaving)this.start(gl)
+      })
+    }
+    await this.start(gl)
+  }
+  // Build everything from scratch for a new or a returned context.
+  async start(gl){
+    const attempt=++this.attempt
+    clearTimeout(this.waiting)
+    try{
+      if(!gl)throw Error('WebGL 2 unavailable')
+      const backend=await new BowlGL(gl).open(this.art)
+      if(attempt!==this.attempt)return
+      if(gl.isContextLost())throw Error('WebGL context lost')
+      this.backend=backend
       document.body.dataset.renderer='webgl'
+      this.hour=null;this.ready=true
+      layout();this.paint(performance.now());wake()
     }catch(error){
+      // A context that has just been lost again may still come back.
+      if(attempt!==this.attempt||gl?.isContextLost())return
       console.info('Canvas 2D:',error.message)
       await this.useStill()
     }
-    this.ready=true;layout();this.paint(performance.now());wake()
+  }
+  // Sleep, a driver update or a hungry neighbour can take the context away.
+  // The browser usually returns it within moments. Until then the page shows
+  // its plain background and the music goes on. The prepared views take over
+  // only if the context stays away or keeps breaking.
+  lose(){
+    const now=performance.now()
+    this.losses=[...this.losses.filter(t=>now-t<60000),now]
+    this.attempt++
+    this.ready=false;this.backend=null
+    delete document.body.dataset.renderer
+    if(this.losses.length>3)this.useStill()
+    else this.await()
+  }
+  await(){
+    clearTimeout(this.waiting)
+    this.waiting=setTimeout(()=>document.hidden?this.await():this.useStill(),patience)
   }
   async useStill(){
-    this.ready=false
+    if(this.leaving)return
+    this.leaving=true;this.ready=false;this.hour=null
+    clearTimeout(this.waiting)
     await this.loadArt(Object.keys(bowlArt).filter(name=>/^(bronze|top|stick|water|garland)/.test(name)))
     for(const name of ['khaden','cedar'])document.body.style.setProperty('--'+name,'url('+bowlArt[name]+')')
     const next=this.canvas.cloneNode(false)
@@ -198,7 +270,7 @@ class Terrace {
   }
   resize(w,h){
     const limit=this.backend?.textureLimit??Infinity
-    const ratio=Math.min(devicePixelRatio||1,this.still?1.5:2,Math.sqrt(2500000/(w*h)),limit/Math.max(w,h))*this.quality
+    const ratio=Math.min(devicePixelRatio||1,this.still?1.5:2,Math.sqrt(mostPixels/(w*h)),limit/Math.max(w,h))*this.quality
     if(this.canvas.width!==Math.round(w*ratio)||this.canvas.height!==Math.round(h*ratio)){
       this.canvas.width=Math.round(w*ratio);this.canvas.height=Math.round(h*ratio)
     }
@@ -216,7 +288,8 @@ class Terrace {
     const angle=this.still&&settings.seat!==overhead?21:settings.seat
     const seat=angle*radians,tilt=this.still?seat:elevation*radians
     const edge=settings.place===2?0:tableEdge(settings.seat,single,stack)
-    this.state={...settings,lightMode:this.updateSky(),tilt,yaw,edge,elevation,quality:this.quality,fill:this.fill,flow:this.flow,multi:!single,cinematic}
+    const daylight=this.daylight(t)
+    this.state={...settings,daylight,lightMode:daylight.mode,tilt,yaw,edge,elevation,quality:this.quality,fill:this.fill,flow:this.flow,multi:!single,cinematic}
     this.resize(w,h)
     this.state.pixelRatio=this.canvas.width/w
     const bg=$('horizon'),bgW=Math.max(w*1.02,h*edge*3.03)
@@ -338,11 +411,12 @@ class Terrace {
     // Restore full detail after a gesture. Deliberately spaced quiet
     // frames are not evidence of GPU pressure.
     const playing=moved||this.running||units.some(u=>u.pose.needsFrame||u.ringing(t))
-    let reframe=moved||this.state.cinematic
+    const turning=this.turning
+    let reframe=moved||this.state.cinematic||turning
     if(this.wasPlaying&&!playing&&this.quality<1&&!this.still){
       this.quality=1;this.pressure=0
       reframe=true
-    }else if(this.wasPlaying&&playing&&dt>0&&t-this.last<500&&!this.still){
+    }else if(this.wasPlaying&&playing&&dt>0&&t-this.last<500&&!this.still&&!turning){
       // Hysteresis avoids resizing the buffer on an occasional long frame.
       this.pressure=clip(this.pressure+(overloaded(dt,this.renderMs)?1:-.38),0,16)
       if(this.pressure>=16&&this.quality>.61){
@@ -360,13 +434,13 @@ class Terrace {
       this.running=true
     }
     if(reframe)this.compose(t)
-    if(this.state.cinematic)this.running=true
+    if(this.state.cinematic||turning)this.running=true
     const s=this.state
     const horizon=s.camera.ray(this.w*.5,0)
     const outside=horizon.y>-.4*Math.hypot(horizon.x,horizon.z)
     this.animateLandscape(t,outside,this.running||moved||!!frame)
     s.fill=this.fill;s.flow=this.flow
-    const scene=sceneFrame(units,t,s,this.w,this.h)
+    const scene=sceneFrame(units,t,s,this.w,this.h,this.frame)
     const began=performance.now()
     this.backend.render(scene,units,t,s,this.w,this.h)
     this.renderMs=mix(this.renderMs,performance.now()-began,.2)

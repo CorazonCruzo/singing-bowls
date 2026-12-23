@@ -10,9 +10,10 @@ uniform mat4 view, model;
 uniform vec4 optics;
 #ifdef PARTICLES
 uniform float time, jet;
+uniform vec4 spray[24];
 #endif
 #ifdef SURFACE
-uniform float time,phase,energy;
+uniform float time,energy,antinode,contrast;
 #endif
 #ifdef LEAVES
 layout(location=3) in vec3 joint;
@@ -82,9 +83,14 @@ void main(){
   P=(model*vec4(point+shift,1.)).xyz;
 #endif
 #ifdef SURFACE
+  // The water climbs at the four crests of the wall, the first of them
+  // under the mallet, and sinks at the nodes between them. The crests are
+  // clear when the wave stands still and vanish while it runs around.
   float radius=length(position.xz);
-  float lobes=position.x*position.x-position.z*position.z;
-  P.y+=energy*lobes*(.005*sin(radius*52.-time*12.)+.008*sin(phase))*(1.-smoothstep(.93,1.,radius));
+  vec2 twice=vec2(position.x*position.x-position.z*position.z,2.*position.x*position.z)/max(.0001,radius*radius);
+  float crest=dot(twice,vec2(cos(2.*antinode),sin(2.*antinode)));
+  float lobes=radius*radius*(2.*crest*crest-1.);
+  P.y+=energy*contrast*lobes*(.008+.005*sin(radius*52.-time*12.))*(1.-smoothstep(.93,1.,radius));
 #endif
 #ifdef PARTICLES
   if(jet>.5){
@@ -93,6 +99,9 @@ void main(){
     P.x-=(.12+.063*x)*x+.0035*sin(26.*fall);
     P.z+=.003*cos(13.*fall);
     P.xz+=position.xz*.084*sin(29.*fall);
+  }else{
+    vec4 drop=spray[gl_InstanceID];
+    P=drop.xyz+vec3(1.,1.3,1.)*drop.w*position;
   }
 #endif
   UV=uv;
@@ -113,6 +122,8 @@ uniform vec3 light,sunDir;
 uniform float twilight,valley,wind,air,pixelCone;
 uniform vec3 eye,handle,tip,tint;
 uniform float day,studioLight,time,energy,phase,water,wetRadius,flow,quality;
+// The standing wave of the wall, as the sound model hears it right now.
+uniform float antinode,contrast,contact;
 const float PI=3.14159265;
 const vec3 honey=vec3(1.,.72,.45);
 const vec3 pearl=vec3(.66,.8,1.);
@@ -128,21 +139,27 @@ float segment(vec3 p,vec3 a,vec3 b){
 }
 float luminance(vec3 c){return dot(c,vec3(.24,.68,.08));}
 vec3 pigment(vec4 s){return s.rgb/max(s.a,.004);}
+// The hours flow into each other, so every grade has a weight. At the five
+// named hours of scene.js exactly one of them is 1.
+float atDusk(){return smoothstep(.5,1.,twilight);}
+float atSunset(){return smoothstep(0.,.5,twilight)-atDusk();}
+// Stars and the cold light on the snow begin after sunset. The deep night,
+// with the moon behind the lake, comes only after dusk.
+float starlight(){return 1.-smoothstep(.23,.46,day);}
+float moonlit(){return (1.-smoothstep(0.,.23,day))*(1.-studioLight);}
+// Cloth and wood next to the bowl lose the lamp together with it.
+vec3 nightly(){return mix(vec3(1.),vec3(.66,.77,.97),moonlit());}
 vec3 skyLight(vec2 uv,float bias){
-  vec3 c=textureLod(sky,uv,bias).rgb;
-  if(twilight>.75){
-    float haze=exp(-sq((uv.y-.39)*4.));
-    c=c*vec3(1.15,1.07,1.05)+vec3(.14,.05,.082)*(.38+1.25*haze);
-    c+=vec3(.19,.079,.018)*haze*smoothstep(.35,.73,c.b);
-  }else if(twilight>.25){
-    // Soft peach highlights over cool shadows. Preserve the lightness of
-    // the mist instead of driving just the red channel into clipping.
-    c=mix(vec3(luminance(c)),c,.69);
-    c=c*vec3(.966,.912,.913)+vec3(.016,.011,.028);
-  }else if(day>.5){
-    c=mix(vec3(luminance(c)),c,mix(.82,.75,valley));
-  }
-  return c;
+  vec3 c=textureLod(sky,uv,bias).rgb,grey=vec3(luminance(c));
+  float late=atDusk(),low=atSunset(),high=(1.-late-low)*smoothstep(.3,.69,day);
+  float haze=exp(-sq((uv.y-.39)*4.));
+  vec3 violet=c*vec3(1.15,1.07,1.05)+vec3(.14,.05,.082)*(.38+1.25*haze);
+  violet+=vec3(.19,.079,.018)*haze*smoothstep(.35,.73,violet.b);
+  // Soft peach highlights over cool shadows. Preserve the lightness of
+  // the mist instead of driving just the red channel into clipping.
+  vec3 peach=mix(grey,c,.69)*vec3(.966,.912,.913)+vec3(.016,.011,.028);
+  vec3 clear=mix(grey,c,mix(.82,.75,valley));
+  return c+late*(violet-c)+low*(peach-c)+high*(clear-c);
 }
 float engraving(vec2 p){
   float t=atan(p.y,p.x),r=length(p);
@@ -193,6 +210,11 @@ void main(){
   float patina=.70+.21*micro.b+.13*marks.b+.19*(coarse-.46)+.80*dapples+.018*grooves;
   float ao=mix(.45+.55*smoothstep(.18,.68,z),.52+.48*smoothstep(.28,.98,z),inside);
   float sun=sat(dot(key,n));
+  // At night nobody holds a lamp in front of the bowl. The wide sky lights
+  // the near wall from the same side, cool and without hot spots, and the
+  // moon behind the lake draws the lip.
+  float moon=moonlit(),lit=1.-moon;
+  vec3 keyTint=mix(vec3(1.),vec3(.78,.83,.93),moon);
   float diffuse=.127+.094*n.y+.20*sun+.055*sat(dot(accent,n))+.04*day;
   // Broad reflected sky and floor light keep the hammering visible
   // without pin lights breaking into spots as the eye moves.
@@ -200,22 +222,29 @@ void main(){
   float rib=.78*lobe(refl,vec3(.85,.45,.38),7.);
   float back=.86*lobe(refl,vec3(.55,.85,-.75),5.);
   float softbox=.82*lobe(refl,vec3(-.72,.78,-.62),8.);
-  float hot=.64*lobe(refl,key,32.)+.88*lobe(refl,accent,72.);
+  float hot=.64*lit*lobe(refl,key,32.)+.88*lobe(refl,accent,72.);
   float edge=lobe(refl,vec3(-.2,.65,-1.),18.);
   float slit=pow(sat(1.-abs(refl.y-.055)),11.);
   float lower=pow(sat(1.-abs(refl.y+.55)),6.);
-  vec3 env=skyLight(clamp(vec2(.50+refl.x*.47,.56-refl.y*.78),.01,.99),3.25);
+  // Soft at night, or the lamps of the village would scratch the wall.
+  vec3 env=skyLight(clamp(vec2(.50+refl.x*.47,.56-refl.y*.78),.01,.99),3.25+2.*moon);
   vec3 bronze=tint*mix(vec3(.8,.55,.38),vec3(1.,.86,.77),sat(patina+rim*.25));
-  vec3 c=bronze*(diffuse+flash*.56+rib*.39+back*.37+softbox*.55+lower*.18+slit*.25);
-  c+=env*vec3(.68,.57,.45)*(.38+.31*inside)*(1.-studioLight);
+  vec3 c=bronze*keyTint*(diffuse+flash*mix(.56,.40,moon)+rib*mix(.39,.27,moon)+back*mix(.37,.30,moon)+softbox*mix(.55,.38,moon)+lower*.18+slit*.25);
+  c+=env*vec3(.68,.57,.45)*(.38+.31*inside)*(1.-studioLight)*(1.+.25*moon);
   c+=mix(pearl,honey,day)*edge*.46;
-  c+=vec3(1.,.89,.72)*(hot*.77+.14*fres+.14*rim);
+  c+=mix(vec3(1.,.89,.72),vec3(.72,.83,1.),moon)*(hot*.77+.14*fres+.14*rim);
   c+=(.10+.30*inside)*bronze*sat(dot(n,normalize(vec3(.42,-.08,-.65))))*sat(z);
   c*=ao*(patina+.065*rim+.015*(detail.b-.5));
   vec3 facing=normalize(vec3(-.49,-.67,.53));
   float lamp=lobe(refl,facing,13.)+.44*lobe(refl,vec3(.69,-.55,.41),21.);
-  c+=bronze*lamp*patina*(.42+.45*sat(z))+.18*honey*sq(lamp);
-  c+=rim*(.16+.24*sun+flash*.25)*bronze;
+  c+=(bronze*keyTint*lamp*patina*(.42+.45*sat(z))+.18*honey*sq(lamp)*lit)*mix(1.,.3,moon);
+  c+=rim*(.16+.24*sun+flash*.25)*bronze*keyTint;
+  if(moon>0.){
+    // Backlight: a broad glint along the lip and a thin edge on both flanks.
+    float grazing=pow(1.-sat(dot(n,v)),2.)*sat(.35+dot(n,normalize(sunDir)));
+    // Bronze lends its colour even to moonlight.
+    c+=moon*mix(vec3(.70,.84,1.12),bronze*1.15,.36)*(rim*(.62*lobe(refl,sunDir,9.)+.55*lobe(refl,sunDir,60.))+.30*grazing*(1.-inside)+.10*rim);
+  }
   c*=mix(vec3(1.),light,.43);
   c*=1.-stripe*.52-etch*.65;
   c*=mix(1.,.56+.24*day,inside*(1.-smoothstep(water-.01,water+.015,z)));
@@ -223,7 +252,11 @@ void main(){
   float reflected=segment(P+refl*min(shadow,1.6),tip,handle);
   c*=1.-.56*(1.-smoothstep(.089,.24,shadow))-.31*(1.-smoothstep(.08,.18,reflected));
   c+=vec3(.48,.62,.8)*fres*.23;
-  c+=energy*vec3(.12,.085,.04)*sin(phase+UV.x*4.*PI)*rim;
+  // The lip shimmers at the crests of the standing wave and under the pad.
+  float bearing=atan(P.z,P.x);
+  float crest=mix(.35,cos(4.*(bearing-antinode)),contrast);
+  float pad=contact*exp(-14.*(1.-cos(bearing-atan(tip.z,tip.x))));
+  c+=energy*(crest*(.75+.25*sin(phase*2.))+.6*pad)*vec3(.12,.085,.04)*rim;
   frag=vec4(finish(c)+.014*grain(),1.);
 }`
 // Unmix the pale backing between branches, not the whitewashed stone.
@@ -254,18 +287,30 @@ void main(){
   c=mix(c,vec3(.126,.168,.095),crown*smoothstep(pale,white,edge));
   frag=vec4(c*opacity,opacity);
 }`
-const atmosphere=`
-uniform sampler2D gompa,chorten,ridge,weather,spurs,lamps;
-// Two drifting fields of density at different heights. The sampling point
-// follows a world ray, so a head turn cannot drag a cloud across the sky.
-float veil(vec2 p,float t){
-  vec2 a=p-vec2(t,.18*t);
-  vec2 b=mat2(1.86,.72,-.72,1.86)*a;
-  float v=textureLod(weather,a,0.).r*.52+textureLod(weather,b,0.).g*.26;
-  v+=textureLod(weather,b*2.17+.24*t,0.).b*.145;
-  v+=textureLod(weather,b*4.34+.32*t,0.).r*.075;
-  return smoothstep(.34,.78,v);
+// The far side of the landscape is painted once for every light into two wide
+// charts, see BowlGL.paintFar. `vista` holds the open sky with the range on
+// both sides, its alpha tells where the sky is open. `forest` holds the wooded
+// slopes. Mist, stars and the lake pass between the two on every frame.
+const chart=`
+vec2 vistaUV(float az,float alt){
+  // Most of the rows go to the range. The dome above it is smooth.
+  return vec2(az/(2.*PI)+.5,alt<.56?(alt+.36)*.9565:.88+(alt-.56)*.1187);
 }
+vec2 forestUV(float az,float alt){
+  return vec2(.5+sign(az)*(abs(az)-.25)/2.7,(alt+.38)/.74);
+}
+// Bearing from the tip of the wooded promontory, and how far below the
+// horizon its shore lies there. The near end of the shore is lower.
+float inland(float az){
+  return abs(az)-mix(az>0.?.484:.396,az>0.?.068:.166,valley);
+}
+float shore(float side){
+  return .007+.113*smoothstep(.0,.53,side)+.26*smoothstep(.59,1.01,side);
+}
+`
+const far=shared+chart+`
+uniform sampler2D ridge,spurs;
+uniform float slopes,lod;
 vec3 skyDome(vec3 d,float altitude){
   vec3 top=skyLight(vec2(.51,.036),6.);
   float low=1.-smoothstep(-.08,.46,altitude);
@@ -276,19 +321,103 @@ vec3 skyDome(vec3 d,float altitude){
   mist=mix(mist,vec3(.943,.743,.613),glow);
   vec3 dome=mix(top,top*vec3(.37,.53,.76),smoothstep(.18,1.34,altitude));
   dome=mix(dome,mist,low);
-  if(twilight>.75){
-    // The last light on the horizon continues beyond the central vista.
-    float blush=exp(-sq((altitude-.162)*6.7))*(.58+.42*sat(dot(d,sunDir)));
-    dome+=vec3(.206,.068,.077)*blush;
-  }
-  if(day<.35){
-    vec3 cell=d*212.;
-    float star=hash(floor(cell.xy)+floor(cell.z)*vec2(.31,.97));
-    vec3 local=fract(cell)-.5;
-    float shine=exp(-dot(local,local)*31.);
-    dome+=shine*smoothstep(.977,1.,star)*.7*smoothstep(.18,.46,altitude);
-  }
+  // The last light on the horizon continues beyond the central vista.
+  float blush=atDusk()*exp(-sq((altitude-.162)*6.7))*(.58+.42*sat(dot(d,sunDir)));
+  dome+=vec3(.206,.068,.077)*blush;
   return dome;
+}
+// A second range with an irregular alpha silhouette closes the horizon.
+vec4 mountains(float az,float altitude){
+  vec3 d=vec3(sin(az)*cos(altitude),sin(altitude),-cos(az)*cos(altitude));
+  float angle=abs(az),gold=1.-smoothstep(.10,.33,abs(day-.57));
+  vec3 dome=skyDome(d,altitude);
+  if(angle<=.469 || altitude>=.55)return vec4(dome,1.);
+  float s=(angle-.469)/3.66;
+  vec2 coord=vec2(az>0.?s:1.-s,.634-altitude/.72);
+  vec4 range=textureLod(ridge,clamp(coord,.001,.999),max(0.,lod-.63));
+  vec3 rock=pigment(range);
+  float snow=smoothstep(.42,.79,luminance(rock));
+  vec3 tone=mix(vec3(.099,.207,.384),vec3(1.04,1.07,1.06),day);
+  vec3 hills=rock*tone;
+  hills+=rock*gold*vec3(.45,.147,.052)*(.46+snow);
+  hills+=vec3(.097,.044,.059)*gold;
+  if(valley>.5){
+    hills*=mix(vec3(1.),vec3(.89,.89,.835),gold);
+    hills=mix(hills,dome,.11);
+  }
+  // The same afterglow reaches the lateral snowfields. Retain
+  // blue light on the shadowed side of the valley.
+  float glow=smoothstep(.065,.22,altitude);
+  hills+=starlight()*rock*vec3(.416,.417,.408)*(.35+.65*glow)*(.34+.66*snow);
+  hills+=atDusk()*(vec3(.155,.052,.077)*(.56+glow*.43)+vec3(.212,.06,.008)*snow*glow);
+  float cover=range.a*smoothstep(.469,.57,angle);
+  return vec4(mix(dome,mix(hills,dome,.165),cover),1.-cover);
+}
+// A wooded promontory in front of the snow line. The slopes keep upright
+// trees of natural proportions. Most of the fall of the crest comes from the
+// picture itself, only a slight lean is added. Its derivatives choose the detail.
+vec4 woods(float az,float alt){
+  float side=inland(az);
+  if(side<0.||side>1.08||alt>.35)return vec4(0.);
+  // Let the promontory descend behind the near forest before it ends.
+  // Fading out upright trees in the open sky produces ghost silhouettes.
+  float height=alt+shore(side);
+  vec2 uv=vec2(.5+sign(az)*side*.49,1.-(alt+max(.012+.3*side,shore(side)))/.41);
+  if(valley>.5){
+    // The path around the stupa passes in front of the village. Follow
+    // the wooded crest all the way back down behind the monastery.
+    uv.x=.5+sign(az)*min(.8*side-.144,.94-.8*side);
+    uv.y=.622-alt/.608-.17*(1.-smoothstep(.15,.66,side))-.1*smoothstep(.75,1.,side);
+  }
+  vec4 land=textureGrad(spurs,clamp(uv,.001,.999),dFdx(uv),dFdy(uv));
+  float mask=land.a;
+  float sun=1.-smoothstep(.11,.33,abs(day-.576));
+  vec3 c=pigment(land);
+  vec3 dusky=vec3(.064,.051,.094)+luminance(c)*vec3(.39,.382,.40);
+  c=c*mix(vec3(.114,.195,.27),vec3(.86,.97,.934),day);
+  c+=mix(vec3(.02,.034,.059),vec3(.032,.066,.08),day);
+  c=mix(c,dusky,(.88-.58*valley)*sun);
+  c+=valley*vec3(.102,.054,.025)*sun;
+  c=mix(c,mix(vec3(.083,.118,.18),vec3(.44,.575,.67),day),.11+.16*max(0.,1.-side*2.3));
+  if(valley>.5)mask*=smoothstep(.228,.305,side)*(1.-smoothstep(.93,1.01,side));
+  else mask*=smoothstep(.0,.034,side)*(1.-smoothstep(.87,1.02,side));
+  return vec4(c*mask,mask);
+}
+void main(){
+  if(slopes>.5){
+    float s=UV.x-.5;
+    frag=woods((s<0.?-1.:1.)*(.25+2.7*abs(s)),UV.y*.74-.38);
+  }else frag=mountains((UV.x-.5)*2.*PI,UV.y<.88?UV.y/.9565-.36:.56+(UV.y-.88)/.1187);
+  // Break up the bands of a smooth sky in eight bits.
+  frag.rgb+=.004*grain()*(slopes>.5?frag.a:1.);
+}`
+// Two neighbouring skies and what was shown before a change of mind.
+const blend=shared+`
+uniform sampler2D earlier,later,before;
+uniform float turn,part;
+void main(){
+  frag=mix(texture(before,UV),mix(texture(earlier,UV),texture(later,UV),turn),part);
+}`
+const atmosphere=chart+`
+uniform sampler2D gompa,chorten,weather,lamps,vista,forest;
+// Two drifting fields of density at different heights. The sampling point
+// follows a world ray, so a head turn cannot drag a cloud across the sky.
+float veil(vec2 p,float t){
+  vec2 a=p-vec2(t,.18*t);
+  vec2 b=mat2(1.86,.72,-.72,1.86)*a;
+  float v=textureLod(weather,a,0.).r*.52+textureLod(weather,b,0.).g*.26;
+  v+=textureLod(weather,b*2.17+.24*t,0.).b*.145;
+  v+=textureLod(weather,b*4.34+.32*t,0.).r*.075;
+  return smoothstep(.34,.78,v);
+}
+vec3 stars(vec3 d,float altitude){
+  float night=starlight();
+  if(night<=0.||altitude<.18)return vec3(0.);
+  vec3 cell=d*212.;
+  float star=hash(floor(cell.xy)+floor(cell.z)*vec2(.31,.97));
+  vec3 local=fract(cell)-.5;
+  float shine=exp(-dot(local,local)*31.);
+  return vec3(shine*smoothstep(.977,1.,star)*.7*smoothstep(.18,.46,altitude)*night);
 }
 // Two additional ridges with irregular alpha silhouettes. The near slopes
 // are on finite cylinders. Evaluate the intersection from the actual eye,
@@ -314,10 +443,10 @@ vec3 hillside(vec3 col,vec3 d,float az,float bias){
   c+=base*gold*vec3(.36,.113,.052)*(.19+brightness);
   c+=mix(vec3(.011,.02,.046),vec3(.043,.059,.082),day);
   c+=gold*vec3(.045,.014,.014);
-  if(az>0. && day<.69){
+  float heat=1.-smoothstep(.14,.65,day);
+  if(az>0. && heat>0.){
     vec2 pane=(uv*vec2(2172.,724.)-vec2(512.,320.))/vec2(768.,256.);
     if(all(lessThan(abs(pane-.5),vec2(.5)))){
-      float heat=1.-smoothstep(.14,.65,day);
       float flame=.975+.018*sin(2.73*wind+u*115.)+.007*sin(4.91*wind+v*40.);
       vec2 lit=textureLod(lamps,pane,bias).rg;
       float soft=textureLod(lamps,pane,max(3.6,bias)).g;
@@ -367,79 +496,36 @@ vec3 lakeSurface(vec3 d,float az,float dep,float bias){
   lakeColor+=shine*.085*glitter*nearWater;
   return lakeColor;
 }
-// A wooded promontory in front of the snow line. Continue the lake to
-// the actual foot of each slope, with small ripples in its reflection.
+// The wooded slopes over the distance and, upside down with small ripples,
+// in the lake at their foot.
 vec3 headland(vec3 col,float az,float alt,float bias){
-  float side=abs(az)-mix(az>0.?.484:.396,az>0.?.068:.166,valley);
+  float side=inland(az);
   if(side<0.||side>1.08||alt>.35)return col;
-  // Let the promontory descend behind the near forest before it ends.
-  // Fading out upright trees in the open sky produces ghost silhouettes.
-  float coast=.007+.113*smoothstep(.0,.53,side)+.26*smoothstep(.59,1.01,side);
-  float height=alt+mix(coast,.237,valley);
-  if(valley<.5 && height<-.10)return col;
-  vec2 uv=vec2(.5+sign(az)*side*.49,1.-height/.41);
-  if(valley>.5){
-    // The path around the stupa passes in front of the village. Follow
-    // the wooded crest all the way back down behind the monastery.
-    uv.x=.5+sign(az)*min(.588*side,.745-.51*side);
-    uv.y=.622-alt/.608-.397*(1.-smoothstep(.214,.545,side))-.34*smoothstep(.7,1.,side);
+  float detail=bias+log2(float(textureSize(forest,0).x)/2916.);
+  float seen=1.,glint=0.;
+  vec2 at=vec2(az,alt);
+  if(valley<.5){
+    float height=alt+shore(side);
+    if(height<-.10)return col;
+    if(height<0.){
+      vec2 waves=textureLod(weather,vec2(az*.22,alt*5.)+wind*vec2(.006,.02),.5).xy-.5;
+      waves*=smoothstep(0.,.025,-height);
+      at+=vec2(sign(az)*.067*waves.x,.0135*waves.y-2.*height);
+      seen=.62*exp(28.*height);
+      detail+=2.*(1.-seen);
+    }
+    glint=.037*exp(-abs(height/.0025));
   }
-  float reflection=0.;
-  if(height<0.&&valley<.5){
-    vec2 waves=textureLod(weather,vec2(az*.22,alt*5.)+wind*vec2(.006,.02),.5).xy-.5;
-    uv+=.033*waves*smoothstep(0.,.025,-height);
-    uv.y=2.-uv.y;
-    reflection=1.-.62*exp(28.*height);
-  }
-  vec4 land=textureLod(spurs,clamp(uv,.001,.999),bias+.59+reflection*2.);
-  float mask=land.a;
-  float sun=1.-smoothstep(.11,.33,abs(day-.576));
-  vec3 c=pigment(land);
-  vec3 dusk=vec3(.064,.051,.094)+luminance(c)*vec3(.39,.382,.40);
-  c=c*mix(vec3(.114,.195,.27),vec3(.86,.97,.934),day);
-  c+=mix(vec3(.02,.034,.059),vec3(.032,.066,.08),day);
-  c=mix(c,dusk,(.88-.58*valley)*sun);
-  c+=valley*vec3(.102,.054,.025)*sun;
-  c=mix(c,mix(vec3(.083,.118,.18),vec3(.44,.575,.67),day),.11+.16*max(0.,1.-side*2.3));
-  c+=.037*exp(-abs(height/.0025))*light;
-  if(valley>.5)mask*=smoothstep(.228,.305,side)*(1.-smoothstep(.93,1.01,side));
-  else mask*=smoothstep(.0,.034,side)*(1.-smoothstep(.87,1.02,side));
-  return mix(col,c,mask*(1.-reflection));
+  vec4 land=textureLod(forest,forestUV(at.x,at.y),detail)*seen;
+  return col*(1.-land.a)+land.rgb+glint*land.a*light;
 }
 vec3 landscape(vec3 direction,float bias){
   vec3 d=normalize(direction);
   float az=atan(d.x,-d.z),angle=abs(az);
   float altitude=atan(d.y,length(d.xz));
   float gold=1.-smoothstep(.10,.33,abs(day-.57));
-  vec3 dome=skyDome(d,altitude);
-  vec3 col=dome;
-  if(angle>.469 && altitude<.55){
-    float s=(angle-.469)/3.66;
-    vec2 coord=vec2(az>0.?s:1.-s,.634-altitude/.72);
-    vec4 range=textureLod(ridge,clamp(coord,.001,.999),max(0.,bias-.63));
-    vec3 rock=pigment(range);
-    float snow=smoothstep(.42,.79,luminance(rock));
-    vec3 dusk=mix(vec3(.099,.207,.384),vec3(1.04,1.07,1.06),day);
-    vec3 hills=rock*dusk;
-    hills+=rock*gold*vec3(.45,.147,.052)*(.46+snow);
-    hills+=vec3(.097,.044,.059)*gold;
-    if(valley>.5){
-      hills*=mix(vec3(1.),vec3(.89,.89,.835),gold);
-      hills=mix(hills,dome,.11);
-    }
-    if(day<.35){
-      // The same afterglow reaches the lateral snowfields. Retain
-      // blue light on the shadowed side of the valley.
-      float glow=smoothstep(.065,.22,altitude);
-      float moon=(.35+.65*glow)*(.34+.66*snow);
-      hills+=rock*vec3(.416,.417,.408)*moon;
-      if(twilight>.75){
-        hills+=vec3(.155,.052,.077)*(.56+glow*.43);
-        hills+=vec3(.212,.06,.008)*snow*glow;
-      }
-    }
-    col=mix(dome,mix(hills,dome,.165),range.a*smoothstep(.469,.57,angle));
-  }
+  vec4 distant=textureLod(vista,vistaUV(az,altitude),bias+log2(float(textureSize(vista,0).x)/6786.));
+  vec3 col=distant.rgb+distant.a*stars(d,altitude);
   if(angle<.77){
     const float extent=1.54;
     vec2 uv=vec2(.5+az/extent,mix(.701,.552,valley)-altitude*(3./extent));
@@ -451,6 +537,9 @@ vec3 landscape(vec3 direction,float bias){
       middle=mix(middle,lake,smoothstep(.006,.027,-altitude));
     }
     float transition=mix(.645,.53,smoothstep(.02,.204,altitude));
+    // The lake picture ends with a few tall pines on the right. Leave it
+    // before them, or their tops would float above the wooded slope.
+    transition-=.075*(1.-valley)*step(0.,az)*smoothstep(-.004,.016,altitude)*(1.-smoothstep(.06,.125,altitude));
     col=mix(middle,col,smoothstep(transition,transition+.123,angle));
   }
   float lastLight=max(gold,twilight*.63);
@@ -484,6 +573,44 @@ vec3 landscape(vec3 direction,float bias){
 const liquid=shared+atmosphere+`
 uniform vec4 knocks[3];
 uniform vec2 pourPoint;
+// How much the wall under this bearing swings, from 0 at a node to 1 at a
+// crest. Everything here repeats every quarter turn, as the crests do.
+float swing(float a){return mix(.6,abs(cos(2.*(a-antinode))),contrast);}
+float wake(float rr,float a){
+  // A pad that feeds the metal keeps the water by its side busier.
+  float pad=contact*exp(-9.*(1.-cos(a-atan(tip.z,tip.x))));
+  return .49*energy*(.19+.81*rr*rr)*(.22+.95*swing(a)+.4*pad);
+}
+// Under a loud crest the water by the wall breaks into small standing ripples.
+// They swing faster than the eye can follow, so all one sees is their lattice.
+// It gathers in four fans at the crests and thins out at the quiet nodes.
+vec3 lattice(vec2 p,float rr,float a){
+  // Living water is never as even as engraving.
+  vec2 stir=vec2(sin(p.x*7.3+p.y*4.1+time*.9)+sin(p.y*11.-time*.7),sin(p.y*6.7-p.x*5.2-time*.8)+sin(p.x*12.+time*1.1));
+  float crest=swing(a),turn=48.*(a-antinode)+.55*stir.x,away=58.*(1.-rr)+.8+.6*stir.y;
+  float seen=smoothstep(.06,.75,energy)*crest*crest*crest*smoothstep(.3,.92,rr);
+  seen*=(.82+.18*cos(phase*2.))*(.84+.13*stir.x*stir.y);
+  return seen*vec3(cos(turn)*sin(away),cos(turn)*cos(away),sin(turn)*sin(away)/max(.3,rr));
+}
+// A curved surface is a lens. Its power is the divergence of the slopes
+// below, written out for the waves that matter: the rings from the wall, the
+// drift at rest and the fresh knocks. Light from one point of the surface
+// spreads over 1/|1-power*depth| of the floor and draws bright lines at the focus.
+float lens(vec2 p){
+  vec2 q=p/wetRadius;
+  float rr=length(q),a=atan(q.y,q.x),amp=wake(rr,a);
+  float power=amp*(6.8*cos(52.*rr-time*12.)+10.7*cos(89.*rr+time*7.)+9.*lattice(p,rr,a).x)/wetRadius;
+  for(int i=0;i<3;i++){
+    float front=length(p-knocks[i].xy)-knocks[i].z*1.77;
+    power+=10.*knocks[i].w*cos(front*48.)*exp(-12.*abs(front+.12)-1.2*knocks[i].z);
+  }
+  // Even a still bowl trembles a little. Several crossing swells give the
+  // slow net of light on the floor of any shallow water.
+  vec2 w=p+.045*vec2(sin(p.y*7.+time*.61),cos(p.x*6.-time*.47));
+  float net=sin(dot(w,vec2(13.1,4.2))+time*.74)+sin(dot(w,vec2(-5.4,14.6))-time*.63)
+    +sin(dot(w,vec2(-12.2,-9.7))+time*.52)+.7*sin(dot(w,vec2(9.3,-17.8))-time*.81);
+  return power+(1.1+1.5*energy)*net;
+}
 vec2 ripple(vec2 d,float age,float amp){
   float r=length(d);
   float front=r-age*1.77;
@@ -492,16 +619,13 @@ vec2 ripple(vec2 d,float age,float amp){
 void main(){
   vec2 p=P.xz, q=p/wetRadius;
   float rr=length(q), a=atan(q.y,q.x), dist=1.-rr;
-  float field=cos(2.*a+phase*.44);
-  float amp=.49*energy*(.19+.81*rr*rr)*(.35+.82*abs(field));
+  float field=swing(a),amp=wake(rr,a);
   vec2 dir=q/(rr+.0001);
   vec2 slope=dir*(sin(52.*rr-time*12.)*.13+sin(89.*rr+time*7.)*.12)*amp;
-  slope+=vec2(-dir.y,dir.x)*sin(18.*a+phase)*amp*.058;
-  if(quality>.62){
-    float nodes=pow(abs(field),3.);
-    float standing=sin(108.*dist+cos(32.*a)*.35)*cos(phase*2.)*nodes;
-    slope+=dir*amp*(field*sin(68.*rr+phase)*.16+energy*.24*standing);
-  }
+  slope+=vec2(-dir.y,dir.x)*sin(20.*(a-antinode))*cos(phase)*amp*.058;
+  if(quality>.62)slope+=dir*amp*field*sin(68.*rr+phase)*.16;
+  vec3 fan=lattice(p,rr,a);
+  slope+=.11*(dir*fan.y+vec2(-dir.y,dir.x)*fan.z);
   // Capillary drift is continuous and tiny at rest.
   slope+=vec2(sin(p.x*16.+p.y*6.+time*.82)+.37*cos(p.y*22.-time*1.3),
               cos(p.y*21.-time+sin(p.x*8.))+.45*sin(p.x*18.+p.y*28.+time))*(.004+.008*energy);
@@ -535,7 +659,21 @@ void main(){
   vec3 bottom=mix(tint,bronze,.58)*(.35+.08*day+.22*path+.36*broad+polish);
   bottom*=.97+.06*patina.b-.34*engraving(bed.xz);
   bottom+=honey*(.30*lobe(along,vec3(-.56,.84,.26),33.)+.18*broad*broad);
-  bottom*=mix(light,vec3(1.),.55)*mix(vec3(.71,.85,.91),vec3(1.),path);
+  bottom*=mix(light,vec3(1.),.55)*mix(vec3(.71,.85,.91),vec3(1.),path)*mix(vec3(1.),vec3(.72,.79,.93),moonlit());
+  // Trace the sun back from the floor to the surface. Its light has to pass
+  // over the lip first, so a low sun or the moon never reaches the lotus.
+  float direct=smoothstep(.12,.7,sunDir.y)*smoothstep(.69,1.,day);
+  if(direct>0.){
+    vec3 sunRay=refract(-sunDir,vec3(0.,1.,0.),.7502);
+    float down=P.y-bed.y;
+    vec2 entry=bed.xz+sunRay.xz*down/sunRay.y;
+    vec2 toSun=normalize(sunDir.xz);
+    float past=dot(entry,toSun);
+    float reach=sqrt(max(0.,past*past+.966*.966-dot(entry,entry)))-past;
+    float lit=direct*smoothstep(.96,1.05,P.y+reach*sunDir.y/length(sunDir.xz));
+    float focus=1./(.24+abs(1.-.55*down*lens(entry)));
+    bottom*=1.+lit*(.62*min(focus,3.4)-.52);
+  }
   // A ray skimming the water sees the curved bronze band above the
   // waterline before it can reach the distant sky.
   vec2 az=ref.xz/max(.0001,length(ref.xz));
@@ -568,6 +706,9 @@ void main(){
   c+=light*.17*glint*line(dist-.012-.15*bend,.006);
   c+=light*vec3(1.,.89,.71)*(.035+.22*glow)*exp(-abs(dist-.012)*170.);
   c+=light*(.24+energy)*pow(sat(sparkle),3.);
+  // Every ripple holds a small image of the bright sky.
+  c*=1.+.42*fan.x;
+  c+=light*(.10+.08*day)*sq(max(0.,fan.x));
   frag=vec4(finish(c)+.009*grain(),1.);
 }`
 const fabric=shared+`
@@ -579,7 +720,7 @@ void main(){
   vec3 col=silk*vec3(.78,.70,.75)+honey*.34*line(UV.y-.005,.014);
   col*=.45+.32*day+.42*sat(dot(n,normalize(vec3(-1.,1.,.54))))+.26*sat(dot(n,v));
   col*=.86+.09*fold+grain()*.1;
-  col*=smoothstep(.001,.062,P.y)*(.37+.63*smoothstep(.47,.71,length(P.xz)));
+  col*=smoothstep(.001,.062,P.y)*(.37+.63*smoothstep(.47,.71,length(P.xz)))*nightly();
   frag=vec4(col,1.);
 }`
 const mallet=shared+`
@@ -606,7 +747,7 @@ void main(){
   }
   if(t>.655&&t<.692)col=honey*(.19+.64*diffuse+1.27*shine+.77*top+.41*fres);
   col+=pearl*fres*.21;
-  frag=vec4(finish(col)*(.43+.57*smoothstep(.0,.126,P.y)),shown);
+  frag=vec4(finish(col)*nightly()*(.43+.57*smoothstep(.0,.126,P.y)),shown);
 }`
 const drops=shared+`
 uniform float jet;
@@ -633,9 +774,10 @@ void main(){
 }`
 const gliders=shared+`
 uniform sampler2D layer;
+uniform float shown;
 void main(){
   if(texelFetch(layer,ivec2(gl_FragCoord.xy),0).a>.5)discard;
-  frag=vec4(vec3(.105,.111,.145)+light*(.028+.10*day)*UV.x,1.);
+  frag=vec4(vec3(.105,.111,.145)+light*(.028+.10*day)*UV.x,shown);
 }`
 const canopy=shared+`
 uniform sampler2D layer,bark,ficus;
@@ -733,8 +875,8 @@ void main(){
     float u=sat(dot(tangent,p-start)/max(dot(tangent,tangent),.001));
     float ht=mix(a.z,b.z,u);
     float dst=length(p-start-tangent*u)/seat.z;
-    float contact=length(p-mix(a.xy,b.xy,u))/seat.z;
-    shadow*=1.-a.w*.82*exp(-ht*2.23-sq(contact/(.099+ht*.34)));
+    float beneath=length(p-mix(a.xy,b.xy,u))/seat.z;
+    shadow*=1.-a.w*.82*exp(-ht*2.23-sq(beneath/(.099+ht*.34)));
     shadow*=1.-a.w*(.39+.21*day)*exp(-ht-sq(dst/(.136+ht*.39)));
   }
   frag=vec4(mix(world,surface.rgb*shadow,surface.a),1.);
@@ -767,7 +909,7 @@ vec3 board(vec2 p,vec2 dx,vec2 dy,float sun,float glare){
   float peg=length(vec2(mod(p.x+.26,3.04)-1.52,dist-.119));
   float dowel=1.-smoothstep(.008,.023+width,peg);
   vec3 woodColor=(sampleA+.22*brushed)*(1.06-.16*variation);
-  vec3 fill=mix(vec3(.20,.28,.42),vec3(.90,.95,1.),day);
+  vec3 fill=mix(vec3(.20,.28,.42)*(1.+1.05*moonlit()),vec3(.90,.95,1.),day);
   vec3 color=woodColor*(fill*.68+light*(.14+.26*sun)*(.46+day));
   color+=glare*(.085+.076*sun+.18*brushed)*mix(pearl,light,day);
   // Broad sheen from the bright gap in the range on the worn boards.
@@ -822,7 +964,7 @@ void main(){
     float fold=exp(-abs(hem)*183.);
     float fibre=.032*sin(4.*p.x+1.5*p.y);
     clothColor*=.92+fibre+.17*fold;
-    vec3 ambient=mix(vec3(.23,.32,.51),vec3(.82,.90,1.),day);
+    vec3 ambient=mix(vec3(.23,.32,.51)*(1.+.7*moonlit()),vec3(.82,.90,1.),day);
     color=clothColor*(ambient*.72+light*(.12+.24*near+.19*sun));
     if(border<1.){
       float grazing=sq(1.+normalize(ray).y);
@@ -860,5 +1002,5 @@ const particles=vertex.replace('precision highp float;', '#define PARTICLES\npre
 const branches=vertex.replace('precision highp float;', '#define LEAVES\nprecision highp float;')
 const flight=vertex.replace('precision highp float;', '#define FLIGHT\nprecision highp float;')
 const pennant=vertex.replace('precision highp float;', '#define PENNANT\nprecision highp float;')
-return {vertex,flight,gliders,branches,canopy,surface,particles,metal,liquid,mallet,fabric,drops,deck,shade,flags,matte,votive,pennant}
+return {vertex,flight,gliders,branches,canopy,surface,particles,metal,liquid,mallet,fabric,drops,deck,shade,flags,matte,votive,pennant,far,blend}
 })()

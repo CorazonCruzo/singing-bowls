@@ -53,7 +53,7 @@ class Element {
   }
 }
 
-function instrument({storage = {}, hash = '', navigator = {}} = {}) {
+function instrument({storage = {}, hash = '', navigator = {}, reduced = false} = {}) {
   let now = 1000, serial = 0
   const jobs = new Map()
   const later = (fn, ms = 0) => { jobs.set(++serial, {at:now + Math.max(1,ms), fn}); return serial }
@@ -112,7 +112,7 @@ function instrument({storage = {}, hash = '', navigator = {}} = {}) {
   const location = {hash, protocol:'http:', href:'http://localhost/'}
   const context = vm.createContext({
     document, window, location, console, AudioContext, performance:{now:() => now}, navigator,
-    matchMedia:() => ({matches:false, addEventListener() {}}),
+    matchMedia:() => ({matches:reduced, addEventListener() {}}),
     localStorage:{getItem:k => storage[k] ?? null, setItem(k, v) { storage[k] = v }},
     setTimeout:later, clearTimeout:id => jobs.delete(id), clearInterval:id => jobs.delete(id),
     setInterval:(fn, ms) => later(fn, ms), requestAnimationFrame:fn => later(() => fn(now), 16),

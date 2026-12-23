@@ -21,14 +21,41 @@ function localLight(hour){
 function currentLight(mode){
   return Object.hasOwn(sunlight,mode)?mode:localLight(new Date().getHours())
 }
+// Hours of the clock with the light that is fully there. One light turns into
+// the next between two entries, and halfway through its name changes too.
+const daylight=[[4.25,'night'],[5.75,'dawn'],[7.25,'dawn'],[8.75,'day'],[16.25,'day'],
+  [17.75,'sunset'],[18.5,'sunset'],[19.5,'dusk'],[20.5,'night']]
+function clockHour(date=new Date()){
+  return date.getHours()+date.getMinutes()/60+date.getSeconds()/3600
+}
+function mixLight(a,b,t){
+  return {day:mix(a.day,b.day,t),twilight:mix(a.twilight,b.twilight,t),
+    light:a.light.map((v,i)=>mix(v,b.light[i],t))}
+}
+// The light of a named hour, or of this minute for «auto». `turn` is the way
+// already gone from one named light to the other.
+function lightAt(mode,hour=clockHour()){
+  let from=mode,to=mode,turn=1
+  if(!Object.hasOwn(sunlight,mode)){
+    const i=daylight.findIndex(([h])=>hour<h),[start,a]=daylight.at(i<1?-1:i-1),[end,b]=daylight[Math.max(0,i)]
+    from=a;to=b
+    // Eight bits of colour cannot show a finer step than this.
+    if(a!==b)turn=Math.round(256*ease((hour-start)/(end-start)))/256
+  }
+  return {...mixLight(sunlight[from],sunlight[to],turn),from,to,turn,mode:turn<.5?from:to}
+}
 // Bearings and apparent heights of the sun or moon on the two panoramas.
 // These directions and the soft cast shadows never depend on head pose.
-function skySource(place,day){
-  const valley=place===1
-  const az=day===1?-.72:valley?(day<.35?-.342:-.711):-.215
-  const alt=day===1?.94:valley?(day<.35?.209:.068):day<.35?.148:.117
-  return [Math.sin(az)*Math.cos(alt),Math.sin(alt),-Math.cos(az)*Math.cos(alt)]
+// Between the named hours the source glides from one place to the next.
+function skySource(place,day,out=[0,0,0]){
+  const valley=place===1,moon=1-smoothstep(.23,.46,day),high=smoothstep(.69,1,day)
+  const az=mix(mix(valley?-.711:-.215,valley?-.342:-.215,moon),-.72,high)
+  const alt=mix(mix(valley?.068:.117,valley?.209:.148,moon),.94,high)
+  out[0]=Math.sin(az)*Math.cos(alt);out[1]=Math.sin(alt);out[2]=-Math.cos(az)*Math.cos(alt)
+  return out
 }
+// As in the shaders.
+const smoothstep=(a,b,x)=>ease(clip((x-a)/(b-a)))
 const tableEdge=(tilt,single,portrait)=>tilt===overhead?0:single?.54:portrait?.225:.38
 const waterY=amount=>.225+.69*amount
 const vessel=[
@@ -479,29 +506,101 @@ function models(){
   }
 }
 
+// Drops thrown off the four crests of the water and splashed up around the
+// stream. A drop takes its place and speed from the moment it starts and then
+// only falls, so it finishes its arc when the crest turns away or the stream
+// ends. The first half of the swarm belongs to the crests, the rest to the stream.
+const swarm=24,gravity=11
+class Spray{
+  constructor(){
+    this.drops=new Float32Array(4*swarm);this.count=0;this.last=null;this.seed=917
+    this.flights=Array.from({length:swarm},()=>
+      ({size:0,age:0,life:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,wait:.24*this.random()}))
+  }
+  random(){return (this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0)/4294967296}
+  start(d,i,wave,flow){
+    const {energy,antinode,contrast,fill,water,wet,pour}=wave,splash=i>=swarm/2
+    const power=splash?flow>.12?flow:0:clip((energy-.54)*2)
+    if(!power)return
+    let angle,from,run,height
+    if(splash){
+      // A small crown. It never reaches the wall, even in a shallow bowl.
+      angle=i*2.4+.9*this.random();from=.05
+      run=Math.min(.07+.12*this.random(),wet*.94-from-Math.hypot(pour[0],pour[1]))
+      height=(.045+.10*this.random())*power
+    }else{
+      // Higher and further from a full bowl, where the wall swings most.
+      angle=antinode+i%4*Math.PI/2+(this.random()-this.random())*mix(.6,.17,contrast)
+      from=.95*wet;run=-wet*(.06+.24*this.random())
+      height=(.045+.17*this.random())*power*(.35+.65*fill)
+    }
+    d.vy=Math.sqrt(2*gravity*height);d.life=2*d.vy/gravity;d.age=0;d.y=water
+    const c=Math.cos(angle),s=Math.sin(angle)
+    d.x=c*from+(splash?pour[0]:0);d.z=s*from+(splash?pour[1]:0)
+    d.vx=c*run/d.life;d.vz=s*run/d.life
+    d.size=power*(.007+.0085*this.random())
+  }
+  // `quality` below .65 keeps every other drop on the ground.
+  step(t,wave,flow,quality){
+    const dt=this.last==null?0:clip((t-this.last)/1000,0,.07)
+    this.last=t;this.count=0
+    for(const [i,d] of this.flights.entries()){
+      if(d.size){
+        d.age+=dt
+        if(d.age>=d.life){d.size=0;d.wait=.02+.12*this.random()}
+      }else if((d.wait-=dt)<=0&&(quality>.65||i%2===0))this.start(d,i,wave,flow)
+      if(!d.size)continue
+      const k=4*this.count++
+      this.drops[k]=d.x+d.vx*d.age
+      this.drops[k+1]=d.y+d.vy*d.age-.5*gravity*d.age*d.age
+      this.drops[k+2]=d.z+d.vz*d.age
+      this.drops[k+3]=d.size
+    }
+    return this.count
+  }
+}
+
 class BowlGL {
-  constructor(gl,art){
+  constructor(gl){
     this.gl=gl;this.programs={};this.meshes={};this.atlas=[]
     this.textureLimit=gl.getParameter(gl.MAX_TEXTURE_SIZE)
-    for(const name of ['metal','deck','shade','flags','votive','canopy','gliders','liquid','mallet','drops','fabric','matte'])this.programs[name]=this.program(name)
-    for(const [key,geo] of Object.entries(models()))this.meshes[key]=this.upload(geo)
     this.multisample=gl.getParameter(gl.SAMPLES)>1
     this.background=gl.createFramebuffer()
-    const maps=[hammeredMap(),art.walnut,art.sky,art.cedar,art.craft,art.prayer,art.khaden,hillsideMap(),null,art.chorten,art.range,weatherMap(),art.spurs,art.bark,art.ficus,art.gompa]
+    this.skies=new Map()
+  }
+  // Hand all shaders to the driver at once and build the shapes while it
+  // compiles. Asking for a status too early would wait for each one in turn.
+  async open(art){
+    const gl=this.gl,parallel=gl.getExtension('KHR_parallel_shader_compile')
+    const queue=['metal','deck','shade','flags','votive','canopy','gliders','liquid','mallet','drops','fabric','matte','far','blend'].map(name=>[name,this.compile(name)])
+    for(const [key,geo] of Object.entries(models()))this.meshes[key]=this.upload(geo)
+    while(parallel&&!queue.every(([,p])=>gl.getProgramParameter(p,parallel.COMPLETION_STATUS_KHR)))
+      await new Promise(done=>setTimeout(done,6))
+    for(const [name,p] of queue)this.programs[name]=this.program(name,p)
+    await this.load(art)
+    return this
+  }
+  // The pictures are large. Let the page breathe between them.
+  async load(art){
+    const gl=this.gl
+    let began=performance.now()
+    // Unit 2 is mixed from the pictures of two hours, see blendSky. Units 16
+    // and 17 hold the painted distance, 18 to 20 belong to blendSky.
+    const maps=[hammeredMap(),art.walnut,null,art.cedar,art.craft,art.prayer,art.khaden,hillsideMap(),null,art.chorten,art.range,weatherMap(),art.spurs,art.bark,art.ficus,art.gompa]
     const aniso=gl.getExtension('EXT_texture_filter_anisotropic')
-    maps.forEach((source,i)=>{
+    for(const [i,source] of maps.entries()){
       // Unit 8 holds the cached floor and contact shadows.
-      if(!source)return
+      if(!source)continue
+      if(performance.now()-began>20){
+        await new Promise(done=>setTimeout(done))
+        began=performance.now()
+      }
       let tex=gl.createTexture()
       gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,tex)
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
       for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])
         gl.texParameteri(gl.TEXTURE_2D,axis,source.data?gl.REPEAT:gl.MIRRORED_REPEAT)
-      if(aniso && (source===art.cedar || source===art.khaden)){
-        const limit=gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
-        gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,limit))
-      }
       if(source.data)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,source.width,source.height,0,gl.RGBA,gl.UNSIGNED_BYTE,source.data)
       else if(source===art.chorten||source===art.spurs){
         tex=this.cleanMatte(tex,source,i,source===art.chorten)
@@ -511,8 +610,13 @@ class BowlGL {
         this.uploadImage(source)
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
       }
+      // The slopes are squeezed and leaned a little when they are painted.
+      if(aniso && (source===art.cedar || source===art.khaden || source===art.spurs)){
+        const limit=gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
+        gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,limit))
+      }
       gl.generateMipmap(gl.TEXTURE_2D);this.atlas[i]=tex
-    })
+    }
     this.layer=gl.createTexture()
     gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,this.layer)
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
@@ -554,14 +658,91 @@ class BowlGL {
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image)
     return image
   }
-  setSky(image){
-    // Only the central vista changes with the time and selected place.
+  // An empty picture on this unit to draw into.
+  canvas(unit,width,height,wrap=this.gl.CLAMP_TO_EDGE){
+    const gl=this.gl,tex=gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+    return Object.assign(tex,{width,height})
+  }
+  // Fill a picture with a full-screen pass and derive its smaller copies.
+  fill(tex,unit,name,uniforms){
     const gl=this.gl
-    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.atlas[2])
-    this.uploadImage(image)
+    gl.bindFramebuffer(gl.FRAMEBUFFER,this.background)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0)
+    gl.viewport(0,0,tex.width,tex.height)
+    this.draw(name,uniforms,'deck')
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex)
     gl.generateMipmap(gl.TEXTURE_2D)
   }
-  program(name){
+  // The central vista on unit 2 lies `turn` of the way between the pictures
+  // of two hours. After a change of mind it departs from what was on the
+  // screen, see holdSky, and `part` leads from there to the new sky.
+  blendSky(from,to,turn,part=1){
+    if(from===to)turn=1
+    const gl=this.gl,last=this.sky
+    if(last&&last.from===from&&last.to===to&&last.turn===turn&&last.part===part)return
+    if(last&&last.to!==to){
+      gl.deleteTexture(this.atlas[2]);this.atlas[2]=null
+    }
+    this.sky={from,to,turn,part}
+    const used=turn<1?[from,to]:[to]
+    for(const [image,tex] of this.skies)if(!used.includes(image)){
+      gl.deleteTexture(tex);this.skies.delete(image)
+    }
+    for(const image of used)if(!this.skies.has(image)){
+      const tex=gl.createTexture()
+      gl.activeTexture(gl.TEXTURE18);gl.bindTexture(gl.TEXTURE_2D,tex)
+      const {width,height}=this.uploadImage(image)
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+      for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE)
+      this.skies.set(image,Object.assign(tex,{width,height}))
+    }
+    const later=this.skies.get(to),earlier=this.skies.get(from)||later
+    this.atlas[2]??=this.canvas(2,later.width,later.height)
+    const units=[earlier,later,this.before||later]
+    for(const [i,tex] of units.entries()){
+      gl.activeTexture(gl.TEXTURE18+i);gl.bindTexture(gl.TEXTURE_2D,tex)
+    }
+    const id=this.identity??=matrix().elements
+    this.fill(this.atlas[2],2,'blend',{view:id,model:id,optics:[0,0,0,0],earlier:18,later:19,before:20,turn,part})
+    this.distance=null
+    // On the plateau of a named hour the finished copy is all that is needed.
+    if(part===1){
+      if(this.before)gl.deleteTexture(this.before)
+      this.before=null
+      if(turn===1){
+        gl.deleteTexture(later);this.skies.clear()
+      }
+    }
+  }
+  // Remember the present sky as the start of a passage to another one.
+  holdSky(){
+    if(this.before)this.gl.deleteTexture(this.before)
+    this.before=this.atlas[2]
+    this.atlas[2]=this.sky=null
+  }
+  // Everything beyond the lake that stands still while the light does: the
+  // open sky, the range and the wooded slopes. The view and the reflection in
+  // the bowls both read these two charts.
+  paintFar(u){
+    const {valley,day,twilight}=u,last=this.distance
+    if(last&&last.valley===valley&&last.day===day&&last.twilight===twilight)return
+    const gl=this.gl,width=Math.min(4096,this.textureLimit),height=width*3/16
+    this.atlas[16]??=this.canvas(16,width,height,gl.REPEAT)
+    this.atlas[17]??=this.canvas(17,width,height)
+    const own=Object.assign(Object.create(u),{lod:Math.log2(1080*2*Math.PI/width)})
+    for(const slopes of [0,1]){
+      own.slopes=slopes
+      this.fill(this.atlas[16+slopes],16+slopes,'far',own)
+    }
+    this.distance={valley,day,twilight}
+  }
+  compile(name){
     const gl=this.gl,p=gl.createProgram()
     const vertex={liquid:shaders.surface,drops:shaders.particles,canopy:shaders.branches,gliders:shaders.flight,votive:shaders.pennant}[name]||shaders.vertex
     for(const [kind,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,shaders[name]]]){
@@ -569,6 +750,10 @@ class BowlGL {
       gl.shaderSource(s,src);gl.compileShader(s);gl.attachShader(p,s);gl.deleteShader(s)
     }
     gl.linkProgram(p)
+    return p
+  }
+  program(name,p){
+    const gl=this.gl
     if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(name+': '+gl.getProgramInfoLog(p))
     const slots=[]
     for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){
@@ -596,7 +781,7 @@ class BowlGL {
     buffer(gl.ELEMENT_ARRAY_BUFFER,geometry.index.array)
     return {vao,count:geometry.index.count,cloth:geometry.cloth,updates}
   }
-  draw(name,u,mesh=name){
+  draw(name,u,mesh=name,copies=0){
     const gl=this.gl,{p,slots}=this.programs[name],{vao,count,cloth,updates}=this.meshes[mesh]
     gl.useProgram(p);gl.bindVertexArray(vao)
     if(cloth?.advance(u.wind)){
@@ -621,11 +806,13 @@ class BowlGL {
       gl.enable(gl.BLEND)
       gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
     }
-    gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0)
+    if(copies)gl.drawElementsInstanced(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0,copies)
+    else gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0)
     if(blended)gl.disable(gl.BLEND)
   }
   render(frame){
     const gl=this.gl
+    if(frame.trees)this.paintFar(frame.deck)
     gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight)
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
     // Only the wood, rug and contact shadows are baked. A transparent
@@ -637,9 +824,9 @@ class BowlGL {
       if(w!==this.layerW||h!==this.layerH){
         gl.activeTexture(gl.TEXTURE8);gl.bindTexture(gl.TEXTURE_2D,this.layer)
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
-        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.layer,0)
         this.layerW=w;this.layerH=h
       }
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.layer,0)
       this.draw('deck',frame.deck)
       gl.bindFramebuffer(gl.FRAMEBUFFER,null)
       this.lastView=frame.layout
@@ -719,9 +906,11 @@ function headCamera(w,h,cx,aimY,radius,seat,tilt,yaw,zoom=1,lens=distance,offset
     function depth(p){
       return p.dot(forward)-localEye.dot(forward)
     }
-    function point(p){
-      const v=p.clone().sub(localEye),z=depth(p),x=v.dot(right)
-      return [cx+x*focal/z,cy+v.dot(down)*focal/z]
+    const sideways=localEye.dot(right),below=localEye.dot(down)
+    function point(p,out=[0,0]){
+      const k=focal/depth(p)
+      out[0]=cx+(p.dot(right)-sideways)*k;out[1]=cy+(p.dot(down)-below)*k
+      return out
     }
     const centre=vec(0,1,0)
     const z=depth(centre)
@@ -774,17 +963,26 @@ function wallClearance(height, outward, up) {
   }
   return distance
 }
-function stickPose(p, s, compact) {
+// The mallet is placed on every frame. These are the intermediate steps of
+// that sum, they mean nothing between two calls.
+const up = vec(0, 1, 0), upright = new THREE.Quaternion()
+const scratch = {radial:vec(), tangent:vec(), grip:vec(), shaft:vec(), lean:vec(), at:vec(), eye:vec(), q:new THREE.Quaternion(),
+  roll:new THREE.Quaternion(), rotation:new THREE.Quaternion(), size:vec(1, 1, 1)}
+const newPose = () => ({position:vec(), q:new THREE.Quaternion()})
+const departure = newPose()
+// A rod in the hand of one player. Whoever keeps it can fill it again.
+const newRod = () => ({...newPose(), matrix:matrix(), tip:vec(), end:vec()})
+function stickPose(p, s, compact, {position, q}) {
   const {rest, lift, angle, wrist, gap, recoil} = p
-  const up = vec(0, 1, 0), radial = vec(Math.cos(angle), 0, Math.sin(angle))
-  const tangent = vec(-radial.z, 0, radial.x)
+  const radial = scratch.radial.set(Math.cos(angle), 0, Math.sin(angle))
+  const tangent = scratch.tangent.set(-radial.z, 0, radial.x)
   // A right-handed grip: the elbow stays on the player's side of the
   // bowl. On the far arc the arm reaches out while the wrist tilts in.
   // The lean varies continuously with reach, even when turning around.
   const reachAcross = .5 - radial.z*.5
   const high = ease(clip((s.seat - 47) / 36))
   const lateral = .42 + .14*reachAcross
-  const grip = vec(lateral,1,.31 + .5*reachAcross*reachAcross + .41*high)
+  const grip = scratch.grip.set(lateral,1,.31 + .5*reachAcross*reachAcross + .41*high)
     .addScaledVector(tangent,.19*wrist)
     .addScaledVector(radial,.055 + recoil*.68 + gap*.16)
   grip.x -= radial.x*.125
@@ -804,20 +1002,19 @@ function stickPose(p, s, compact) {
   const rollAside = Math.exp(-(((grip.z-sightZ)/.47)**2))
   grip.x += rollAside * Math.max(0,sightX + .49 - grip.x)
   grip.normalize()
-  const q = new THREE.Quaternion().setFromUnitVectors(up, vec(rest.dx, 0, rest.dz))
-  q.slerp(new THREE.Quaternion().setFromUnitVectors(up, grip), lift + .46 * lift * (1 - lift))
-  const shaft = up.clone().applyQuaternion(q)
+  q.setFromUnitVectors(up, scratch.shaft.set(rest.dx, 0, rest.dz))
+  q.slerp(scratch.q.setFromUnitVectors(up, grip), lift + .46 * lift * (1 - lift))
+  const shaft = scratch.shaft.copy(up).applyQuaternion(q)
   const height = .111 + pivot * shaft.y + .556 * ease(lift) +
     lift * (.011 * radial.z + .021 * wrist * radial.x + gap * .18 + recoil * .48)
   const wall = wallClearance(height, shaft.dot(radial), shaft.y)
   const blend = ease(lift)
   const reach = mix(rest.radius, wall + gap + recoil, blend) + .16 * lift * (1 - lift)
-  const contact = radial.clone().multiplyScalar(Math.max(wall, reach))
-  contact.y = height
-  const position = contact.addScaledVector(shaft, -pivot)
+  position.copy(radial).multiplyScalar(Math.max(wall, reach))
+  position.y = height
+  position.addScaledVector(shaft, -pivot)
   const roll = lift * (.19 * radial.x + .24 * wrist)
-  q.multiply(new THREE.Quaternion().setFromAxisAngle(up, roll))
-  return {position, q}
+  q.multiply(scratch.roll.setFromAxisAngle(up, roll))
 }
 // A fraction along the projected shaft is not the same fraction along
 // the wood. Recover the material point once, on pointer down.
@@ -829,7 +1026,8 @@ function gripPoint({rod,view,r}, drag) {
   const point = rod.tip.clone().lerp(rod.end,drag.wood)
   const [x,y] = view.point(point)
   drag.anchor ??= [x-r*drag.baseX,y-r*drag.baseY]
-  return {point, view, along:.103+1.407*drag.wood, q:rod.q,
+  // The rod itself moves on, the hold keeps its first direction.
+  return {point, view, along:.103+1.407*drag.wood, q:rod.q.clone(),
     baseX:(x-drag.anchor[0])/r, baseY:(y-drag.anchor[1])/r,
     dx:0, dy:0, trailX:0, trailY:0, blend:0}
 }
@@ -838,58 +1036,56 @@ function holdRod(position,q,grip) {
   const lift = ease(clip(Math.hypot(dx,dy)/.65))
   // Let the wrist tip the wood up a little on pickup. The fingers stay
   // fixed while the heavier padded end pivots around them.
-  const rotation = grip.q.clone().slerp(new THREE.Quaternion(),.19*lift)
-  const shaft = vec(0,1,0).applyQuaternion(rotation)
+  const rotation = scratch.rotation.copy(grip.q).slerp(upright,.19*lift)
+  const shaft = scratch.shaft.copy(up).applyQuaternion(rotation)
   // Only the head trails the hand. Limit the tilt on a fast reversal.
   const trail = view.slide(dx-grip.trailX,dy-grip.trailY,point).clampLength(0,.16)
-  const lean = shaft.clone().addScaledVector(trail,.52)
+  const lean = scratch.lean.copy(shaft).addScaledVector(trail,.52)
   lean.y = Math.max(0,lean.y)
   lean.normalize()
-  rotation.premultiply(new THREE.Quaternion().setFromUnitVectors(shaft,lean))
-  const at = point.clone().add(view.slide(dx,dy,point))
+  rotation.premultiply(scratch.q.setFromUnitVectors(shaft,lean))
+  const at = scratch.at.copy(point).add(view.slide(dx,dy,point))
   // Drawing down towards the player would push the pad through the mat.
   // Come closer on the same viewing ray, preserving the screen position.
   const floor = .111 + lean.y*along + .075*lift
-  const eye = vec(...view.eye)
+  const eye = scratch.eye.fromArray(view.eye)
   if (at.y < floor && eye.y > floor) at.lerp(eye,(floor-at.y)/(eye.y-at.y))
   at.addScaledVector(lean,-along)
   position.lerp(at,1-blend)
   q.slerp(rotation,1-blend)
 }
-function striker(p, s, compact) {
-  const {position, q} = stickPose(p, s, compact)
-  const up = vec(0, 1, 0)
+function striker(p, s, compact, rod = newRod()) {
+  const {position, q, matrix:model} = rod
+  stickPose(p, s, compact, rod)
   if (p.flight) {
     const {from, progress} = p.flight
     // Continue a pickup into a reach across the opening when the pointer
     // moves on. Avoid changing the arc's direction at the angle seam.
     const crossing = Math.max(p.flight.crossing, ease(clip((Math.abs(wrapAngle(p.angle-from.angle))-.72)/.9)))
-    const start = stickPose(from, s, compact)
+    stickPose(from, s, compact, departure)
     const fraction = ease(progress)
     const over = ease(clip((progress - .285) / .495))
-    const height = mix(start.position.y, position.y, fraction)
+    const height = mix(departure.position.y, position.y, fraction)
     // Nearby placements follow the outside wall. For a large change of
     // bearing, lift clear of the lip before moving across the opening.
-    const a = Math.atan2(start.position.z, start.position.x)
+    const a = Math.atan2(departure.position.z, departure.position.x)
     const b = Math.atan2(position.z, position.x)
     const arc = a + wrapAngle(b - a) * fraction
-    const reach = mix(Math.hypot(start.position.x, start.position.z), Math.hypot(position.x, position.z), fraction)
+    const reach = mix(Math.hypot(departure.position.x, departure.position.z), Math.hypot(position.x, position.z), fraction)
       + .124 * Math.sin(progress * Math.PI)
-    position.x = mix(Math.cos(arc) * reach, mix(start.position.x, position.x, over), crossing)
-    position.z = mix(Math.sin(arc) * reach, mix(start.position.z, position.z, over), crossing)
+    position.x = mix(Math.cos(arc) * reach, mix(departure.position.x, position.x, over), crossing)
+    position.z = mix(Math.sin(arc) * reach, mix(departure.position.z, position.z, over), crossing)
     const arcHeight = Math.sin(progress*Math.PI)
     position.y = height + arcHeight*(.11 + 1.01*crossing)
     position.x += .072 * arcHeight*arcHeight * crossing
-    q.slerp(start.q, 1 - fraction)
+    q.slerp(departure.q, 1 - fraction)
   }
   if (p.carry) holdRod(position,q,p.carry)
-  const shaft = up.clone().applyQuaternion(q)
-  const model = matrix().compose(position, q, vec(1, 1, 1))
-  return {
-    model: model.elements, q,
-    tip: position.clone().addScaledVector(shaft, .103),
-    end: position.clone().addScaledVector(shaft, 1.51)
-  }
+  const shaft = scratch.shaft.copy(up).applyQuaternion(q)
+  model.compose(position, q, scratch.size)
+  rod.tip.copy(position).addScaledVector(shaft, .103)
+  rod.end.copy(position).addScaledVector(shaft, 1.51)
+  return rod
 }
 // A narrow portrait crop must still leave both ends of the resting mallet
 // on screen in the initial view.
@@ -903,86 +1099,123 @@ function restHalfWidth(rest,tilt,lens){
   return Math.max(side(-pivot),side(1.598-pivot))+.17
 }
 // The low sill, trees and cord keep their world positions through a turn.
-function veranda(deck,camera){
+function veranda(deck,camera,out=matrix()){
   const y=1+camera.lens*Math.sin(seated*radians),z=camera.lens*Math.cos(seated*radians)
   const scale=(z+deck.rear)/15.4
   deck.side=15.4*scale
-  return matrix().makeScale(scale,scale,scale).setPosition(0,y-2.86*scale,z-4.4*scale).elements
+  return out.makeScale(scale,scale,scale).setPosition(0,y-2.86*scale,z-4.4*scale).elements
 }
-function sceneFrame(units,t,s,w,h){
-  const {day,light,twilight}=sunlight[s.place===2?'night':s.lightMode||currentLight(s.daytime)]
-  const common={jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,spurs:12,bark:13,ficus:14,lamps:7,wind:s.wind??0,air:s.air??.5,day,light,twilight,studioLight:+(s.place===2),
-    optics:s.camera.optics,valley:+(s.place===1),sunDir:skySource(s.place,day),
-    pixelCone:1/(s.camera.focal*(s.pixelRatio||1)),
-    time:(t*.001)%4096,quality:s.quality,tool:s.tool}
-  const id=matrix().elements
-  const deck={...common,layer:8,model:id,view:id,seats:Array(12).fill(0),starts:Array(12).fill(0),ends:Array(12).fill(0),
-    lod:Math.max(0,Math.log2(1080*common.pixelCone)),
-    size:[w,h],...s.camera.uniforms,optics:[0,0,0,0],rear:11.2}
-  const bowls=[]
+// Everything one frame hands to the shaders. Each list inherits from a wider
+// one: what all of the scene shares, then a bowl, then one part of the bowl.
+// The page keeps a single frame and fills it again, so nothing is left for the
+// garbage collector sixty times a second. Tests ask for a fresh one each time.
+const under=(base,own)=>Object.assign(Object.create(base),own)
+class Frame{
+  constructor(){
+    const id=matrix().elements,weave=5,layer=8
+    const common=this.common={jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,
+      spurs:12,bark:13,ficus:14,lamps:7,vista:16,forest:17,sunDir:[0,0,0]}
+    this.deck=under(common,{layer,model:id,view:id,size:[0,0],matSize:[0,0],optics:[0,0,0,0],
+      seats:Array(12).fill(0),starts:Array(12).fill(0),ends:Array(12).fill(0)})
+    const structure=this.structure=under(common)
+    this.cord=matrix()
+    this.trees=under(structure,{layer,model:this.cord.elements})
+    this.flags=under(structure,{weave,model:this.cord.elements})
+    this.votive=under(structure,{layer,weave,model:id})
+    this.flight=under(structure,{layer,model:id})
+    this.bowls=[];this.sets=[]
+  }
+  // The parts of one bowl in the order they are drawn.
+  set(j){
+    if(this.sets[j])return this.sets[j]
+    const place=()=>{const m=matrix();return [m,m.elements]}
+    const [level,surface]=place(),[foot,jet]=place(),rod=newRod()
+    const all=under(this.common,{model:matrix().elements,tint:finishes[j],tip:[0,0,0],handle:[0,0,0],
+      knocks:Array(12).fill(0),pourPoint:[-.28,-.1],spray:null})
+    return this.sets[j]={all,rod,level,foot,stick:[[0,0],[0,0]],queue:[],
+      wave:{energy:0,antinode:0,contrast:0,fill:0,water:0,wet:0,pour:all.pourPoint},
+      fabric:['fabric',all],metal:['metal',all],liquid:['liquid',under(all,{model:surface})],
+      stream:['drops',under(all,{jet:1,model:jet}),'stream'],drops:['drops',all,'drops',0],
+      mallet:['mallet',under(all,{model:rod.matrix.elements,shown:1})]}
+  }
+}
+function sceneFrame(units,t,s,w,h,frame=new Frame()){
+  const dark=s.place===2,{common,deck,structure,bowls}=frame
+  const {day,light,twilight}=dark?sunlight.night:s.daylight||sunlight[s.lightMode||currentLight(s.daytime)]
+  const time=(t*.001)%4096,pixelCone=1/(s.camera.focal*(s.pixelRatio||1))
+  Object.assign(common,{wind:s.wind??0,air:s.air??.5,day,light,twilight,studioLight:+dark,
+    optics:s.camera.optics,valley:+(s.place===1),pixelCone,time,quality:s.quality,tool:s.tool})
+  skySource(s.place,day,common.sunDir)
+  Object.assign(deck,s.camera.uniforms,{lod:Math.max(0,Math.log2(1080*pixelCone)),rear:11.2})
+  deck.size[0]=w;deck.size[1]=h
+  for(const list of [deck.seats,deck.starts,deck.ends])list.fill(0)
+  bowls.length=0
   for(const u of units){
     const {view,place}=u.geom
     const compact=w<h*1.13
-    const j=u.i,i=j*4
+    const j=u.i,i=j*4,set=frame.set(j),{all,rod,wave,queue}=set
     if(!u.pose.rest)u.pose.advance(t,s.multi?ensembleRest:compact?narrowRest:wideRest)
-    const shown=s.multi?u.pose.shown:1,active=shown>0
-    const rod=striker(u.pose,s,compact)
-    u.geom.rod=rod
-    u.geom.stick=shown>.3&&view.depth(rod.tip)>0&&view.depth(rod.end)>0?[view.point(rod.tip),view.point(rod.end)]:null
+    const shown=s.multi?u.pose.shown:1
+    u.geom.rod=striker(u.pose,s,compact,rod)
+    const visible=shown>.3&&view.depth(rod.tip)>0&&view.depth(rod.end)>0
+    if(visible){view.point(rod.tip,set.stick[0]);view.point(rod.end,set.stick[1])}
+    u.geom.stick=visible?set.stick:null
     const [cx,cz,scale]=place
-    deck.seats.splice(i,4,cx,cz,scale,1)
+    deck.seats[i]=cx;deck.seats[i+1]=cz;deck.seats[i+2]=scale;deck.seats[i+3]=1
     deck.rear=Math.max(deck.rear,1.38*scale-cz)
-    for(const [point,list] of [[rod.tip,deck.starts],[rod.end,deck.ends]]){
-      list.splice(i,4,cx+point.x*scale,cz+point.z*scale,point.y,shown)
+    for(let end=0;end<2;end++){
+      const point=end?rod.end:rod.tip,list=end?deck.ends:deck.starts
+      list[i]=cx+point.x*scale;list[i+1]=cz+point.z*scale;list[i+2]=point.y;list[i+3]=shown
+      point.toArray(end?all.handle:all.tip)
     }
-    const energy=u.level(t),water=waterY(s.fill),wet=wetRadius(water)
-    const knocks=[]
+    // The bowl is asked once for the whole state of its wave.
+    const heard=u.sound?.(t)
+    const energy=wave.energy=heard?clip(heard.level):u.level(t)
+    wave.antinode=heard?.antinode??0;wave.contrast=heard?.contrast??0
+    const water=wave.water=waterY(s.fill),wet=wave.wet=wetRadius(water)
+    wave.fill=s.fill
     for(let k=0;k<3;k++){
-      const hit=u.ripples.at(-1-k)
-      if(hit)knocks.push(Math.cos(hit.a)*.85*wet,Math.sin(hit.a)*.85*wet,(t-hit.t)/1000,hit.v)
-      else knocks.push(0,0,10,0)
+      const hit=u.ripples.at(-1-k),n=4*k
+      all.knocks[n]=hit?Math.cos(hit.a)*.85*wet:0
+      all.knocks[n+1]=hit?Math.sin(hit.a)*.85*wet:0
+      all.knocks[n+2]=hit?(t-hit.t)/1000:10
+      all.knocks[n+3]=hit?hit.v:0
     }
-    const phase=common.time*(4.5+j*.75)+j
-    const uniforms={...common,eye:view.eye,view:view.view,tip:rod.tip.toArray(),handle:rod.end.toArray(),
-      model:id,tint:finishes[j],energy,water:water,phase,wetRadius:wet,knocks,flow:s.flow,pourPoint:[-.28,-.1]}
-    const queue=[['fabric',uniforms],['metal',uniforms]]
+    const spray=u.spray??=new Spray()
+    Object.assign(all,{eye:view.eye,view:view.view,energy,water,wetRadius:wet,phase:time*(4.5+j*.75)+j,flow:s.flow,
+      antinode:wave.antinode,contrast:wave.contrast,contact:heard?.contact??0,spray:spray.drops})
+    queue.length=0
+    queue.push(set.fabric,set.metal)
+    const airborne=set.drops[3]=spray.step(t,wave,s.fill>.002?s.flow:0,s.quality)
     if(s.fill>.002){
-      queue.push(['liquid',{...uniforms,model:matrix().makeScale(wet,1,wet).setPosition(0,water,0).elements}])
+      set.level.makeScale(wet,1,wet).setPosition(0,water,0)
+      queue.push(set.liquid)
       if(s.flow>.015){
-        queue.push(['drops',{...uniforms,jet:1,model:matrix().makeScale(s.flow,1,s.flow).setPosition(-.28,water,-.1).elements},'stream'])
+        set.foot.makeScale(s.flow,1,s.flow).setPosition(all.pourPoint[0],water,all.pourPoint[1])
+        queue.push(set.stream)
       }
-      if(energy>.54||s.flow>.12){
-        const power=clip(Math.max(0,energy-.54)*2+s.flow)
-        for(let k=0;k<(s.quality>.65?13:5);k++){
-          const f=(common.time*(1.91+k*.063)+k*.43)%1
-          const a=k*1.62+Math.floor((common.time*(1.91+k*.063)+k*.43)%23)*.27
-          const d=power*(.009+.004*Math.sin(k*31))
-          const radius=s.flow>.12?.2*f:wet*(.93-.29*f)
-          const model=matrix().makeScale(d,d*1.3,d).setPosition(
-            Math.cos(a)*radius+(s.flow>.12?-.28:0),
-            water+4*f*(1-f)*power*(.16+.14*Math.cos(32*k)),
-            Math.sin(a)*radius+(s.flow>.12?-.1:0))
-          queue.push(['drops',{...uniforms,model:model.elements}])
-        }
-      }
+      if(airborne)queue.push(set.drops)
     }
-    if(active)queue.push(['mallet',{...uniforms,model:rod.model,shown}])
+    if(shown>0){
+      set.mallet[1].shown=shown
+      queue.push(set.mallet)
+    }
     bowls.push(queue)
   }
-  const span=[2.56,1.71]
-  if(s.multi)for(let i=0;i<units.length;i++){
-    const [x,z,r]=deck.seats.slice(4*i,4*i+3)
+  const span=deck.matSize
+  span[0]=2.56;span[1]=1.71
+  if(s.multi)for(let i=0;i<4*units.length;i+=4){
+    const x=deck.seats[i],z=deck.seats[i+1],r=deck.seats[i+2]
     span[0]=Math.max(span[0],Math.abs(x)+1.32*r)
     span[1]=Math.max(span[1],Math.abs(z+.17)*1.36+1.6*r)
   }
-  deck.matSize=span
   deck.rear=Math.max(deck.rear,span[1]+1.9)
-  const cord=veranda(deck,s.camera)
-  const structure={...common,view:s.camera.projection}
-  const flags=s.place!==2&&!s.multi&&s.seat!==overhead?
-    {...structure,time:s.wind??0,model:cord,weave:5}:null
-  const trees=s.place===2?null:{...structure,model:cord,layer:8}
-  const votive=trees?{...structure,model:id,layer:8,weave:5}:null
-  const flight=trees&&day>.35&&s.motion?{...structure,model:id,layer:8}:null
-  return {deck,trees,votive,flight,flags,bowls,layout:s}
+  veranda(deck,s.camera,frame.cord)
+  structure.view=s.camera.projection
+  frame.flags.time=s.wind??0
+  // The birds go to sleep at sunset and disappear against a darker sky.
+  frame.flight.shown=smoothstep(.35,.46,day)
+  return {deck,trees:dark?null:frame.trees,votive:dark?null:frame.votive,
+    flight:!dark&&day>.35&&s.motion?frame.flight:null,
+    flags:!dark&&!s.multi&&s.seat!==overhead?frame.flags:null,bowls,layout:s}
 }

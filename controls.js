@@ -83,13 +83,14 @@ function syncLighting(){
   select.value=settings.daytime
   const local=localLight(new Date().getHours())
   select.options[0].textContent='Авто · '+select.querySelector('[value="'+local+'"]').textContent.toLowerCase()
-  if(document.body.dataset.light!==currentLight(settings.daytime))layout()
+  if(document.body.dataset.light!==currentLight(settings.daytime)||terrace.late)layout()
 }
 $('daytime').onchange=e=>{
   settings.daytime=e.target.value
   syncLighting();rememberSpace()
 }
-setInterval(()=>{if(!document.hidden&&settings.daytime==='auto')syncLighting()},60000)
+// By the clock the light moves on in steps too small to be seen.
+setInterval(()=>{if(!document.hidden&&settings.daytime==='auto')syncLighting()},10000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncLighting()})
 function markView(){
   pressed($('front'),settings.seat!==overhead)
