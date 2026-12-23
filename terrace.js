@@ -60,12 +60,12 @@ class StillView{
       return [x,(front+rear)*.5,r*radius/Math.sqrt(depth*depth-lean*lean),(front-rear)*.5]
     }
     g.save();g.beginPath();g.ellipse(...ellipse(.962,.992),0,0,2*Math.PI);g.clip()
-    const energy=clip(u.level(t)+s.flow*.7)
+    const energy=clip(a.glow+s.flow*.7)
     if(s.fill>.002)this.surface(t,s,u.i,energy,a,ellipse(a.wetRadius,a.water))
     g.restore()
     if(s.fill>.002)this.drops(view,r,t,s,a,energy)
   }
-  surface(t,s,i,e,{antinode,contrast},[x,cy,R,ry]){
+  surface(t,s,i,e,{sway:[,c,d]},[x,cy,R,ry]){
     const id=s.place===2?'water2':s.elevation>68?'waterTop':
       s.lightMode==='night'||s.lightMode==='dusk'?'water0':s.lightMode==='day'?'waterDay':'water1'
     const g=this.g,water=this.art[id]||this.art.water1
@@ -89,7 +89,7 @@ class StillView{
         g.beginPath()
         for(let k=0;k<=96;k++){
           const ph=k*Math.PI/48
-          const rr=v*(1+.064*e*contrast*Math.cos(4*(ph-antinode))*Math.cos(t*.006-v*8))
+          const rr=v*(1+.064*e*(c*Math.cos(4*ph)+d*Math.sin(4*ph))*Math.cos(t*.006-v*8))
           g.lineTo(rr*Math.cos(ph),rr*Math.sin(ph))
         }
         g.strokeStyle='rgba(255,234,199,'+(e*v*.24)+')';g.stroke()
@@ -410,10 +410,10 @@ class Terrace {
     // Never skip the contact frame or throttle a live stroke during a decay.
     if(!moved&&dt<29&&(this.still||this.quality<.71)&&
       !units.some(u=>u.pose.needsFrame) &&
-      (this.running||units.some(u=>u.ringing(t)||u.pose.grip))){wake();return}
+      (this.running||units.some(u=>u.stirring(t)||u.pose.grip))){wake();return}
     // Restore full detail after a gesture. Deliberately spaced quiet
     // frames are not evidence of GPU pressure.
-    const playing=moved||this.running||units.some(u=>u.pose.needsFrame||u.ringing(t))
+    const playing=moved||this.running||units.some(u=>u.pose.needsFrame||u.stirring(t))
     const turning=this.turning
     let reframe=moved||this.state.cinematic||turning
     if(this.wasPlaying&&!playing&&this.quality<1&&!this.still){

@@ -1,255 +1,284 @@
-// Run with node checks/cymatics.test.cjs. The figure on the water: the length of
-// the waves, Bessel functions, the waves of a round basin and what the figure
-// owes to the note, the mallet, the water, the force and the place of a strike.
+// Run with node checks/cymatics.test.cjs. The water of water.js against the laws
+// it is made of: pace and calming of every swell, the smooth middle, the same water
+// on every display, the threshold of the ripples, their still lattice, the light
+// that is neither lost nor made, and the price of a frame.
 'use strict'
 const assert = require('node:assert/strict')
 const vm = require('node:vm')
+const {performance} = require('node:perf_hooks')
 const {read} = require('./instrument.cjs')
 const near = (a, b, eps, what = '') => assert(Math.abs(a - b) <= eps, `${what} ${a} != ${b}`)
-const m = vm.runInNewContext(['vendor/geometry.js','scene.js','materials.js','modes.js'].map(read).join(';\n') +
-  `;({waveNumber,shownWave,closeUp,basin,depthOf,besselAt,besselMap,besselChart,chartAt,eigenvalues,neighbours,petals,
-    drawFigure,waterY,wetRadius,smoothstep,BowlState,planHit,planSong,planRub,ladderOf,shaders})`, {performance,setTimeout})
+const m = vm.runInNewContext(['water.js','materials.js','modes.js'].map(read).join(';\n') +
+  `;({Pond,swells,stars,starSizes,fanChart,charts,moments,evenness,sharp,sweep,steepness,drive,closeUp,basin,tension,earth,viscosity,film,clinging,
+    besselAt,eigenvalues,waveNumber,swingOf,calmingOf,depthOf,shaders,BowlState,planHit,planSong,planRub,shapes})`)
+const full = {water:.225 + .69 * .76, wet:.955}, h = m.depthOf(full.water), radius = m.basin * full.wet
+const silent = {level:0,blows:[]}
 
-// ω²=(gk+σ/ρ·k³)·tanh(kh) at half of the pitch, for every note and level.
+// The numbers of the laws, worked out by hand once more.
 {
-  for (const f of [60,108,146.83,288,528,1100,8500]) for (const h of [2e-4,.001,.005,.015,.045,.06]) {
-    const k = m.waveNumber(f, h), w2 = (Math.PI * f) ** 2
-    near((9.81 * k + 7.28e-5 * k ** 3) * Math.tanh(k * h) / w2, 1, 1e-9, `dispersion at ${f} Hz, ${h} m`)
+  near(m.besselAt(2.404825557695773, 1)[0], 0, 1e-12, 'a zero of J0')
+  near(m.besselAt(1.8411837813406593, 2)[1], .5818652242815963, 1e-12, 'the top of J1')
+  for (const [order, known] of [[0,3.8317059702],[1,1.8411837813],[2,3.0542369282],[4,5.3175531260]])
+    near(m.eigenvalues(order, 12)[0], known, 1e-9, 'a wave that stands level at the wall')
+  const g = 9.81, s = 7.28e-5
+  for (const f of [108,146.83,288,528,1500]) for (const depth of [.0006,.004,.04]) {
+    const k = m.waveNumber(f, depth), w2 = (Math.PI * f) ** 2
+    near((g * k + s * k ** 3) * Math.tanh(k * depth) / w2, 1, 1e-9, 'the ripples swing at half of the tone')
   }
-  // Water in a bowl is deep for waves of a few millimetres. What changes the
-  // figure is the width of the water, and only a film of it changes the length.
-  const wave = (f, h) => 2000 * Math.PI / m.waveNumber(f, h)
-  near(wave(108, .045), 5.6, .1, 'mm at 108 Hz')
-  near(wave(528, .045), 1.87, .03, 'mm at 528 Hz')
-  near(wave(108, .015) / wave(108, .045), 1, 1e-6, 'deep water')
-  assert(wave(60, .0015) < .95 * wave(60, .045), 'a film shortens the waves')
-  // From the middle to the wall, truly and as drawn.
-  const turns = f => m.waveNumber(f, .045) * m.basin * m.wetRadius(m.waterY(.76))
-  for (const [f, low, high] of [[60,5,7],[108,8,10],[147,10.5,12.5],[220,14,16],[288,17,19.5],[528,26,28]]) {
-    const k = m.shownWave(turns(f) / m.closeUp)
-    assert(k > low && k < high, `${f} Hz is drawn with ${k}`)
+  // Millimetres from crest to crest for four notes.
+  for (const [f, long] of [[108,5.58],[146.83,4.5],[288,2.83],[528,1.88]])
+    near(2000 * Math.PI / m.waveNumber(f, h), long, .02, 'length')
+  // The amount of water means nothing to a short wave until it is a mere film.
+  near(m.waveNumber(288, .01) / m.waveNumber(288, .06), 1, .001)
+  assert(m.waveNumber(288, .0002) > 1.2 * m.waveNumber(288, .06))
+  assert(m.swells().length > 200 && m.swells().every(({a}) => a < 40))
+}
+
+// Every swell keeps its own time. One is raised and let go, its pace and its
+// calming are read from the motion alone.
+for (const [i, {m:order, a}] of m.swells().entries()) {
+  if (i % 9) continue
+  const pond = new m.Pond()
+  pond.settle(full.water, full.wet)
+  pond.nudge(i, 1e-3, 0, 0, 1)
+  const at = [], d = .004, k = a / radius
+  for (let n = 0; n < 1500; n++) { at.push(pond.high[2 * i]); pond.swells(d) }
+  const cross = []
+  for (let n = 1; n < at.length; n++) if (at[n - 1] > 0 !== at[n] > 0) cross.push(n - 1 + at[n - 1] / (at[n - 1] - at[n]))
+  const period = 2 * d * (cross.at(-1) - cross[0]) / (cross.length - 1), w = 2 * Math.PI / period
+  const law = Math.sqrt((9.81 * k + 7.28e-5 * k ** 3) * Math.tanh(k * h))
+  const calm = 2e-6 * k * k + m.film * k * Math.sqrt(1e-6 * law / 8) + k * Math.sqrt(1e-6 * law / 2) / Math.sinh(2 * k * h) + m.clinging
+  near(w / Math.sqrt(law ** 2 - calm ** 2), 1, .003, `the pace of ${order}, ${a}`)
+  const span = Math.round((cross.at(-1) - cross[0]) / (cross.length - 1) * 2 * 6), top = from => Math.max(...at.slice(from, from + Math.ceil(period / d) + 1).map(Math.abs))
+  if (calm * span * d < 8) near(Math.log(top(0) / top(span)) / (span * d) / calm, 1, .05, `the calming of ${order}, ${a}`)
+}
+
+// The same water at 30, 60 and 144 frames a second, however the blows fall between
+// the frames, and after a pause of the page.
+{
+  const blows = [{at:.0137,angle:.3,force:1,inside:.4,soft:.003},{at:.4621,angle:2.2,force:.7,inside:0,soft:.016}]
+  const film = (rate, end = 2) => {
+    const pond = new m.Pond(), hear = t => ({...silent,blows:blows.filter(b => b.at * 1000 <= t && t / 1000 - b.at < 1).map(b => ({...b,age:t / 1000 - b.at}))})
+    for (let n = 0; n <= end * rate; n++) pond.step(1000 * n / rate, hear, full)
+    return pond
   }
-  assert(turns(108) > 85 && turns(528) > 260, 'the real waves are ten times finer')
-  let last = 0
-  for (let k = 0; k < 400; k += .5) {
-    const shown = m.shownWave(k)
-    assert(shown > last || !k, 'every tone has its own')
-    assert(k > 200 || !last || shown - last < .51 && shown < 54)
-    last = shown
+  const [slow, usual, fast] = [30,60,144].map(rate => film(rate))
+  assert(Math.max(...usual.high.map(Math.abs)) > 1e-3)
+  for (let i = 0; i < slow.high.length; i++) {
+    near(slow.high[i], fast.high[i], 1e-9, 'height');near(usual.high[i], fast.high[i], 1e-9, 'height')
+    near(slow.fast[i], fast.fast[i], 1e-8, 'speed')
+  }
+  // A blow is heard once, no matter how many frames see it.
+  const twice = film(60, .5), once = new m.Pond()
+  assert(twice.heard === .4621)
+  once.step(0, () => silent, full)
+  once.step(500, t => ({...silent,blows:blows.map(b => ({...b,age:t / 1000 - b.at})).filter(b => b.age >= 0)}), full)
+  for (let i = 0; i < once.high.length; i++) near(once.high[i], twice.high[i], 1e-9, 'one look or thirty')
+  // The device was switched off and on, its clock starts from zero.
+  once.step(9000, () => ({...silent,blows:[{...blows[0],at:.001,age:.01}]}), full)
+  assert(once.heard === .001 && once.moving, 'a blow after a new start')
+}
+
+// The chart: one value in the middle, slopes that belong to the heights everywhere
+// and across the middle too, and no water that comes from nowhere.
+{
+  const pond = new m.Pond()
+  pond.step(0, () => ({...silent,blows:[{at:0,age:0,angle:.7,force:1,inside:.5,soft:.003}]}), full)
+  for (let t = 16; t < 300; t += 16) pond.step(t, () => silent, {...full,flow:.4,pour:[-.28,-.1]})
+  for (const detail of [0,1]) {
+    const {around, rows} = m.charts[detail], out = pond.paint(detail), dr = full.wet / (rows - 1)
+    const at = (r, j, q) => out[4 * (r * around + (j + around) % around) + q]
+    let volume = 0, high = 0, steep = 0, off = 0, bent = 0, wrong = 0
+    for (let j = 0; j < around; j++) for (let q = 0; q < 4; q++) near(at(0, j, q), at(0, 0, q), 1e-7, 'the middle has one value')
+    for (let r = 0; r < rows; r++) for (let j = 0; j < around; j++) {
+      const a = 2 * Math.PI * j / around, R = r * dr
+      volume += at(r, j, 0) * R; high += Math.abs(at(r, j, 0)) * R
+      if (r < 1 || r > rows - 2) continue
+      // Through the middle: the row -1 is the row 1 on the other side.
+      const inner = r === 1 ? at(0, 0, 0) : at(r - 1, j, 0)
+      const out1 = (at(r + 1, j, 0) - inner) / (2 * dr), side = (at(r, j + 1, 0) - at(r, j - 1, 0)) / (4 * Math.PI / around * R)
+      const gx = out1 * Math.cos(a) - side * Math.sin(a), gz = out1 * Math.sin(a) + side * Math.cos(a)
+      off = Math.max(off, Math.hypot(gx - at(r, j, 1), gz - at(r, j, 2))); steep = Math.max(steep, Math.hypot(at(r, j, 1), at(r, j, 2)))
+      if (r < 4 || detail) continue
+      const flux = ((at(r + 1, j, 1) - at(r - 1, j, 1)) * Math.cos(a) + (at(r + 1, j, 2) - at(r - 1, j, 2)) * Math.sin(a)) / (2 * dr) +
+        (-(at(r, j + 1, 1) - at(r, j - 1, 1)) * Math.sin(a) + (at(r, j + 1, 2) - at(r, j - 1, 2)) * Math.cos(a)) / (4 * Math.PI / around * R)
+      wrong += (flux - at(r, j, 3)) ** 2; bent += at(r, j, 3) ** 2
+    }
+    assert(steep > .02 && off < .12 * steep, `slopes ${off} of ${steep}`)
+    if (!detail) assert(Math.sqrt(wrong / bent) < .06, 'curvature ' + Math.sqrt(wrong / bent))
+    assert(Math.abs(volume) < .004 * high, 'the water keeps its volume ' + volume / high)
   }
 }
 
-// J, J′ and J″ against the integral of Bessel, and the chart the shader reads.
-const integral = (n, x, order = 0, N = 240) => {
-  let sum = 0
-  for (let i = 0; i < N; i++) {
-    const t = 2 * Math.PI * i / N, a = n * t - x * Math.sin(t), s = Math.sin(t)
-    sum += order === 0 ? Math.cos(a) : order === 1 ? s * Math.sin(a) : -s * s * Math.cos(a)
-  }
-  return sum / N
-}
-const table = m.besselMap(), {orders,width,reach} = m.besselChart
+// A drop raises a ring that runs outwards. The wall hears of it later.
 {
-  assert.deepEqual([table.width,table.height,table.data.length], [width,orders,2 * width * orders])
-  let worst = 0, slope = 0, second = 0, drawn = 0
-  for (let x = 0; x < reach; x += .3137) {
-    const j = m.besselAt(x, orders)
-    for (let n = 0; n < orders; n++) {
-      worst = Math.max(worst, Math.abs(j[n] - integral(n, x)))
-      const d = n ? (j[n - 1] - j[n + 1]) / 2 : -j[1]
-      slope = Math.max(slope, Math.abs(d - integral(n, x, 1)))
-      // Bessel's equation gives J″, that is why the chart does not keep it.
-      if (x > .3) second = Math.max(second, Math.abs(-d / x - (1 - n * n / x / x) * j[n] - integral(n, x, 2)))
-      if (x < reach - .1) drawn = Math.max(drawn, Math.abs(m.chartAt(table, n, x) - j[n]))
+  const pond = new m.Pond()
+  pond.settle(full.water, full.wet)
+  pond.tap(0, 0, .05, .001)
+  const {around, rows} = m.charts[0], steep = row => { const o = pond.paint(0), at = 4 * row * around; return Math.hypot(o[at + 1], o[at + 2]) }
+  pond.swells(.05)
+  const soon = [steep(8), steep(rows - 6)]
+  for (let i = 0; i < 6; i++) pond.swells(.05)
+  assert(soon[0] > 20 * soon[1] && steep(rows - 6) > 5 * soon[1], 'the ring runs')
+}
+
+// The ripples. Below the threshold there is only what every wall makes at its foot,
+// above it they grow e-fold after e-fold, first at the wall. Without the sound they
+// calm down as the law says.
+const ring = (f, size, angle = 0, shape = 0) => () => ({...silent,level:size,waves:m.starSizes.map((_, j) => ({hz:f * [1,2.7,5,8,11][j],
+  power:j === shape ? [size ** 2,size ** 2 * Math.cos(2 * (j + 2) * angle),size ** 2 * Math.sin(2 * (j + 2) * angle)] : [0,0,0]}))})
+const {sector, rows} = m.fanChart, fan = (pond, j, r, s) => pond.fans[(j * rows + r) * sector + s]
+{
+  const run = (size, ms, f = 146.83, pond = new m.Pond(), from = 0) => { for (let t = from; t <= from + ms; t += 16) pond.step(t, ring(f, size), full); return pond }
+  const quiet = run(.5 / m.drive, 3000), loud = run(1, 3000)
+  assert(Math.max(...quiet.fans) < .12, 'under the threshold ' + Math.max(...quiet.fans))
+  near(fan(loud, 0, rows - 1, 0), Math.sqrt((m.drive - 1) / (m.drive + 2)), .02, 'grown')
+  assert(fan(loud, 0, 3, 0) < .05, 'the middle over the lotus stays calm')
+  // Between two crests of the rim nothing moves and nothing grows.
+  assert(fan(loud, 0, rows - 1, sector / 2) < .08, 'a quiet node')
+  const early = run(1, 90), late = run(1, 700)
+  assert(fan(early, 0, rows - 1, 0) > 4 * fan(early, 0, 14, 0) && fan(late, 0, 14, 0) > .5, 'from the wall inwards')
+  const k = m.waveNumber(146.83, h), calm = m.calmingOf(k, Math.PI * 146.83, h), start = fan(loud, 0, rows - 1, 0)
+  for (let t = 3016; t <= 3016 + 160; t += 16) loud.step(t, () => silent, full)
+  near(fan(loud, 0, rows - 1, 0) / start / Math.exp(-calm * .184), 1, .02, 'the ripples calm down by themselves')
+}
+
+// Two strikes make one figure of the fundamental, four fans and never eight. Their
+// place is the sum of both, and no strike, hand or hour moves the lattice.
+{
+  const looks = new Set(), crests = new Set()
+  for (const [one, two] of [[0,.7],[.4,2.1],[-1,.2]]) {
+    const bowl = new m.BowlState(0, 146.83, {count:1,model:2,tool:1,amount:.76}), pond = new m.Pond()
+    bowl.add(m.planHit(bowl, 0, {r:1,force:.9,angle:one}));bowl.add(m.planHit(bowl, .45, {r:1,force:1,angle:two}))
+    for (let t = 0; t <= 1200; t += 16) {
+      pond.step(t, t => bowl.read(t / 1000), full)
+      if (t < 700 || t % 80) continue
+      const row = Array.from({length:sector}, (_, s) => fan(pond, 0, rows - 2, s)), top = Math.max(...row)
+      const tops = row.filter((v, s) => v > row[(s + 1) % sector] && v >= row[(s + sector - 1) % sector])
+      assert(tops.length <= 1 || Math.max(...row) - Math.min(...row) < .02 * top, 'one crest in every quarter')
+      crests.add(row.indexOf(top)); looks.add(JSON.stringify([...pond.lace()].map(v => +v.toFixed(5))))
     }
   }
-  assert(worst < 1e-9 && slope < 1e-9 && second < 1e-8, [worst,slope,second].join())
-  assert(drawn < 5e-4, 'a straight line between two points of the chart: ' + drawn)
+  assert(crests.size > 2, 'the fans follow the metal')
+  assert.equal(looks.size, 1, 'the lattice does not')
+  // In the shader a ripple knows its place and the pitch, nothing else.
+  const {liquid} = m.shaders, lattice = liquid.slice(liquid.indexOf('void wave('), liquid.indexOf('float lens('))
+  assert(lattice.length > 2000 && !/\b(time|phase|wind|tip|handle|contact|sway|energy)\b/.test(lattice))
+  assert.equal(lattice.match(/ wave\(vec2\(/g).length, m.stars.flat().length)
+  assert(!/\b(time|phase)\b/.test(liquid.slice(liquid.indexOf('void main'))), 'water at rest is a mirror, it does not tremble')
+}
+// A singing rim has its crests a quarter of a wave beside the pad. The fans go round
+// after the hand, the lattice under them stays.
+{
+  const bowl = new m.BowlState(0, 288, {count:1,model:2,tool:1,amount:.76}), pond = new m.Pond(), turn = 1.6
+  bowl.add(m.planSong(bowl, 0))
+  for (let i = 0; i < 100; i++) bowl.rub(m.planRub(bowl, bowl.song, i * .05, {force:.8,speed:.6,angle:turn * i * .05}))
+  let way = 0, last
+  for (let t = 0; t < 4900; t += 16) {
+    pond.step(t, t => bowl.read(t / 1000), full)
+    if (t < 1000) continue
+    let x = 0, y = 0
+    for (let s = 0; s < sector; s++) { const v = fan(pond, 0, rows - 4, s); x += v * Math.cos(2 * Math.PI * s / sector); y += v * Math.sin(2 * Math.PI * s / sector) }
+    const crest = Math.atan2(y, x)
+    if (last != null) way += Math.atan2(Math.sin(crest - last), Math.cos(crest - last))
+    last = crest
+    const behind = Math.atan2(Math.sin(4 * turn * t / 1000 + Math.PI - crest), Math.cos(4 * turn * t / 1000 + Math.PI - crest))
+    assert(behind > 0 && behind < 1.6, 'a heavy follower ' + behind)
+  }
+  near(way / (4 * turn * 3.9), 1, .05, 'round with the hand')
 }
 
-// J′(α)=0 at the wall. The first ones are in every handbook.
+// Silence. The water comes to rest, the chart is exactly flat and stays as it is.
 {
-  const known = {0:[3.8317,7.0156,10.1735],2:[3.0542,6.7061,9.9695],3:[4.2012,8.0152,11.3459],4:[5.3176,9.2824],5:[6.4156,10.5199],6:[7.5013,11.7349]}
-  for (const [n, list] of Object.entries(known)) for (const [i, a] of list.entries()) near(m.eigenvalues(+n)[i], a, 1e-4, `α ${n},${i + 1}`)
-  for (const [n] of m.petals) {
-    const list = m.eigenvalues(n)
-    assert(list.length > 10 && list.every((a, i) => Math.abs(integral(n, a, 1)) < 1e-9 && (!i || a - list[i - 1] > 3)), 'order ' + n)
-    // The shares pass smoothly from one wave to the next along the whole scale.
-    let last
-    for (let k = 2; k < 54; k += .01) {
-      const {a, b, one, two, answer} = m.neighbours(n, k), share = {[a]:one,[b]:two}
-      near(one * one + two * two, 1, 1e-12)
-      assert(answer >= 0 && answer <= 1.25)
-      if (last) for (const key of new Set([...Object.keys(share),...Object.keys(last.share)]))
-        assert(Math.abs((share[key] || 0) - (last.share[key] || 0)) < .02, `a jump of J${n} at ${k}`)
-      last = {share,answer}
-    }
-    const pure = m.neighbours(n, list[3])
-    near(Math.max(pure.one, pure.two), 1, 1e-9, 'its own tone moves one wave alone')
+  const pond = new m.Pond()
+  pond.step(0, () => silent, full)
+  assert(!pond.moving && pond.paint(0).every(v => v === 0))
+  pond.step(16, ring(146.83, .8), full)
+  for (let t = 32; t < 700; t += 16) pond.step(t, t => ({...ring(146.83, .8)(),blows:[{at:.02,age:t / 1000 - .02,force:1,angle:1,inside:0,soft:.003}].filter(b => b.age > 0)}), full)
+  assert(pond.moving && pond.paint(0).some(v => Math.abs(v) > .01))
+  let end = 700
+  while (pond.moving && end < 30000) pond.step(end += 16, () => silent, full)
+  assert(end > 2000 && end < 15000, 'at rest after ' + end)
+  const {version} = (pond.paint(0), pond)
+  for (let i = 0; i < 20; i++) { pond.step(end += 16, () => silent, full); assert(pond.paint(0).every(v => v === 0)) }
+  assert(pond.version === version && pond.fans.every(v => v === 0), 'nothing to send to the card')
+  // No water at all, and water that comes and goes.
+  for (const state of [{water:.225,wet:0},{water:.23,wet:.34},{water:.915,wet:.96},full]) {
+    for (let i = 0; i < 30; i++) pond.step(end += 16, ring(528, 1), {...state,flow:.7,pour:[-.28,-.1]})
+    assert([...pond.paint(0),...pond.fans].every(Number.isFinite))
   }
+  for (const t of [end,end - 50,end + 9e6]) pond.step(t, ring(528, 1), full)
+  assert([...pond.paint(0)].every(Number.isFinite), 'a clock that jumps')
 }
 
-// The figure as the shader draws it, see `mandala` in materials.js.
-const blank = () => ({figure:Array(4 * m.petals.length).fill(0),stance:Array(4 * m.petals.length).fill(0),relief:[0,0,0,0],ripples:[0,0,0,0]})
-function paint({f = 146.83, tool = 0, fill = .76, force = .85, r = 1, angle = .2, t = .4, id = 0, sing, palm} = {}) {
-  const b = new m.BowlState(id, f, {count:1,model:2,tool,amount:fill}, 48000), out = blank(), water = m.waterY(fill)
-  if (sing) {
-    b.add(m.planSong(b, 0))
-    for (let at = 0; at < t; at += .05) b.rub(m.planRub(b, b.song, at, {force,speed:.6,angle:angle + sing * at}))
-  } else b.add(m.planHit(b, 0, {r,force,angle}))
-  if (palm) b.press(palm, 1)
-  const state = b.read(t)
-  m.drawFigure(out, state, {fill,water,wet:m.wetRadius(water)})
-  return {...out,state}
-}
-const chart = (n, x) => {
-  const u = x * width / reach, i = Math.floor(u), at = 2 * (n * width + i)
-  return table.data[at] + (table.data[at + 2] - table.data[at]) * (u - i)
-}
-function height({figure,stance,relief}, q, a, pixel = 0) {
-  const [beta, , middle] = relief, whole = middle + (1 - middle) * q * q
-  let high = 0, wave = 0, even = 0
-  for (let i = 0; i < m.petals.length; i++) {
-    const [k, l, one, two] = figure.slice(4 * i, 4 * i + 4), [n, at, still, tall] = stance.slice(4 * i, 4 * i + 4)
-    const v = tall || one || two ? (one * chart(n, k * q) + two * chart(n, l * q)) * Math.exp(-.9 * (l * pixel) ** 2) : 0
-    wave += v * Math.cos(n * (a - at)); even += .5 * v * v
-    if (!tall) continue
-    const soft = .02 * tall * tall
-    high += Math.sqrt(whole * (even + still * (wave * wave - even)) + soft) - Math.sqrt(soft)
-    wave = even = 0
+// The light on the floor, the same sum as `lens` in the shader. Its mean is what the
+// table says, so after the division every figure costs as much light as it gives.
+{
+  const c = m.moments()
+  for (const row of c) {
+    const mean = p => row.reduce((s, v) => s + v ** p, 0) / 4
+    near(mean(1), 0, 1e-12);near(mean(2), .5, 1e-12);near(mean(3), 0, 1e-12);near(mean(4), .375, 1e-12);near(mean(6), .3125, 1e-12)
   }
-  return high + beta * high * high
+  for (let i = 0; i < 5; i++) for (let j = 0; j < i; j++) near(c[i].reduce((s, v, k) => s + v * c[j][k], 0) / 2, 0, i < 3 ? .36 : .71, 'mixed moments')
+  // `powers` holds the root mean square bend of every shape, `side` the place between two crests.
+  const light = (powers, side, x, z) => {
+    let speed = 0
+    const bends = powers.map((power, j) => {
+      const b = [0,0,0], shares = m.stars[j].map(w => 1 + side * w[2]), total = shares.reduce((s, w) => s + w * w, 0)
+      m.stars[j].forEach(([u, v], i) => {
+        const s = -power * Math.sqrt(2 / total) * shares[i] * Math.cos((1 + 1.7 * j) * (u * x + v * z))
+        b[0] += s * u * u; b[1] += s * v * v; b[2] += s * u * v
+      })
+      speed += (b[0] + b[1]) ** 2
+      return b
+    })
+    let sum = 0
+    for (let i = 0; i < 4; i++) {
+      let xx = 1, zz = 1, xz = 0
+      bends.forEach((b, j) => { xx += b[0] * c[j][i]; zz += b[1] * c[j][i]; xz += b[2] * c[j][i] })
+      sum += .25 / Math.sqrt((xx * zz - xz * xz) ** 2 + m.sharp ** 2 + m.sweep ** 2 * speed)
+    }
+    const all = Math.hypot(...powers), at = Math.min(30.99, 32 * all / (1 + all)), i = Math.floor(at)
+    const mean = m.evenness[i].map((v, n) => v + (m.evenness[i + 1][n] - v) * (at - i)), four = powers.map((p, j) => m.stars[j].length === 4 ? p * p : 0)
+    const share = four.reduce((s, p) => s + p, 0) / (all * all || 1), pure = 2 * four[0] * side / (four.reduce((s, p) => s + p, 0) || 1)
+    const [low, high, part] = pure < 1 ? [mean[0],mean[1],pure] : [mean[1],mean[2],pure - 1]
+    return sum / (mean[3] + (low + (high - low) * part - mean[3]) * share)
+  }
+  const look = (powers, side) => {
+    let mean = 0, top = 0, low = 9
+    const count = 40000
+    for (let n = 0; n < count; n++) {
+      const v = light(powers, side, n * .754877666 % 1 * 600, n * .569840291 % 1 * 600)
+      mean += v / count; top = Math.max(top, v); low = Math.min(low, v)
+    }
+    return {mean,top,low}
+  }
+  near(look([0,0,0,0,0], 0).mean, 1, .01, 'still water')
+  for (const power of [.2,.5,.8,1.1,1.5,2,3,5]) for (const side of [0,.3,.5,.8,1]) near(look([power], side).mean, 1, .03, `power ${power}, side ${side}`)
+  for (const j of [1,2,3,4]) for (const power of [.4,.9,1.4]) near(look(Array.from({length:j + 1}, (_, i) => i === j ? power : 0), .5).mean, 1, .05, `shape ${j}, power ${power}`)
+  for (const mixed of [[.8,.5,.2],[1,.8,.4,.2,.1],[.4,.4,.4,.4,.4]]) near(look(mixed, .4).mean, 1, .05, 'all shapes at once')
+  // Weak ripples only shade the floor, grown ones draw thin bright lines on it.
+  const weak = look([.4], 1), {top, low} = look([1.6], 1)
+  assert(weak.top < 1.2 && weak.low > .85, `soft shades ${weak.top} ${weak.low}`)
+  assert(top > 3 && low < .55, `bright lines and dark fields ${top} ${low}`)
 }
-const grid = []
-for (let q = .06; q < 1; q += .06) for (let a = 0; a < 6.28; a += Math.PI / 24) grid.push([q, a])
-// The eye sees slopes, along the radius and across it.
-const slopes = (p, pixel) => grid.flatMap(([q, a]) => [height(p, q + .004, a, pixel) - height(p, q - .004, a, pixel),
-  height(p, q, a + .004 / q, pixel) - height(p, q, a - .004 / q, pixel)])
-const picture = how => slopes(paint(how))
-// 0 for the same figure whatever its height, 1 for two that have nothing in common.
-const differ = (x, y) => {
-  const centre = v => { const mean = v.reduce((s, h) => s + h, 0) / v.length; return v.map(h => h - mean) }
-  const a = centre(x), b = centre(y), dot = (u, v) => u.reduce((s, h, i) => s + h * v[i], 0)
-  return 1 - dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b))
-}
-const spread = v => { const mean = v.reduce((s, h) => s + h, 0) / v.length; return Math.sqrt(v.reduce((s, h) => s + (h - mean) ** 2, 0) / v.length) }
 
-// Every note of the scale has a figure of its own and leads smoothly to the next.
-{
-  const scale = Array.from({length:49}, (_, i) => 440 * 2 ** ((i - 33) / 12)), all = scale.map(f => picture({f}))
-  let closest = 1
-  for (let i = 0; i < all.length; i++) {
-    assert(all[i].every(Number.isFinite) && spread(all[i]) > 2e-5, 'a figure at ' + scale[i])
-    for (let k = 0; k < i; k++) closest = Math.min(closest, differ(all[i], all[k]))
+// The price. One bowl with the fine chart and three with the plain one, everything
+// ringing, water pouring.
+const cost = (count, detail) => {
+  const ponds = Array.from({length:count}, () => new m.Pond()), bowls = ponds.map((_, i) => {
+    const b = new m.BowlState(i, [146.83,288,528][i], {count:1,model:2,tool:1,amount:.76})
+    for (let k = 0; k < 12; k++) b.add(m.planHit(b, k * .5, {r:1,force:1,angle:k}))
+    return b
+  })
+  let spent = 0
+  for (let n = 0; n < 360; n++) {
+    const began = performance.now()
+    ponds.forEach((pond, i) => { pond.step(n * 1000 / 60, t => bowls[i].read(t / 1000), {...full,flow:.5,pour:[-.28,-.1]}); pond.paint(detail); pond.lace() })
+    if (n >= 60) spent += performance.now() - began
   }
-  assert(closest > .01, 'two notes look alike: ' + closest)
-  let last
-  for (let f = 140; f < 160; f += .1) {
-    const now = picture({f})
-    if (last) assert(differ(now, last) < .02, 'a jump of the figure at ' + f)
-    last = now
-  }
+  return spent / 300
 }
-// The mallet, the water, the force, the place and the bowl.
-const share = (p, j) => {
-  const tall = m.petals.map(([, shape], i) => shape === j ? p.stance[4 * i + 3] : 0).reduce((s, v) => s + v, 0)
-  return tall / p.relief[1]
-}
-{
-  const base = picture({})
-  for (const [what, how, least] of [['wood',{tool:1},.02],['felt',{tool:2},.01],['little water',{fill:.25},.2],['a full bowl',{fill:1},.001],
-    ['another place',{angle:.7},.2],['inside the bowl',{r:.2},.01],['another bowl',{id:2},.003]])
-    assert(differ(base, picture(how)) > least, `${what}: ${differ(base, picture(how))}`)
-  // Wood wakes the finest shapes, felt almost none of them.
-  const fine = tool => [1,2,3,4].reduce((s, j) => s + share(paint({tool,t:.05}), j), 0)
-  assert(fine(1) > 1.2 * fine(0) && fine(0) > 1.2 * fine(2), [0,1,2].map(fine).join())
-  // They melt within seconds and leave the four crests of the fundamental.
-  const later = [.05,.5,1.5,3,6].map(t => share(paint({tool:1,t}), 0))
-  assert(later.every((v, i) => !i || v > later[i - 1]) && later[0] < .5 && later.at(-1) > .8, 'melting: ' + later)
-  // The palm takes them first.
-  const before = paint({tool:1,t:.1}), under = paint({tool:1,t:.25,palm:.1}), free = paint({tool:1,t:.25})
-  const left = [0,1,2,3,4].map(j => share(under, j) / share(free, j))
-  assert(left[0] > 1 && left[1] < .6 && left.every((v, j) => !j || v <= left[j - 1]), 'the palm: ' + left)
-  assert(under.relief[1] < .75 * before.relief[1])
-  // Plain circles: from the middle more than from the rim, from felt most.
-  const rings = how => share(paint(how), -1)
-  assert(rings({r:.2}) > 1.6 * rings({}) && rings({tool:2}) > 1.5 * rings({}) && rings({}) > 1.3 * rings({tool:1}))
-  // Force: higher, sharper and with ripples of the true size only when loud.
-  const [soft, middle, hard] = [.2,.5,1].map(force => paint({force,t:.05}))
-  assert(soft.relief[1] < middle.relief[1] && middle.relief[1] < hard.relief[1])
-  const sharp = p => p.relief[0] * p.relief[1]
-  assert(sharp(soft) < .3 && sharp(hard) > 3 * sharp(soft), 'crests get narrow')
-  assert(soft.ripples[2] === 0 && hard.ripples[2] > .3)
-  near(hard.ripples[0], 114, 1.5, 'the ripples keep their length')
-  assert.equal(hard.ripples[1] % 4, 0)
-  // A full bowl swings most at the water line, so its waves are steeper.
-  const steep = fill => spread(picture({fill})) / m.wetRadius(m.waterY(fill))
-  assert(steep(.25) < .9 * steep(.85), [steep(.25),steep(.85)].join())
-}
-// Each shape has 2n equal petals around the bowl, a crest under the mallet, and
-// the whole figure turns only with the hand.
-{
-  for (const angle of [-2.9,-.4,.2,1.3]) {
-    const p = paint({tool:1,t:.005,angle})
-    for (const [i, [n, shape]] of m.petals.entries()) {
-      if (shape < 0) continue
-      const w = p.state.waves[shape], base = shape + 2
-      assert.equal(p.stance[4 * i], n)
-      assert.equal(n / base % 2, 1, 'a family shares its crests')
-      near(Math.cos(2 * base * (w.antinode - angle)), 1, .02, `shape ${base} stands under the strike at ${angle}`)
-      assert(w.contrast > .97)
-    }
-    const alone = {...p,figure:p.figure.map((v, i) => m.petals[i >> 2][1] === 0 ? v : 0),
-      stance:p.stance.map((v, i) => i % 4 === 3 && m.petals[i >> 2][1] ? 0 : v)}
-    for (const q of [.3,.6,.9]) for (const a of [.1,.5,1.2]) {
-      const h = height(alone, q, a)
-      near(height(alone, q, a + Math.PI / 2), h, 1e-9, 'a quarter turn')
-      near(height(alone, q, 2 * p.stance[5] - a), h, 1e-9, 'a mirror')
-    }
-  }
-  const sung = [2,2.02].map(t => paint({sing:1.5,t}))
-  for (const [j, w] of sung[1].state.waves.entries()) {
-    const n = 2 * (j + 2), turn = Math.atan2(Math.sin(n * (w.antinode - .2 - 1.5 * 2.02)), Math.cos(n * (w.antinode - .2 - 1.5 * 2.02))) / n
-    // The last planned rub is where the hand is now.
-    assert(Math.abs(turn) < .08 && w.contrast === 1, `shape ${j + 2} goes with the mallet: ${turn}`)
-  }
-}
-// Lifting the mallet and coming back leaves no jump on the water.
-{
-  const b = new m.BowlState(0, 147, {count:1,model:2}, 48000)
-  b.add(m.planHit(b, 0, {r:1,force:.7,angle:.9}))
-  b.add(m.planSong(b, 1))
-  const plans = []
-  for (const [from, to] of [[1,2],[2.4,3.2]]) for (let at = from; at < to; at += .09) plans.push(at)
-  for (const at of plans) b.rub(m.planRub(b, b.song, at, {force:.8,speed:.5,angle:1.65 * at}))
-  let last
-  for (let t = .5; t < 4; t += .0005) {
-    const now = b.read(t).waves.map(({level,antinode,contrast}, j) => [level,level * contrast * Math.cos(2 * (j + 2) * antinode),level * contrast * Math.sin(2 * (j + 2) * antinode)])
-    if (last) now.forEach((v, j) => assert(Math.hypot(...v.map((x, i) => x - last[j][i])) < .012, `shape ${j + 2} jumps at ${t}`))
-    last = now
-  }
-}
-// No edge, no NaN and nothing finer than the pixels.
-{
-  for (const f of [60,440,1100]) for (const fill of [0,.003,.02,.5,1]) for (const force of [0,.01,1]) for (const id of [0,1,2]) {
-    const p = paint({f,fill,force,id,tool:1,t:.02}), {figure,stance,relief,ripples} = p
-    assert([...figure,...stance,...relief,...ripples,p.crest].every(Number.isFinite), [f,fill,force,id].join())
-    assert(m.petals.every((_, i) => figure[4 * i] < reach && figure[4 * i + 1] < reach), 'inside the chart')
-    assert(p.crest >= .3 && p.crest <= 1)
-  }
-  for (const heard of [{},{waves:undefined,level:1},{waves:paint({force:0}).state.waves}]) {
-    const out = blank()
-    m.drawFigure(out, heard, {fill:.76,water:.75,wet:.95})
-    assert(out.figure.every(v => v === 0) && out.relief[1] === 0, 'silence leaves the water flat')
-  }
-  // A petal thinner than two pixels is gone, a wide one is untouched.
-  const p = paint({f:1100,tool:1,t:.05}), far = slopes(p, 1 / 20), close = slopes(p, 1 / 400)
-  assert(spread(far) < .1 * spread(close), 'no moiré: ' + spread(far) / spread(close))
-  assert(differ(close, slopes(p)) < .02)
-  // The numbers of the chart are the same in the shader.
-  for (const code of [m.shaders.liquid,m.shaders.surface]) {
-    assert(code.includes(`const vec2 grid=vec2(${width}.,${orders}.)`) && code.includes(`*r*${width / reach}.+.5`))
-    assert(code.includes(`figure[${m.petals.length}],stance[${m.petals.length}]`) && code.includes(`i<${m.petals.length};`))
-  }
-}
-console.log('OK: length of the waves, Bessel chart, waves of a round basin, 49 notes, mallets, water, force, palm, petals, singing, no moiré')
+const [one, three] = [cost(1, 0), cost(3, 1)]
+assert(one < 8 && three < 16, `ms for a frame: ${one}, ${three}`)
+console.log(`OK: waves by their laws, every display, a smooth middle, threshold, still lattice, fans, rest, even light; ${one.toFixed(2)} ms for one bowl, ${three.toFixed(2)} ms for three`)

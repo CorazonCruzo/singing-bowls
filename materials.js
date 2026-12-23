@@ -1,61 +1,81 @@
 // GLSL ES 3.0. Object space is measured in bowl radii. The lighting rig is
 // fixed to the terrace, while the observer, the striker and the surface move.
 const shaders = (() => {
-// The figure on the water, see drawFigure in scene.js. A wave in a round basin
-// is J(kr)·cos(mθ). It swings too fast for the eye, which is left with its mean
-// height, the root of the mean square: 2m equal petals with a crease between
-// them. The mean square tells exactly how a beating pair looks at any place and
-// depth of the beat. Height, slope and curvature are written out, nothing is
-// measured on a grid.
-const cymatics=`
-uniform sampler2D bessel;
-uniform vec4 figure[14],stance[14],relief;
-struct Water{float height,bend;vec2 slope;};
-// One order at the distance r: size, slope and k² times the size. By Bessel's
-// equation the last one is all that the curvature needs.
-vec3 order(vec4 k,float m,float r){
-  const vec2 grid=vec2(1024.,20.);
-  float row=(m+.5)/grid.y;
-  vec2 a=k.z*textureLod(bessel,vec2((k.x*r*16.+.5)/grid.x,row),0.).xy;
-  vec2 b=k.w*textureLod(bessel,vec2((k.y*r*16.+.5)/grid.x,row),0.).xy;
-  return vec3(a.x+b.x,k.x*a.y+k.y*b.y,k.x*k.x*a.x+k.y*k.y*b.x);
+// Numbers that water.js and the shaders share are written into the source.
+const num=v=>/[.e]/.test(v=String(+v.toFixed(6)))?v:v+'.'
+const nums=list=>`vec${list.length}(${list.map(num).join()})`
+// The slow surface of the water, see Pond in water.js: height, slopes along x and
+// z, curvature. A place p is measured from the middle in bowl radii.
+const swell=`
+uniform sampler2D pond;
+vec4 pondAt(vec2 p){
+  vec2 size=vec2(textureSize(pond,0));
+  float r=min(1.,length(p)/wetRadius);
+  return textureLod(pond,vec2(atan(p.y,p.x)/6.2831853+.5/size.x,(r*(size.y-1.)+.5)/size.y),0.);
 }
-// The place q is 1 at the wall, pixel is the size of one along the
-// radius and across it. Petals thinner than two pixels fade instead of crawling.
-Water mandala(vec2 q,vec2 pixel){
-  if(relief.y<=0.)return Water(0.,0.,vec2(0.));
-  float r=max(length(q),.0005),a=atan(q.y,q.x);
-  vec2 dir=q/r;
-  // Height, its slopes along the radius and across it, curvature.
-  float high=0.,bend=0.;vec2 g=vec2(0.);
-  // The wall feeds the waves, the way to the middle tires them.
-  float reach=relief.z+(1.-relief.z)*r*r,rise=2.*(1.-relief.z);
-  // The swinging wave and what remains of it when its crests run around.
-  vec4 wave=vec4(0.);vec3 even=vec3(0.);
-  for(int i=0;i<14;i++){
-    vec4 k=figure[i],s=stance[i];
-    if(abs(k.z)+abs(k.w)>0.){
-      vec2 fine=vec2(k.y,s.x/r)*pixel;
-      vec3 w=order(k,s.x,r)*exp(-.9*dot(fine,fine));
-      float turn=s.x*(a-s.y),c=cos(turn),across=w.x*s.x/r;
-      wave+=vec4(w.x*c,w.y*c,-across*sin(turn),w.z*c);
-      even+=vec3(.5*w.x*w.x,w.x*w.y,w.y*w.y+across*across-w.x*w.z);
-    }
-    if(s.w>0.){
-      // The mean square of the family, its slopes and curvature.
-      vec4 sum=mix(vec4(even.xy,0.,even.z),
-        2.*vec4(.5*wave.x*wave.x,wave.x*wave.y,wave.x*wave.z,wave.y*wave.y+wave.z*wave.z-wave.x*wave.w),s.z);
-      vec2 d=reach*sum.yz+vec2(rise*r*sum.x,0.);
-      float dd=reach*sum.w+2.*rise*(r*sum.y+sum.x);
-      // And their root. The creases along the lines of rest are a little soft.
-      float soft=.02*s.w*s.w,h=sqrt(reach*sum.x+soft);
-      high+=h-sqrt(soft);g+=d/(2.*h);bend+=(dd-dot(d,d)/(2.*h*h))/(2.*h);
-      wave=vec4(0.);even=vec3(0.);
-    }
-  }
-  // Strong waves have narrow crests and wide hollows.
-  float sharp=1.+2.*relief.x*high;
-  return Water(high+relief.x*high*high,sharp*bend+2.*relief.x*dot(g,g),sharp*(dir*g.x+vec2(-dir.y,dir.x)*g.y));
+`
+// The fine ripples stand still in space and swing hundreds of times a second. The
+// shader sees them at four moments of the swing at once, one in each component.
+const ripples=`
+uniform sampler2D fans;
+uniform vec4 lace[${starSizes.length}];
+struct Ripples{
+  // The slopes along x and z, and the bend: xx, zz, xz.
+  vec4 x,z,xx,zz,xz;
+  // The squared slope that is too fine for this pixel. The mean square of the
+  // bend, and how far it sweeps between two moments.
+  float rough,power,speed;
+  // The part of that mean which stars of four waves make, and one square alone.
+  vec2 squares;
+  // The slope at the moment when all of them are at their highest.
+  vec2 full;
+};
+// One plain wave with its crests across e. What a pixel cannot show goes to z.
+void wave(vec2 e,float share,float k,vec2 p,vec4 foot,inout vec3 slope,inout vec3 bend,inout float total){
+  vec2 step=k*vec2(dot(e,foot.xy),dot(e,foot.zw));
+  float seen=exp(-.2*dot(step,step)),turn=k*dot(e,p);
+  slope+=share*vec3(-seen*sin(turn)*e,share*(1.-seen*seen));
+  bend-=share*seen*k*cos(turn)*vec3(e*e,e.x*e.y);
+  total+=share*share;
+}
+void gather(vec3 slope,vec3 bend,float total,float size,float k,vec2 squares,vec4 pace,inout Ripples all){
+  float scale=size*sqrt(2./total);
+  slope.xy*=scale;bend*=scale;
+  all.full+=slope.xy;all.x+=slope.x*pace;all.z+=slope.y*pace;
+  all.xx+=bend.x*pace;all.zz+=bend.y*pace;all.xz+=bend.z*pace;
+  all.rough+=.5*scale*scale*slope.z;
+  all.power+=sq(k*size);
+  all.speed+=sq(bend.x+bend.y);
+  all.squares+=sq(k*size)*squares;
+}
+// Everything at the place p, foot holds the size of a pixel there.
+Ripples ripplesAt(vec2 p,vec4 foot){
+  Ripples all=Ripples(vec4(0.),vec4(0.),vec4(0.),vec4(0.),vec4(0.),0.,0.,0.,vec2(0.),vec2(0.));
+  float r=min(1.,length(p)/wetRadius),a=atan(p.y,p.x),apart=smoothstep(.15,.9,r);
+  float size,k,side,total;
+  vec3 slope,bend;
+${stars.map((star,j)=>`  k=lace[${j}].x;
+  size=lace[${j}].y*texture(fans,vec2(${num((j+2)/Math.PI)}*a+${num(.5/fanChart.sector)},(${num(j*fanChart.rows+.5)}+r*${num(fanChart.rows-1)})/${num(fanChart.rows*starSizes.length)})).r;
+  if(size>.0004){
+    side=apart*cos(${num(2*(j+2))}*a);slope=bend=vec3(0.);total=0.;
+${star.map(([x,z,side])=>`    wave(${nums([x,z])},${side?`1.${side>0?'+':'-'}side`:'1.'},k,p,foot,slope,bend,total);`).join('\n')}
+    gather(slope,bend,total,size,k,${star.length===4?j?'vec2(1.,0.)':'vec2(1.,abs(side))':'vec2(0.)'},${nums(moments()[j])},all);
+  }`).join('\n')}
+  return all;
+}
+// A curved surface is a lens. Light from one point of it covers |det(1+H)| of the
+// floor, H is the matrix of its second derivatives in units of the focus. The slow
+// swell and all ripples bend the same surface, so their matrices are added first.
+// The mean over the floor stays 1: bright lines are paid for by dark fields.
+const vec4 evenness[32]=vec4[32](${evenness.map(nums).join()});
+float lens(Ripples w,vec3 slow,float focus){
+  vec4 x=1.+slow.x+focus*w.xx,z=1.+slow.y+focus*w.zz,y=slow.z+focus*w.xz,det=x*z-y*y;
+  float power=focus*sqrt(w.power),at=min(30.99,32.*power/(1.+power));
+  int i=int(at);
+  vec4 mean=mix(evenness[i],evenness[i+1],fract(at));
+  float four=w.squares.x/max(w.power,1e-9),pure=2.*w.squares.y/max(w.squares.x,1e-9);
+  mean.x=mix(mean.w,pure<1.?mix(mean.x,mean.y,pure):mix(mean.y,mean.z,pure-1.),four);
+  return dot(vec4(.25),inversesqrt(det*det+${num(sharp*sharp)}+${num(sweep*sweep)}*focus*focus*w.speed))/mean.x;
 }
 `
 const vertex=`#version 300 es
@@ -68,10 +88,11 @@ uniform vec4 optics;
 #ifdef PARTICLES
 uniform float time, jet;
 uniform vec4 spray[24];
+uniform vec3 fling[24];
 #endif
 #ifdef SURFACE
-uniform float energy,antinode,contrast;
-${cymatics}
+uniform float wetRadius;
+${swell}
 #endif
 #ifdef LEAVES
 layout(location=3) in vec3 joint;
@@ -141,16 +162,7 @@ void main(){
   P=(model*vec4(point+shift,1.)).xyz;
 #endif
 #ifdef SURFACE
-  // The water climbs at the four crests of the wall, the first of them
-  // under the mallet, and sinks at the nodes between them. The crests are
-  // clear when the wave stands still and vanish while it runs around.
-  float radius=length(position.xz);
-  vec2 twice=vec2(position.x*position.x-position.z*position.z,2.*position.x*position.z)/max(.0001,radius*radius);
-  float crest=dot(twice,vec2(cos(2.*antinode),sin(2.*antinode)));
-  float lobes=radius*radius*(2.*crest*crest-1.);
-  P.y+=energy*contrast*lobes*.008*(1.-smoothstep(.93,1.,radius));
-  // The petals of the figure that the mesh can carry.
-  P.y+=mandala(position.xz,vec2(.027,.048*radius)).height;
+  P.y+=pondAt(P.xz).x;
 #endif
 #ifdef PARTICLES
   if(jet>.5){
@@ -161,7 +173,8 @@ void main(){
     P.xz+=position.xz*.084*sin(29.*fall);
   }else{
     vec4 drop=spray[gl_InstanceID];
-    P=drop.xyz+vec3(1.,1.3,1.)*drop.w*position;
+    // The eye sees a flying drop drawn out along its way.
+    P=drop.xyz+drop.w*position+.5*fling[gl_InstanceID]*dot(position,normalize(fling[gl_InstanceID]+1e-5));
   }
 #endif
   UV=uv;
@@ -182,8 +195,9 @@ uniform vec3 light,sunDir;
 uniform float twilight,valley,wind,air,pixelCone;
 uniform vec3 eye,handle,tip,tint;
 uniform float day,studioLight,time,energy,phase,water,wetRadius,flow,quality;
-// The standing wave of the wall, as the sound model hears it right now.
-uniform float antinode,contrast,contact;
+// The swing along the rim, 1+b·cos 4θ+c·sin 4θ, and the pad on it.
+uniform vec3 sway;
+uniform float contact;
 const float PI=3.14159265;
 const vec3 honey=vec3(1.,.72,.45);
 const vec3 pearl=vec3(.66,.8,1.);
@@ -237,7 +251,10 @@ vec3 finish(vec3 col){
 vec3 materialTile(vec2 uv,float halfIndex){
   vec2 q=abs(fract(uv*.5)*2.-1.);
   vec2 st=vec2(halfIndex*.5+.012,.016)+q*vec2(.476,.968);
-  return textureGrad(craft,st,dFdx(uv)*vec2(.476,.968),dFdy(uv)*vec2(.476,.968)).rgb;
+  // The tiles repeat after 2. A bearing that jumps from 180° to -180° is no seam.
+  vec2 dx=dFdx(uv),dy=dFdy(uv);
+  dx-=2.*round(dx*.5);dy-=2.*round(dy*.5);
+  return textureGrad(craft,st,dx*vec2(.476,.968),dy*vec2(.476,.968)).rgb;
 }
 `
 const metal=shared+`
@@ -314,7 +331,7 @@ void main(){
   c+=vec3(.48,.62,.8)*fres*.23;
   // The lip shimmers at the crests of the standing wave and under the pad.
   float bearing=atan(P.z,P.x);
-  float crest=mix(.35,cos(4.*(bearing-antinode)),contrast);
+  float crest=dot(sway,vec3(.2,cos(4.*bearing),sin(4.*bearing)));
   float pad=contact*exp(-14.*(1.-cos(bearing-atan(tip.z,tip.x))));
   c+=energy*(crest*(.75+.25*sin(phase*2.))+.6*pad)*vec3(.12,.085,.04)*rim;
   frag=vec4(finish(c)+.014*grain(),1.);
@@ -632,66 +649,36 @@ vec3 landscape(vec3 direction,float bias){
   return hillside(col,d,az,bias);
 }
 `
-const liquid=shared+atmosphere+cymatics+`
-uniform vec4 knocks[3],ripples;
-uniform vec2 pourPoint;
-// How much the wall under this bearing swings, from 0 at a node to 1 at a
-// crest. It repeats every quarter turn, as the crests do.
-float swing(float a){return mix(.6,abs(cos(2.*(a-antinode))),contrast);}
-// Under a loud crest the water by the wall breaks into small standing ripples of
-// their true length for this tone. All one sees of them is their lattice.
-// It gathers in four fans at the crests and thins out at the quiet nodes.
-vec3 lattice(vec2 p,float rr,float a,vec2 pixel){
-  // Living water is never as even as engraving.
-  vec2 stir=vec2(sin(p.x*7.3+p.y*4.1+time*.9)+sin(p.y*11.-time*.7),sin(p.y*6.7-p.x*5.2-time*.8)+sin(p.x*12.+time*1.1));
-  float crest=swing(a),turn=ripples.y*(a-antinode)+.55*stir.x,away=ripples.x*(1.-rr)+.6*stir.y;
-  // A pad that feeds the metal keeps the water by its side busier.
-  float pad=contact*exp(-9.*(1.-cos(a-atan(tip.z,tip.x))));
-  vec2 fine=vec2(ripples.x,ripples.y/max(.1,rr))*pixel;
-  float seen=ripples.z*(crest*crest*crest+.5*pad)*smoothstep(.45,.96,rr)*exp(-.6*dot(fine,fine));
-  seen*=.84+.13*stir.x*stir.y;
-  return seen*vec3(cos(turn)*cos(away),cos(turn)*sin(away),sin(turn)*cos(away));
+const liquid=shared+atmosphere+swell+ripples+`
+// What the open sky shows in one direction, with a single look at the chart.
+vec3 openSky(vec3 d,float blur){
+  return textureLod(vista,vistaUV(atan(d.x,-d.z),atan(d.y,length(d.xz))),blur+log2(float(textureSize(vista,0).x)/6786.)).rgb;
 }
-// A curved surface is a lens. Its power is the divergence of the slopes below,
-// written out for the waves that matter: the figure, the drift at rest and the
-// fresh knocks. Light from one point of the surface spreads over
-// 1/|1-power*depth| of the floor and draws bright lines at the focus.
-float lens(vec2 p,float bend){
-  float power=-.45*bend*relief.w;
-  for(int i=0;i<3;i++){
-    float front=length(p-knocks[i].xy)-knocks[i].z*1.77;
-    power+=5.*knocks[i].w*cos(front*48.)*exp(-12.*abs(front+.12)-1.2*knocks[i].z);
-  }
-  // Even a still bowl trembles a little. Several crossing swells give the
-  // slow net of light on the floor of any shallow water.
-  vec2 w=p+.045*vec2(sin(p.y*7.+time*.61),cos(p.x*6.-time*.47));
-  float net=sin(dot(w,vec2(13.1,4.2))+time*.74)+sin(dot(w,vec2(-5.4,14.6))-time*.63)
-    +sin(dot(w,vec2(-12.2,-9.7))+time*.52)+.7*sin(dot(w,vec2(9.3,-17.8))-time*.81);
-  return power+1.1*(1.-.6*sat(energy*2.))*net;
+// Does light from the direction l pass over the lip to a place in the bowl?
+float overLip(vec3 at,vec3 l){
+  vec2 to=normalize(l.xz);
+  float past=dot(at.xz,to),reach=sqrt(max(0.,past*past+.966*.966-dot(at.xz,at.xz)))-past;
+  return smoothstep(.96,1.05,at.y+reach*l.y/length(l.xz));
 }
-vec2 ripple(vec2 d,float age,float amp){
-  float r=length(d);
-  float front=r-age*1.77;
-  return d/(.0001+r)*amp*sin(front*48.)*exp(-12.*abs(front+.12)-1.2*age);
+// A lamp in a mirror that swings. The slope of the water runs from -g to g and back,
+// and the image of the lamp flashes whenever the slope passes the only right one.
+// For the eye these flashes are a steady thin line. This is the share of time spent
+// there: thinner lines are brighter, and the turning points most of all.
+float glint(vec3 l,vec3 v,vec2 slow,vec2 g,float wide){
+  vec3 h=normalize(v+l);
+  vec2 want=-h.xz/max(.05,h.y)-slow;
+  float size=dot(g,g)+1e-9,off=want.x*g.y-want.y*g.x,turn=abs(dot(want,g))/size,big=sqrt(size);
+  float beyond=max(0.,turn-1.)*big/wide;
+  return (.02+.98*pow(1.-sat(dot(v,h)),5.))*smoothstep(.01,.06,big)
+    *exp(-off*off/(size*wide*wide)-beyond*beyond)/(wide*big*sqrt(max(0.,1.-turn*turn)+.3));
 }
 void main(){
-  vec2 p=P.xz, q=p/wetRadius;
-  float rr=length(q), a=atan(q.y,q.x), dist=1.-rr;
-  vec2 dir=q/(rr+.0001),side=vec2(-dir.y,dir.x),qx=dFdx(q),qy=dFdy(q);
-  vec2 pixel=vec2(abs(dot(qx,dir))+abs(dot(qy,dir)),abs(dot(qx,side))+abs(dot(qy,side)));
-  Water seen=mandala(q,pixel);
-  vec2 slope=seen.slope/wetRadius;
-  vec3 fan=lattice(p,rr,a,pixel);
-  slope+=.11*(dir*fan.y+side*fan.z);
-  // Capillary drift is continuous and tiny at rest.
-  slope+=vec2(sin(p.x*16.+p.y*6.+time*.82)+.37*cos(p.y*22.-time*1.3),
-              cos(p.y*21.-time+sin(p.x*8.))+.45*sin(p.x*18.+p.y*28.+time))*.004;
-  for(int i=0;i<3;i++)slope+=ripple(p-knocks[i].xy,knocks[i].z,knocks[i].w*.21);
-  slope+=flow*dir*.05+flow*normalize(p-pourPoint+.0001)*.18*sin(53.*length(p-pourPoint)-time*15.);
-  slope-=dir*.17*exp(-115.*abs(dist));
-  vec3 n=normalize(vec3(slope.x,1.,slope.y));
-  vec3 v=normalize(eye-P);
-  vec3 ref=reflect(-v,n);
+  vec2 p=P.xz,dir=p/(length(p)+.0001),px=dFdx(p),py=dFdy(p);
+  float edge=1.-min(1.,length(p)/wetRadius);
+  Ripples now=ripplesAt(p,vec4(px,py));
+  // The water clings to the wall and climbs 3 mm up on it.
+  vec2 tide=pondAt(p).yz,slow=tide+dir*.32*exp(-edge*wetRadius/.032);
+  vec3 v=normalize(eye-P),n=normalize(vec3(-slow.x,1.,-slow.y));
   // Snell's law through the free surface. Trace a second ray against a
   // shallow ellipsoid fitted to the turned inner wall and its flat foot.
   vec3 ray=refract(-v,n,.7502);
@@ -702,7 +689,7 @@ void main(){
   float depth=(sqrt(max(0.,b*b+aa*max(0.,1.-dot(origin,origin))))-b)/aa;
   depth=min(depth,max(0.,(P.y-.221)/max(.01,-ray.y)));
   vec3 bed=P+ray*depth;
-  float radius=length(bed.xz);
+  float radius=length(bed.xz),down=max(0.,P.y-bed.y);
   vec3 wallNormal=normalize((vec3(0.,.838,0.)-bed)*invSize*invSize);
   wallNormal=normalize(mix(vec3(0.,1.,0.),wallNormal,smoothstep(.32,.57,radius)));
   vec2 metalUV=vec2(atan(bed.x,bed.z)/PI*2.,bed.y+.45*radius);
@@ -711,68 +698,102 @@ void main(){
   wallNormal.xz+=.046*(patina.xy-.5);
   vec3 along=reflect(ray,normalize(wallNormal));
   float polish=.016*sin(291.*radius+patina.b)+.008*sin(367.*bed.y);
-  float broad=lobe(along,vec3(-.64,.98,.18),6.)+.62*lobe(along,vec3(.91,.62,-.21),10.);
   float path=exp(-depth*1.45);
-  vec3 bottom=mix(tint,bronze,.58)*(.35+.08*day+.22*path+.36*broad+polish);
-  bottom*=.97+.06*patina.b-.34*engraving(bed.xz);
-  bottom+=honey*(.30*lobe(along,vec3(-.56,.84,.26),33.)+.18*broad*broad);
-  bottom*=mix(light,vec3(1.),.55)*mix(vec3(.71,.85,.91),vec3(1.),path)*mix(vec3(1.),vec3(.72,.79,.93),moonlit());
-  // Trace the sun back from the floor to the surface. Its light has to pass
-  // over the lip first, so a low sun or the moon never reaches the lotus.
+  // A slope s turns a ray in the water by a quarter of s. On its way over the
+  // floor and out again the small images of the lamps run to and fro.
+  vec4 broad=vec4(0.),pin=vec4(0.),lotus=vec4(0.);
+  vec3 lampA=normalize(vec3(-.64,.98,.18)),lampB=normalize(vec3(.91,.62,-.21)),lampC=normalize(vec3(-.56,.84,.26));
+  broad=pow(max(vec4(0.),dot(along,lampA)+.66*(now.x*lampA.x+now.z*lampA.z)),vec4(6.))
+    +.62*pow(max(vec4(0.),dot(along,lampB)+.66*(now.x*lampB.x+now.z*lampB.z)),vec4(10.));
+  pin=pow(max(vec4(0.),dot(along,lampC)+.66*(now.x*lampC.x+now.z*lampC.z)),vec4(33.));
+  for(int i=0;i<4;i++)lotus[i]=engraving(bed.xz+.25*depth*vec2(now.x[i],now.z[i]));
+  const vec4 mean=vec4(.25);
+  vec3 bottom=mix(tint,bronze,.5)*(.40+.09*day+.22*path+.34*dot(broad,mean)+polish);
+  bottom*=.97+.06*patina.b-.34*dot(lotus,mean);
+  bottom+=honey*(.30*dot(pin,mean)+.18*dot(broad*broad,mean));
+  bottom*=mix(light,vec3(1.),.55)*mix(vec3(.82,.94,.97),vec3(1.),path)*mix(vec3(1.),vec3(.72,.79,.93),moonlit());
+  // The sun draws the waves on the floor. Its light has to pass over the lip
+  // first, so the low sun and the moon never reach the lotus. The wide sky and
+  // the shade of the wall are too soft for any line.
   float direct=smoothstep(.12,.7,sunDir.y)*smoothstep(.69,1.,day);
-  float down=P.y-bed.y;
-  vec3 sunRay=refract(-sunDir,vec3(0.,1.,0.),.7502);
-  // The open sky lights the floor from straight above, wide and soft.
-  vec2 entry=bed.xz+direct*sunRay.xz*down/sunRay.y;
-  float gather=lens(entry,mandala(entry/wetRadius,pixel).bend)*down*.55;
-  float skylight=gather/(1.+abs(gather));
-  bottom*=1.+(skylight>0.?.85:.5)*(1.-.5*direct)*skylight;
   if(direct>0.){
-    vec2 toSun=normalize(sunDir.xz);
-    float past=dot(entry,toSun);
-    float reach=sqrt(max(0.,past*past+.966*.966-dot(entry,entry)))-past;
-    float lit=direct*smoothstep(.96,1.05,P.y+reach*sunDir.y/length(sunDir.xz));
-    // The sun is not a point and the waves never rest: soften the focus.
-    float focus=1./(.24+(gather>0.?exp(-gather):1.-gather));
-    bottom*=1.+lit*(.62*min(focus,3.4)-.52);
+    vec3 fall=refract(-sunDir,vec3(0.,1.,0.),.7502);
+    vec2 entry=bed.xz+down*fall.xz/fall.y;
+    float focus=.25*down/-fall.y;
+    // Where did this light come in? The slow swell has moved it a little.
+    vec2 at=entry-focus*pondAt(entry).yz;
+    at=entry-focus*pondAt(at).yz;
+    const float h=.022;
+    vec2 gx=pondAt(at+vec2(h,0.)).yz-pondAt(at-vec2(h,0.)).yz,gz=pondAt(at+vec2(0.,h)).yz-pondAt(at-vec2(0.,h)).yz;
+    vec3 bend=focus/(2.*h)*vec3(gx.x,gz.y,.5*(gx.y+gz.x));
+    float lit=direct*overLip(vec3(entry.x,P.y,entry.y),sunDir)*smoothstep(1.,.97,length(entry)/wetRadius);
+    float shine=lens(ripplesAt(at,vec4(dFdx(bed.xz),dFdy(bed.xz))),bend,focus);
+    bottom*=1.+lit*(.85*shine-.35);
   }
-  // A ray skimming the water sees the curved bronze band above the
-  // waterline before it can reach the distant sky.
-  vec2 az=ref.xz/max(.0001,length(ref.xz));
-  float proj=dot(p,az);
-  float run=sqrt(max(.0001,proj*proj+.966*.966-dot(p,p)))-proj;
-  float rimY=P.y+ref.y*run/max(.0001,length(ref.xz));
-  vec3 mirror=landscape(ref,1.2+energy*1.7);
-  mirror=mix(mirror,vec3(.15,.19,.24),studioLight);
-  float shadow=segment(P+ref*length(P-tip),tip,handle);
-  mirror*=1.-.72*(1.-smoothstep(.075,.17,shadow));
-  float sparkle=lobe(ref,vec3(-.28,.52,-.96),128.)+.88*lobe(ref,vec3(.41,.69,-.68),126.);
-  mirror+=light*(.48*sparkle+.032);
-  vec2 lipDir=normalize(p+az*run);
-  float bend=dot(slope,dir);
-  float rough=texture(hammer,lipDir*.91+rimY*.42).b;
-  float glow=sq(.16+.83*abs(dot(lipDir,normalize(vec2(.84,.34)))));
-  float glint=sq(.48+.48*sin(atan(lipDir.y,lipDir.x)*5.+bend*15.));
-  float lipLight=pow(glint,3.)+.11+.45*glow;
-  float wall=1.-smoothstep(.976,1.007,rimY);
-  float band=rimY+.003*sin(31.*q.x+15.*q.y)+.014*(rough-.5);
-  vec3 reflected=tint*(.09+.25*glow+.13*glint+.29*line(band-.983,.008)*lipLight+.12*line(band-.92,.007));
-  reflected*=.58+.65*rough;
-  reflected+=light*(.068+.36*pow(glint,4.))*smoothstep(.78,1.,rimY);
-  mirror=mix(mirror,reflected,wall);
-  float fres=.02+.98*pow(1.-sat(dot(n,v)),5.);
-  float opacity=clamp(fres*1.27+.083+.41*(1.-path)+.19*wall,.045,.92);
-  vec3 c=mix(bottom,mirror,opacity);
-  c+=honey*.38*lipLight*line(band-1.,.008);
-  c+=light*(.05+.33*glow)*exp(-abs(band-.983+2.*bend)*27.)*glint;
-  c+=light*.17*glint*line(dist-.012-.15*bend,.006);
-  c+=light*vec3(1.,.89,.71)*(.035+.22*glow)*exp(-abs(dist-.012)*170.);
-  c+=light*(.24+energy)*pow(sat(sparkle),3.);
-  // Every crest holds a small image of the bright sky.
-  float crown=-.16*seen.bend*relief.w;
-  crown=crown/(1.+abs(crown))+.6*fan.x;
-  c*=1.+(crown>0.?.75:.45)*crown;
-  c+=light*(.17+.08*day)*sq(max(0.,crown));
+  // Every moment of the ripples is a mirror of its own. A ray skimming the water
+  // sees the curved bronze band above the waterline before it can reach the sky.
+  vec3 calm=reflect(-v,n);
+  calm.y=abs(calm.y);
+  float blur=1.2+.5*log2(1.+900.*now.rough),soft=1./(1.+60.*now.rough);
+  vec3 far=mix(landscape(calm,blur),vec3(.15,.19,.24),studioLight),even=openSky(calm,blur+.6)+.02;
+  vec3 mirror=vec3(0.);
+  float glow=0.;
+  for(int i=0;i<4;i++){
+    vec3 m=normalize(vec3(-slow.x-now.x[i],1.,-slow.y-now.z[i])),ref=reflect(-v,m);
+    float fres=.02+.98*pow(1.-sat(dot(m,v)),5.);
+    ref.y=abs(ref.y);
+    // The same landscape, brighter or darker where this mirror points.
+    vec3 sky=far*mix(clamp((openSky(ref,blur+.6)+.02)/even,.3,3.),vec3(1.),studioLight);
+    float shadow=segment(P+ref*length(P-tip),tip,handle);
+    sky*=1.-.72*(1.-smoothstep(.075,.17,shadow));
+    // The sky is brighter than the floor of a bowl, a picture of it is not.
+    sky*=2.1;
+    // Two wide bright gaps in the clouds, high enough for every place in the bowl.
+    float gap=lobe(ref,vec3(-.28,.52,-.96),22.)+.88*lobe(ref,vec3(.41,.69,-.68),22.);
+    glow+=.25*fres*gap;
+    sky+=light*40.*(.25+.75*day)*pow(max(0.,dot(ref,sunDir)),1400.*soft)*soft;
+    vec2 az=ref.xz/max(.0001,length(ref.xz));
+    float proj=dot(p,az);
+    float run=sqrt(max(.0001,proj*proj+.966*.966-dot(p,p)))-proj;
+    float rimY=P.y+ref.y*run/max(.0001,length(ref.xz));
+    vec2 lipDir=normalize(p+az*run);
+    float rough=texture(hammer,lipDir*.91+rimY*.42).b;
+    float lamp=sq(.16+.83*abs(dot(lipDir,normalize(vec2(.84,.34)))));
+    float gleam=sq(.48+.48*sin(atan(lipDir.y,lipDir.x)*5.));
+    float band=rimY+.014*(rough-.5);
+    vec3 wall=tint*(.16+.42*lamp+.22*gleam+.14*line(band-.92,.007))*(.58+.65*rough);
+    // The polished lip holds the whole sky.
+    wall+=light*mix(vec3(1.),honey,.5)*(.25+1.5*lamp+1.1*gleam)*exp(-sq((rimY-.985)/.02));
+    mirror+=.25*fres*mix(sky,wall,1.-smoothstep(.985,1.007,rimY));
+    bottom*=1.-.25*fres;
+  }
+  // The sun or the moon on the ripples themselves, where the lip lets it in.
+  if(now.power>0.){
+    float wide=sqrt(.0001+.2*now.power*max(dot(px,px),dot(py,py))+now.rough);
+    float sun=(1.-studioLight)*mix(.10,.16,day)*overLip(P,sunDir)*glint(sunDir,v,slow,now.full,wide);
+    // Even a flash as bright as the sun is no patch of white paint.
+    mirror+=light*sun/(1.+sun);
+    // The lit lip is the brightest thing around and stands about the water like a
+    // ring lamp. Seen from above, every steep flank of a ripple shows a piece of it.
+    // A slanting look finds it in the four mirrors already.
+    float above=smoothstep(.72,.96,v.y);
+    if(above>0.){
+      vec2 to=normalize(now.full+1e-6);
+      float ring=0.;
+      for(int i=0;i<2;i++){
+        float past=dot(p,to),run=sqrt(max(.0001,past*past+.966*.966-dot(p,p)))-past;
+        float lamp=sq(.16+.83*abs(dot(normalize(p+to*run),normalize(vec2(.84,.34)))));
+        ring+=(.35+lamp)*glint(normalize(vec3(to.x*run,.985-P.y,to.y*run)),v,tide,now.full,sqrt(wide*wide+.012));
+        to=-to;
+      }
+      ring*=above*mix(.5,.3,day);
+      mirror+=light*mix(vec3(.86,.93,1.05),mix(vec3(1.),honey,.55),1.-moonlit())*(1.-.6*studioLight)*ring/(1.+2.4*ring);
+    }
+  }
+  vec3 c=bottom+mirror+light*(1.-studioLight*.5)*.5*(1.-exp(-9.*glow));
+  // The wet line at the wall.
+  float shore=sq(.16+.83*abs(dot(dir,normalize(vec2(.84,.34)))));
+  c+=light*vec3(1.,.89,.71)*(.035+.22*shore)*exp(-abs(edge-.012)*170.);
   frag=vec4(finish(c)+.009*grain(),1.);
 }`
 const fabric=shared+`

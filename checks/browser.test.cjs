@@ -423,6 +423,41 @@ async function postcards(chrome, base) {
   console.log('OK postcards from a file: ' + said.join(', ') + ', pictures of the sound, reduced motion, end and repeat')
 }
 
+// The single files that build.py and lab/build.py make.
+async function finished(chrome, base) {
+  // The finished pages: dist/singing-bowls.html (both HTTP and file://)
+  for (const url of [`${base}/dist/singing-bowls.html`, 'file://' + path.join(root, 'dist/singing-bowls.html')]) {
+    const tab = await openTab(chrome.wsUrl, url)
+    for (let i = 0; i < 60; i++) {
+      const r = await tab.cdp.eval('document.body.dataset.renderer')
+      if (r) break
+      await sleep(200)
+    }
+    await sleep(300)
+    const renderer = await tab.cdp.eval('document.body.dataset.renderer')
+    assert.equal(renderer, 'webgl', `Expected webgl on ${url}, got ${renderer}`)
+    assert.deepEqual(tab.errors, [], `${url} errors: ` + tab.errors.join('; '))
+    console.log('OK single-file:', url.startsWith('file://') ? 'file://dist/singing-bowls.html' : 'http/dist/singing-bowls.html')
+    await tab.close()
+  }
+
+  // And the laboratory
+  {
+    const tab = await openTab(chrome.wsUrl, `${base}/dist/echo.html`)
+    for (let i = 0; i < 60; i++) {
+      const r = await tab.cdp.eval('document.body.dataset.renderer')
+      if (r) break
+      await sleep(200)
+    }
+    await sleep(300)
+    const renderer = await tab.cdp.eval('document.body.dataset.renderer')
+    assert.equal(renderer, 'webgl')
+    assert.deepEqual(tab.errors, [], 'echo.html errors: ' + tab.errors.join('; '))
+    console.log('OK dist/echo.html')
+    await tab.close()
+  }
+}
+
 async function run() {
   const bin = findChromium()
   if (!bin) {
@@ -433,9 +468,12 @@ async function run() {
   const base = `http://127.0.0.1:${port}`
   const chrome = await launchChromium(bin)
   try {
-    // 1. checks/audio.html
+    // 1. checks/audio.html. It counts for almost a minute in a process of its own.
+    // Meanwhile look at the pages that need no exact clock.
     {
       const tab = await openTab(chrome.wsUrl, `${base}/checks/audio.html`)
+      await postcards(chrome, base)
+      await finished(chrome, base)
       let text = ''
       // Half an hour of music is exported on this page.
       for (let i = 0; i < 600; i++) {
@@ -790,7 +828,7 @@ async function run() {
       await tab.close()
     }
 
-    // 2f. Slice 3 on a real WebGL 2: the crest of the water, one call for the
+    // 2f. Slice 3 on a real WebGL 2: the water at rest and in motion, one call for the
     // drops, the passage of the light and a context that is lost and returned
     {
       const tab = await openTab(chrome.wsUrl, `${base}/index.html`, 560, 420)
@@ -802,75 +840,98 @@ async function run() {
         }
         assert.fail(what + ': ' + code)
       }
-      const apart = (a, b) => Math.abs(Math.atan2(Math.sin(4 * (a - b)), Math.cos(4 * (a - b)))) / 4
       await until('terrace.ready&&units[0].geom', 'scene')
       await cdp.eval('unlock();space(0);settings.motion=false;settings.daytime="day";syncLighting()')
 
-      // Run the vertex shader of the water over a circle of points and read
-      // the raised surface back. The swell of the bowl and the figure on it
-      // are looked at one by one.
-      await cdp.eval(`(() => {
-        const gl = document.createElement('canvas').getContext('webgl2'), p = gl.createProgram(), count = 720
+      // The vertex shader reads the height of the water from the chart. Read the
+      // raised surface back and compare it with the sum of all swells.
+      const relief = await cdp.eval(`(() => {
+        const gl = document.createElement('canvas').getContext('webgl2'), p = gl.createProgram(), count = 900
         for (const [kind, src] of [[gl.VERTEX_SHADER, shaders.surface], [gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float;out vec4 c;void main(){c=vec4(1.);}']]) {
           const s = gl.createShader(kind); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s)
         }
         gl.transformFeedbackVaryings(p, ['P'], gl.SEPARATE_ATTRIBS); gl.linkProgram(p); gl.useProgram(p)
         if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
-        const points = new Float32Array(3 * count)
-        for (let i = 0; i < count; i++) points.set([.75 * Math.cos(i * 2 * Math.PI / count), 0, .75 * Math.sin(i * 2 * Math.PI / count)], 3 * i)
+        const points = new Float32Array(3 * count), full = {water: .75, wet: .955}
+        // From the very middle to the wall on all bearings.
+        for (let i = 0; i < count; i++) points.set([Math.cos(i * 2.4) * Math.sqrt(i / count) * .95, 0, Math.sin(i * 2.4) * Math.sqrt(i / count) * .95], 3 * i)
         const place = gl.getAttribLocation(p, 'position'), out = gl.createBuffer()
         gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW)
         gl.enableVertexAttribArray(place); gl.vertexAttribPointer(place, 3, gl.FLOAT, false, 0, 0)
         gl.bindBuffer(gl.ARRAY_BUFFER, null)
         gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, out); gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 12 * count, gl.STREAM_READ)
-        const at = name => gl.getUniformLocation(p, name), id = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]
-        const {width, height, data} = besselTable(), flat = new Float32Array(56), petals = ['figure', 'stance']
+        const at = name => gl.getUniformLocation(p, name), id = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1], seen = []
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, width, height, 0, gl.RG, gl.FLOAT, data)
         for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR)
-        for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)
-        globalThis.relief = u => {
-          gl.uniform1i(at('bessel'), 0)
-          for (const k of petals) gl.uniform4fv(at(k), u[k] || flat)
-          gl.uniform4fv(at('relief'), u.relief || [0, 0, 0, 0])
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+        for (const detail of [0, 1]) {
+          const pond = new Pond()
+          pond.step(0, () => ({level: 1, blows: [{at: 0, age: 0, force: 1, angle: .7, inside: 0, soft: .008}]}), full)
+          pond.step(260, () => ({level: 1, blows: []}), full)
+          const {around, rows} = charts[detail]
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, around, rows, 0, gl.RGBA, gl.FLOAT, pond.paint(detail))
+          gl.uniform1i(at('pond'), 0); gl.uniform1f(at('wetRadius'), full.wet)
           gl.uniformMatrix4fv(at('model'), false, id); gl.uniformMatrix4fv(at('view'), false, id)
-          for (const k of ['energy', 'antinode', 'contrast']) gl.uniform1f(at(k), u[k])
           gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, out)
           gl.enable(gl.RASTERIZER_DISCARD); gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, count); gl.endTransformFeedback()
           gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null); gl.bindBuffer(gl.ARRAY_BUFFER, out)
           const y = new Float32Array(3 * count); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, y); gl.bindBuffer(gl.ARRAY_BUFFER, null)
-          const h = Array.from({length: count}, (_, i) => y[3 * i + 1]), top = Math.max(...h), low = Math.min(...h)
-          return {top, low, crest: h.indexOf(top) * 2 * Math.PI / count, node: h.indexOf(low) * 2 * Math.PI / count, error: gl.getError()}
+          let top = 0, off = 0
+          for (let i = 0; i < count; i++) {
+            const x = points[3 * i], z = points[3 * i + 2], a = Math.atan2(z, x), j = besselAt(0, 0)
+            const h = swells().reduce((sum, w, k) => sum + besselAt(w.a * Math.hypot(x, z) / full.wet, w.m, j)[w.m] * (pond.high[2 * k] * Math.cos(w.m * a) + pond.high[2 * k + 1] * Math.sin(w.m * a)), 0)
+            top = Math.max(top, Math.abs(h)); off = Math.max(off, Math.abs(h - y[3 * i + 1]))
+          }
+          seen.push({top, off, error: gl.getError()})
+        }
+        return seen
+      })()`)
+      for (const {top, off, error} of relief) assert(error === 0 && top > .001 && off < .03 * top, 'the water on the card is the water of the model: ' + JSON.stringify(relief))
+
+      // Water at rest is a mirror: with the wind off not one pixel changes, for one
+      // bowl and for three, before a strike and after the last wave has died.
+      await cdp.eval(`(() => {
+        const px = () => {
+          const gl = terrace.backend.gl, {width, height} = terrace.canvas, px = new Uint8Array(4 * width * height)
+          cancelAnimationFrame(frame); clearTimeout(terrace.idle); frame = 0
+          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px)
+          return px
+        }
+        const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; return n }
+        const ring = f => ({level: .9, peak: 1, contact: 0, blows: [], waves: [1, 2.7, 5, 8, 11].map((r, j) => ({hz: f * r, power: j ? [0, 0, 0] : [.8, .7, .3]}))})
+        globalThis.rest = n => {
+          count(n); terrace.wind = 7.3; terrace.quality = 1; terrace.fill = settings.amount; terrace.moved = true; layout()
+          for (const u of units) { u.damp(); u.pose = new Mallet(); u.pond = u.spray = null }
+          let t = 1e6
+          const look = after => { t += after; terrace.wind = 7.3; terrace.moved = true; terrace.quality = 1; terrace.paint(t); return px() }
+          look(16)
+          const first = look(16), later = look(5000), much = look(61000)
+          for (const [i, u] of units.entries()) u.sound = () => ring([146.83, 288, 528][i])
+          // The water and its drops live through every frame, only the last one is drawn.
+          const pass = (frames, ms) => { for (let i = 0; i < frames && units.some(u => i < 9 || u.pond.moving || u.spray.count); i++) sceneFrame(units, t += ms, terrace.state, terrace.w, terrace.h, terrace.frame) }
+          pass(30, 16)
+          const loud = look(16)
+          for (const u of units) u.sound = () => ({level: 0, peak: 0, contact: 0, blows: []})
+          pass(600, 40)
+          const calm = units.every(u => !u.pond.moving), again = look(16)
+          for (const u of units) delete u.sound
+          return {still: [differ(first, later), differ(first, much)], loud: differ(first, loud), calm, again: differ(first, again), all: first.length / 4, error: terrace.backend.gl.getError()}
         }
       })()`)
-      for (const angle of [0, .4, 1.1, 2.6, -2]) {
-        const seen = await cdp.eval(`(() => {
-          const now = performance.now()
-          units[0].damp(); units[0].strike(1, .9, ${angle}, now)
-          terrace.paint(now + 80); cancelAnimationFrame(frame); frame = 0
-          const all = terrace.frame.sets[0].all, {energy, antinode, contrast, figure, stance} = all
-          // The same figure while every wave runs around.
-          const loose = Array.from(stance, (v, i) => i % 4 === 2 ? 0 : v)
-          return {energy, contrast, antinode, ...relief({energy, antinode, contrast}),
-            petals: relief({energy: 0, antinode, contrast, figure, stance, relief: all.relief}),
-            loose: relief({energy: 0, antinode, contrast, figure, stance: loose, relief: all.relief})}
-        })()`)
+      for (const n of [1, 3]) {
+        const seen = await cdp.eval(`rest(${n})`)
         assert.equal(seen.error, 0)
-        assert(seen.energy > .3 && seen.top > .001 && seen.low < -.001, 'the water rises: ' + JSON.stringify(seen))
-        assert(apart(seen.crest, angle) < .05, `the water rises under the strike at ${angle}: ` + JSON.stringify(seen))
-        assert(apart(seen.node, angle + Math.PI / 4) < .05, 'and sinks between the crests')
-        const {petals, loose} = seen
-        assert(petals.error === 0 && petals.low >= -1e-6 && petals.top - petals.low > .001, 'petals on the water: ' + JSON.stringify(petals))
-        assert(apart(petals.crest, angle) < .05, `a petal stands under the strike at ${angle}: ` + JSON.stringify(petals))
-        assert(loose.top > .0005 && loose.top - loose.low < 1e-5, 'waves that run around leave rings: ' + JSON.stringify(loose))
+        assert.deepEqual(seen.still, [0, 0], `still water of ${n} trembles: ` + JSON.stringify(seen))
+        assert(seen.loud > .01 * seen.all, `the sound of ${n} moves the water: ` + JSON.stringify(seen))
+        assert(seen.calm && seen.again === 0, `the water of ${n} returns to the same mirror: ` + JSON.stringify(seen))
       }
-      const calm = await cdp.eval('relief({energy:1,antinode:.3,contrast:0})')
-      assert(calm.top - calm.low < 1e-6, 'a wave that runs around has no crest')
+      await cdp.eval('count(1)')
 
       // The number of calls does not depend on the number of drops.
       const calls = await cdp.eval(`(() => {
         count(3)
-        for (const u of units) u.sound = () => ({level: .97, peak: 1, antinode: .4, contrast: 1, contact: 0})
+        for (const u of units) u.sound = () => ({level: .97, peak: 1, contact: 0, blows: [],
+          waves: [1, 2.7, 5, 8, 11].map((r, j) => ({hz: 147 * r, power: j ? [0, 0, 0] : [.94, .7, .6]}))})
         layout()
         const gl = terrace.backend.gl, seen = []
         for (const name of ['drawElements', 'drawElementsInstanced']) {
@@ -878,7 +939,7 @@ async function run() {
           gl[name] = function(...a) { seen.push(a[4] || 0); return f.apply(gl, a) }
         }
         let t = performance.now()
-        for (let i = 0; i < 30; i++) { t += 16; terrace.paint(t) }
+        for (let i = 0; i < 60; i++) { t += 16; terrace.paint(t) }
         seen.length = 0
         terrace.paint(t + 16)
         const drops = units.map(u => u.spray.count)
@@ -916,9 +977,17 @@ async function run() {
       // Lose the context for real and get it back.
       await cdp.eval(`(() => {
         // The same moment painted twice gives the same picture.
+        // The water is in the middle of a sound, so its charts have to come back too.
+        const wavy = () => {
+          const pond = new Pond(), full = {water: .75, wet: .955}
+          for (let t = 0; t < 700; t += 16) pond.step(t, () => ({level: 1, blows: t ? [] : [{at: 0, age: 0, force: 1, angle: .7, inside: 0, soft: .008}],
+            waves: [1, 2.7, 5, 8, 11].map((r, j) => ({hz: 147 * r, power: j ? [0, 0, 0] : [.9, .8, .3]}))}), full)
+          pond.step = () => {}
+          return pond
+        }
         globalThis.look = () => {
           const gl = terrace.backend.gl, {width, height} = terrace.canvas, px = new Uint8Array(4 * width * height)
-          units[0].damp(); units[0].ripples = []; units[0].pose = new Mallet(); units[0].spray = null
+          units[0].damp(); units[0].pond = wavy(); units[0].pose = new Mallet(); units[0].spray = null
           terrace.wind = 7.3; terrace.quality = 1; terrace.moved = true; layout(); terrace.paint(61234)
           cancelAnimationFrame(frame); frame = 0
           gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px)
@@ -960,46 +1029,13 @@ async function run() {
       await until('terrace.still&&terrace.ready&&document.body.dataset.renderer==="canvas"', 'the prepared views take over', 300)
       await cdp.eval('layout();terrace.paint(performance.now())')
       assert.deepEqual(tab.errors, [], 'slice 3 errors: ' + tab.errors.join('; '))
-      console.log(`OK slice 3: crest under the strike, ${calls.all} calls for three bowls with ${calls.drops.join('+')} drops, ` +
+      console.log(`OK slice 3: the water of the model, a still mirror for one bowl and three, ${calls.all} calls for three bowls with ${calls.drops.join('+')} drops, ` +
         `passage ${passage.ms.toFixed(0)} ms, context lost and returned (difference ${back.difference.toFixed(3)} of 255), fallback`)
       await tab.close()
     }
 
     // 2g. Slice 4
     await shelfAndWords(chrome, base)
-    await postcards(chrome, base)
-
-    // 3. dist/singing-bowls.html (both HTTP and file://)
-    for (const url of [`${base}/dist/singing-bowls.html`, 'file://' + path.join(root, 'dist/singing-bowls.html')]) {
-      const tab = await openTab(chrome.wsUrl, url)
-      for (let i = 0; i < 60; i++) {
-        const r = await tab.cdp.eval('document.body.dataset.renderer')
-        if (r) break
-        await sleep(200)
-      }
-      await sleep(300)
-      const renderer = await tab.cdp.eval('document.body.dataset.renderer')
-      assert.equal(renderer, 'webgl', `Expected webgl on ${url}, got ${renderer}`)
-      assert.deepEqual(tab.errors, [], `${url} errors: ` + tab.errors.join('; '))
-      console.log('OK single-file:', url.startsWith('file://') ? 'file://dist/singing-bowls.html' : 'http/dist/singing-bowls.html')
-      await tab.close()
-    }
-
-    // 4. dist/echo.html
-    {
-      const tab = await openTab(chrome.wsUrl, `${base}/dist/echo.html`)
-      for (let i = 0; i < 60; i++) {
-        const r = await tab.cdp.eval('document.body.dataset.renderer')
-        if (r) break
-        await sleep(200)
-      }
-      await sleep(300)
-      const renderer = await tab.cdp.eval('document.body.dataset.renderer')
-      assert.equal(renderer, 'webgl')
-      assert.deepEqual(tab.errors, [], 'echo.html errors: ' + tab.errors.join('; '))
-      console.log('OK dist/echo.html')
-      await tab.close()
-    }
   } finally {
     await chrome.close()
     server.close()

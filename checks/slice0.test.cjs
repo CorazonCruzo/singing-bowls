@@ -157,7 +157,7 @@ const left = s => s.run('units[0].synth.state.quietAt-room.ctx.currentTime')
   const quality = (step, work) => {
     const s = instrument()
     s.run(`sceneFrame=()=>({})
-      units=[{ringing:()=>true,pose:{needsFrame:false}}]
+      units=[{stirring:()=>true,pose:{needsFrame:false}}]
       terrace.ready=true;terrace.w=1280;terrace.h=820;terrace.compose=()=>{}
       terrace.state={camera:{ray:()=>({x:0,y:0,z:1})}}`)
     s.run('terrace').backend = {render:() => s.move(work)}

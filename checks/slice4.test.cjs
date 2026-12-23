@@ -215,7 +215,8 @@ const voice = {notes: [144, 216, 288], shape: {rich: 1, pulse: 1}}
       return {rings, looks: looks.join()}
     }
     const swing = ring => Math.max(...ring) - Math.min(...ring)
-    const still = draw([{}]), loud = draw([{level: .8, antinode: .4, contrast: 1}]), turned = draw([{level: .8, antinode: 1.1, contrast: 1}]), round = draw([{level: .8, antinode: .4, contrast: 0}])
+    const power = angle => [.64, .64 * Math.cos(4 * angle), .64 * Math.sin(4 * angle)]
+    const still = draw([{}]), loud = draw([{level: .8, power: power(.4)}]), turned = draw([{level: .8, power: power(1.1)}]), round = draw([{level: .8, power: [.64, 0, 0]}])
     assert.equal(still.rings.length, 9)
     assert(still.rings.every(r => swing(r) < 1e-9), 'silence is flat')
     assert(loud.rings.some(r => swing(r) > 2) && round.rings.every(r => swing(r) < 1e-9))

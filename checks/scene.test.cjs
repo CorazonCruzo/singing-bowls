@@ -4,7 +4,7 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const src = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
 const api = vm.runInNewContext(
-  ['vendor/geometry.js', 'gesture.js', 'scene.js', 'mallet.js', 'materials.js', 'modes.js', 'tape.js'].map(src).join(';\n') +
+  ['vendor/geometry.js', 'gesture.js', 'water.js', 'scene.js', 'mallet.js', 'materials.js', 'modes.js', 'tape.js'].map(src).join(';\n') +
     '\n;({Motion,RimPath,handPoint,tapForce,releaseForce,strikeGap,ScrollTurn,Mallet,wideRest,narrowRest,ensembleRest,striker,restHalfWidth,wrapAngle,headCamera,turnView,panLimit,lookUp,lookDown,vec,sceneFrame,waterY,wetRadius,models,validTape,settings,shaders,localLight,currentLight,sunlight,seated,prayerFlags,hillsideMap})'
 )
 const { Motion, headCamera, vec, sceneFrame, waterY, wetRadius, models, validTape, settings } = api
@@ -512,7 +512,7 @@ hovering.aim(2.8,4000)
 assert(hovering.needsFrame)
 const camera=headCamera(380,820,190,355,151,.74,.28,-.3)
 const unit={i:0,geom:camera.bowl([0,0,1]),
-  level:()=>.89,pose:new Mallet(),ripples:[]}
+  level:()=>.89,pose:new Mallet()}
 assert.equal(api.seated,20)
 assert.equal(settings.daytime,'auto')
 for(const [hour,mode] of [[0,'night'],[5,'dawn'],[7,'dawn'],[8,'day'],[16,'day'],[17,'sunset'],[19,'dusk'],[20,'night'],[23,'night']]){
@@ -558,7 +558,7 @@ for(const fill of [0,.15,1]){
         const body=api.shaders[name].replace(/\/\/[^\n]*|uniform [^;]+;/g,'')
         if(!new RegExp('\\b'+field+'\\b').test(body))continue
         const value=uniforms[field]
-        assert([value].flat().every(Number.isFinite),name+' '+key)
+        assert((ArrayBuffer.isView(value)?[...value]:[value].flat()).every(Number.isFinite),name+' '+key)
       }
     }
   }

@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
-const files = ['vendor/geometry.js','scene.js','terrace.js','gesture.js','mallet.js','modes.js','sound.js',
+const files = ['vendor/geometry.js','water.js','scene.js','terrace.js','gesture.js','mallet.js','modes.js','sound.js',
   'ahead.js','bowl.js','pointer.js','scores.js','tape.js','store.js','studio.js']
 
 class Element {

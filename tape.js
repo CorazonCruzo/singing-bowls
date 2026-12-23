@@ -331,15 +331,15 @@ async function readLink(text){
   return unpackTape(await throughStream(bytes,new DecompressionStream('deflate-raw')))
 }
 
-// The bowls of a postcard from above, one picture. Every bowl is given as
-// BowlState.read tells it. The bronze breathes with the beats of the sound, the
-// rings on the water bend towards the crests that stand still or run around.
-// `drift` moves the rings outwards. Without motion the water stays flat.
+// The bowls of a postcard from above, one picture. The bronze breathes with
+// `level`. The rings on the water bend towards the four places where the rim swings
+// most, `power` is that swing as BowlState.read gives it. `drift` moves the rings
+// outwards. Without motion the water stays flat.
 function drawBowls(g,width,height,bowls,drift){
   const cell=width/bowls.length,R=Math.min(cell,height)*.4
   g.clearRect(0,0,width,height)
-  for(const [i,{level=0,antinode=0,contrast=0}] of bowls.entries()){
-    const e=Math.min(1,level),disc=(r,fill)=>{g.beginPath();g.arc(0,0,r,0,2*Math.PI);g.fillStyle=fill;g.fill()}
+  for(const [i,{level=0,power:[all=0,along=0,aside=0]=[]}] of bowls.entries()){
+    const size=1/Math.max(.02,all**.5,all),e=Math.min(1,level),disc=(r,fill)=>{g.beginPath();g.arc(0,0,r,0,2*Math.PI);g.fillStyle=fill;g.fill()}
     const shade=(r0,r1,...stops)=>{
       const s=g.createRadialGradient(0,0,r0,0,0,r1)
       stops.forEach((c,k)=>s.addColorStop(k/(stops.length-1),c))
@@ -355,7 +355,7 @@ function drawBowls(g,width,height,bowls,drift){
       const v=(k/9+drift)%1
       g.beginPath()
       for(let j=0;j<=90;j++){
-        const a=j*Math.PI/45,bend=e*(contrast*Math.cos(4*(a-antinode))+(1-contrast)*.3)
+        const a=j*Math.PI/45,bend=size*(along*Math.cos(4*a)+aside*Math.sin(4*a))
         const r=.84*R*v*(1+.09*bend*Math.cos(2*Math.PI*(1.4*v-6*drift)))
         g.lineTo(r*Math.cos(a),r*Math.sin(a))
       }
@@ -370,6 +370,8 @@ function playCard(tape){
   const [btn,slider,canvas,time]=['button','input','canvas','time'].map(name=>document.querySelector(name))
   const calm=matchMedia('(prefers-reduced-motion: reduce)'),g=canvas.getContext('2d'),{rate,seam,lead}=studioTime
   const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'),whole=clock(tape.ms/1000)
+  // The water is heavy. It follows the sound and comes to rest after it.
+  const water=tape.notes.map(()=>new Follower(4))
   let ctx,gain,frame,show=null,drift=0,last=0
   function draw(now=performance.now()){
     let bowls=tape.notes.map(()=>({}))
@@ -378,14 +380,17 @@ function playCard(tape){
       paper.play(t);paper.sheet.forget(lead+t)
       if(!calm.matches)bowls=paper.voices.map(v=>v.state.read(lead+t))
       time.textContent=clock(Math.min(Math.max(0,t),tape.ms/1000))+' / '+whole
-      cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)
     }
+    for(const [i,{level=0,waves}] of bowls.entries())water[i].step(Math.min(.2,(now-last)/1000),[level,...waves?waves[0].power:[0,0,0]],.09)
+    if(calm.matches)for(const w of water)w.jump([0,0,0,0])
+    cancelAnimationFrame(frame)
+    if(show||water.some(w=>w.at.some(v=>Math.abs(v)>.002)))frame=requestAnimationFrame(draw)
     // The rings run while the bowls sound and rest where they are in silence.
     const loud=Math.max(...bowls.map(b=>b.peak??0))
     drift=(drift+Math.min(100,now-last)*.00012*Math.min(1,8*loud))%1;last=now
     const size=canvas.getBoundingClientRect(),k=devicePixelRatio||1,w=Math.round(size.width*k),h=Math.round(size.height*k)
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
-    drawBowls(g,w,h,bowls,drift)
+    drawBowls(g,w,h,water.map(({at:[level,...power]})=>({level,power})),drift)
   }
   function stop(label){
     if(show){
@@ -441,11 +446,11 @@ function postcard(tape){
   if(problem)throw Error(problem)
   const title=String(tape.name).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   const data=JSON.stringify(tape).replaceAll('<','\\u003c'),n=tape.notes.length
-  const js='const '+Object.entries({spectra,colors,richer,waterShift,mallets,palming,shapes,usualAngle,timing,hush60,hair,wettest,airs,studioTime}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
-    [doublet,ladderOf,richPartials,partials,ringTime,strikeOf,planHit,planBlow,planSong,planRub,planStroke,axesOf,padAt,gripAt,axesAt,
-      current,envelope,damping,BowlState,airOf,Room,Bronze,perform,tapeProblem,validEvents,
+  const js='const '+Object.entries({spectra,colors,richer,waterShift,mallets,palming,shapes,lag,usualAngle,timing,hush60,hair,wettest,airs,studioTime}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
+    [doublet,ladderOf,richPartials,partials,ringTime,strikeOf,planHit,planBlow,planSong,planRub,planStroke,
+      current,envelope,damping,leanAt,Follower,BowlState,airOf,Room,Bronze,perform,tapeProblem,validEvents,
       seat,Curve,Sheet,Rehearsal,renderBlocks,drawBowls,playCard].join('\n')+
-    '\nconst '+Object.entries({tuned,colorOf,dampingOf,ringOf,palmRate,quarter,voiceOf,turning}).map(([name,f])=>name+'='+f).join()
+    '\nconst '+Object.entries({tuned,colorOf,dampingOf,ringOf,palmRate,voiceOf,turning}).map(([name,f])=>name+'='+f).join()
   return new Blob([`<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{background:radial-gradient(ellipse at 50% 30%,#274565,#081326 75%) fixed;color:#ffdfaa;min-height:100vh;margin:0;display:grid;place-content:center;justify-items:center;text-align:center;font:17px Georgia,serif}h1{font-weight:400;overflow-wrap:anywhere;max-width:85vw;margin:.4em 0 0}canvas{display:block;width:min(${n>1?94:78}vw,${n*290}px,${n*56}vh);aspect-ratio:${n}}button{min-width:150px;min-height:48px;padding:0 26px;border-radius:24px;background:#ffde9a1c;border:1px solid #ffde9a88;color:#fff3da;font:18px Georgia,serif;cursor:pointer}button:focus-visible{outline:2px solid #ffdfaa;outline-offset:3px}input{margin:22px 0 8px;width:170px;accent-color:#ffdfaa}time{font-size:14px;font-variant-numeric:tabular-nums;color:#e8d3aecc}</style>

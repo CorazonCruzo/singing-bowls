@@ -70,7 +70,7 @@ function contact(entry,t){
   }
   if(kind===1)u.glide(a,b,entry)
   if(kind===2){
-    u.pose.lower(t);u.ripples=[]
+    u.pose.lower(t)
     studio?.event(u,2,0,0,true,entry.at)
   }
   if(kind===3)u.pose.lower(t)

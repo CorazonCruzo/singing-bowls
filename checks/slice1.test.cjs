@@ -10,7 +10,7 @@ const near = (a, b, eps = 1e-6, what = '') => assert(Math.abs(a - b) <= eps, `${
 // The model of a bowl.
 {
   const m = vm.runInNewContext(read('modes.js') +
-    '\n;({BowlState,planHit,planSong,planRub,sampleVoice,partials,ringTime,quarter,timing})')
+    '\n;({BowlState,planHit,planSong,planRub,sampleVoice,partials,ringTime,timing})')
   const bowl = (shape = {}, f = 144, id = 0) => new m.BowlState(id, f, {count:3,...shape}, 48000)
   const hit = (b, at, force = 1, angle = .3) => b.add(m.planHit(b, at, {r:1,force,angle}))
 
@@ -47,26 +47,48 @@ const near = (a, b, eps = 1e-6, what = '') => assert(Math.abs(a - b) <= eps, `${
   assert(b.read(quietAt).peak <= .001 && b.read(quietAt - .7).peak > .001)
   assert(quietAt <= v.end)
 
-  // The crest stands under the mallet at contact and swaps with the node
-  // once in every beat. A symmetric bowl keeps it in place.
+  // Where the wall swings: its power around the rim is ½[all+along·cos 4θ+aside·sin 4θ].
+  const bearing = ({waves:[{power:[, along, aside]}]}) => Math.atan2(aside, along) / 4
+  const apart = (a, b) => Math.abs(Math.atan(Math.tan(2 * (a - b)))) / 2
   for (const angle of [-2.9, -.4, .23, 1.1, 2.7]) {
-    const c = bowl(), w = hit(c, 0, 1, angle)
-    const start = c.read(w.at + .01)
-    near(m.quarter(start.antinode - angle), 0, .02, 'crest')
-    assert(start.contrast > .99)
-    const calm = bowl({pulse:0}), x = hit(calm, 0, 1, angle)
-    for (const t of [.01, 1, 5]) {
-      near(m.quarter(calm.read(x.at + t).antinode - angle), 0, 1e-6, 'fixed crest')
-      near(calm.read(x.at + t).contrast, 1, 1e-9)
+    // A bowl without a pulse has one figure, its crest is under the mallet.
+    const c = bowl({pulse:0}), w = hit(c, 0, 1, angle)
+    for (const t of [.01, .3, 1, 2.2, 5]) {
+      const seen = c.read(w.at + t), [all, along, aside] = seen.waves[0].power
+      near(apart(bearing(seen), angle), 0, 1e-9, 'fixed crest')
+      near(Math.hypot(along, aside) / all, 1, 1e-9, 'one figure, still nodes')
     }
+    // Two halves of slightly different pitch: the sound beats, the metal hands its
+    // power from one half to the other and back. The sum only fades.
+    const d = bowl({pulse:1}), v = hit(d, 0, 1, angle), beat = 1 / (v.parts[1].hz - v.parts[0].hz), out = []
+    let before = Infinity
+    for (let t = .01; t < 3; t += .02) {
+      const [all, along] = d.read(v.at + t).waves[0].power
+      assert(all < before && all > 0, 'the power only fades')
+      before = all; out.push([t, along / all, all])
+    }
+    assert(beat < 3)
+    for (const [t, share] of out) near(share, Math.cos(4 * angle), .02, 'the halves keep their shares at ' + t)
   }
-  // While a bowl sings the crest follows the mallet.
+  // The hand goes round the rim. The pad presses, so the wall swings most a quarter
+  // of a wave beside it, 45° for the four crests, and follows a moment later.
   const s = bowl()
   s.add(m.planSong(s, 0))
-  for (let i = 0; i < 40; i++) s.rub(m.planRub(s, s.song, i * .09, {force:.8,speed:.5,angle:i * .1}))
-  // Between two planned rubs, at 1.80 and 1.89, the pad is on its way.
-  near(s.read(1.85).antinode, m.quarter(2 + .1 * .05 / .09), 1e-9, 'singing crest')
+  for (let i = 0; i < 40; i++) s.rub(m.planRub(s, s.song, i * .09, {force:.8,speed:.5,angle:.7 + i * .1}))
+  for (const t of [.9, 1.85, 3.2]) near(apart(bearing(s.read(t)), .7 + (t - .05) / .9 + Math.PI / 4), 0, .08, 'singing crest')
   assert(s.read(1.85).contact === .8)
+  // The time a hand stays in one place hides nothing: its nodes are clear.
+  const rest = bowl()
+  rest.add(m.planSong(rest, 0))
+  for (let i = 0; i < 20; i++) rest.rub(m.planRub(rest, rest.song, i * .09, {force:.8,speed:.5,angle:.7}))
+  const [all, along, aside] = rest.read(1.6).waves[0].power
+  near(Math.hypot(along, aside) / all, 1, .01)
+  // A blow is news for a second: where, how hard and how long the mallet stayed.
+  const n = bowl(), w = hit(n, .5, .7, 1.2)
+  assert.equal(n.read(.49).blows.length, 0)
+  const [blow] = n.read(.6).blows
+  assert(blow.at === w.at && blow.force === w.force && blow.angle === 1.2 && blow.soft > 0 && Math.abs(blow.age - .1) < 1e-3)
+  assert.equal(n.read(1.6).blows.length, 0)
 
   // Taking plans back leaves what already sounds untouched.
   const q = bowl(), now = hit(q, 0), later = hit(q, 1)

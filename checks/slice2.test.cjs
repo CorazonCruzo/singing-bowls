@@ -28,9 +28,9 @@ const level = (v, j, t) => v.parts.filter(p => p.j === j).reduce((sum, p) => {
     const b = bowl(), v = hit(b, 0, .8, k * Math.PI / 32), [a, c] = v.parts
     attacks.push(dB(b.read(v.parts[0].attack).level))
     depths.push(dB((a.peak + c.peak) / Math.abs(a.peak - c.peak)))
-    // The crest of the wave is under the mallet.
-    const {antinode} = b.read(.012), turn = 4 * (antinode - k * Math.PI / 32)
-    near(Math.atan2(Math.sin(turn), Math.cos(turn)) / 4, 0, .03, 'crest')
+    // In the first moments the crest of the wave is under the mallet.
+    const [all, x, y] = b.read(.012).waves[0].power, turn = 4 * k * Math.PI / 32
+    near((x * Math.cos(turn) + y * Math.sin(turn)) / all, 1, .02, 'crest')
   }
   assert(Math.max(...attacks) - Math.min(...attacks) < .05, 'even attack')
   assert.equal(depths.filter(d => d < .01).length, 8, 'eight even points')

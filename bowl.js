@@ -64,14 +64,14 @@ function draw(t){
   conduct(t)
   for(const u of units){
     u.advance(t)
-    if(u.locked||u.key||u.ringing(t)||u.pose.needsFrame)wake()
+    if(u.locked||u.key||u.stirring(t)||u.pose.needsFrame)wake()
     else u.settle()
   }
   terrace.paint(t)
 }
 class Unit{
   constructor(i){
-    this.i=i;this.pose=new Mallet();this.key=0;this.keyForce=.8;this.ripples=[];this.palm=null
+    this.i=i;this.pose=new Mallet();this.key=0;this.keyForce=.8;this.palm=null
     this.motion=new Motion()
     this.path=new RimPath()
     this.scroll=new ScrollTurn()
@@ -450,8 +450,6 @@ class Unit{
     if(touch&&!reduce)navigator.vibrate?.(7)
     this.pose.strike(strength)
     studio?.event(this,0,r,strength,auto,voice?.at,angle)
-    this.ripples.push({t,a:angle,v:strength})
-    if(this.ripples.length>3)this.ripples.shift()
     wake()
   }
   // The water and the light follow the voices themselves, beats included.
@@ -462,13 +460,17 @@ class Unit{
   ringing(t){
     return !!this.synth&&room.ctx.state==='running'&&room.clock.audioAt(t)<this.synth.state.quietAt
   }
+  // Heavy water calms down a moment after the metal. A bowl whose clock has
+  // stopped stands still together with it.
+  stirring(t){
+    return this.ringing(t)||!!this.pond?.moving&&(!this.synth||room.ctx.state==='running')
+  }
   // The bowl fell silent by itself. That is not a gesture, so nothing goes
   // on the tape and the next strike continues with the same voice.
   settle(){
     if(!this.synth?.state.voices.length||room.ctx.state!=='running')return
     this.synth.rest()
     this.synth.state.forget(room.ctx.currentTime)
-    this.ripples=[]
   }
   // The hand is leading the pad along the rim right now.
   sing(v,s){
@@ -533,7 +535,7 @@ class Unit{
     this.up(true);this.key=0;this.locked=false;this.updateLock();this.drone=null
     withdraw(e=>e.line[1]===this.i)
     if(this.synth)studio?.event(this,2,0,0,true)
-    this.synth?.stop();this.synth=null;this.ripples=[]
+    this.synth?.stop();this.synth=null
     wake()
   }
 }

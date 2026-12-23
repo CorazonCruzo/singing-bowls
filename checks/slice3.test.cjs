@@ -8,13 +8,13 @@ const {instrument, read} = require('./instrument.cjs')
 const near = (a, b, eps = 1e-6, what = '') => assert(Math.abs(a - b) <= eps, `${what} ${a} != ${b}`)
 // The four crests look the same after a quarter turn.
 const apart = (a, b) => Math.abs(Math.atan2(Math.sin(4 * (a - b)), Math.cos(4 * (a - b)))) / 4
-const m = vm.runInNewContext(['vendor/geometry.js','gesture.js','scene.js','mallet.js','materials.js'].map(read).join(';\n') +
+const m = vm.runInNewContext(['vendor/geometry.js','gesture.js','water.js','scene.js','mallet.js','modes.js','materials.js'].map(read).join(';\n') +
   `;({sunlight,daylight,lightAt,mixLight,skySource,localLight,Spray,swarm,gravity,Frame,sceneFrame,headCamera,
-    Mallet,narrowRest,wideRest,ensembleRest,settings,shaders,waterY,wetRadius,BowlGL,overhead})`,
+    Mallet,narrowRest,wideRest,ensembleRest,settings,shaders,waterY,wetRadius,BowlGL,overhead,Pond,charts,fanChart})`,
   {performance, setTimeout, OffscreenCanvas:undefined})
 
-// P12, Б17. The crest of the water stands under the strike and follows the
-// mallet, all the way from the hand to the numbers the shaders receive.
+// P12, Б17. The wall swings most under the strike, the water knows it from the metal
+// alone and passes it on to the shaders, all the way from the hand.
 {
   const s = instrument()
   s.run(`function space(place){settings.place=place;room?.space(place)}
@@ -25,80 +25,113 @@ const m = vm.runInNewContext(['vendor/geometry.js','gesture.js','scene.js','mall
     const camera=headCamera(600,600,300,300,100,.35,.35,0),still=new Frame()
     units[0].geom=camera.bowl([0,0,1])
     function look(t=performance.now()){
-      const s={...settings,camera,tilt:.35,quality:1,fill:.76,flow:0,lightMode:'day'}
-      const [queue]=sceneFrame([units[0]],t,s,600,600,still).bowls
-      return Object.fromEntries(queue.map(([name,{energy,antinode,contrast,contact}])=>[name,{energy,antinode,contrast,contact}]))
-    }`)
-  assert.equal(s.run('look().liquid.energy'), 0, 'still water without a sound')
-  assert.equal(s.run('look().liquid.contact'), 0)
+      const s={...settings,camera,tilt:.35,quality:1,fill:.76,flow:0,lightMode:'day'},u=units[0]
+      const [queue]=sceneFrame([u],t,s,600,600,still).bowls,seen=Object.fromEntries(queue)
+      const {energy,contact,sway,glow,surface}=seen.liquid
+      return {energy,contact,sway:[...sway],glow,swing:[...u.pond.swing],moving:u.pond.moving,
+        level:u.sound(t)?.level,same:surface===u.pond&&seen.metal.sway===sway,
+        high:Math.max(...u.pond.high.map(Math.abs)),fan:Math.max(...u.pond.fans)}
+    }
+    // Another touch on still water.
+    function fresh(pulse){units[0].damp();units[0].pond=null;units[0].voice().state.pulse=pulse}`)
+  // Frames of a page, the last one is returned.
+  const watch = (ms, each) => {
+    let seen
+    for (let i = 0; i < ms; i += 16) { s.advance(16); seen = s.run('look()'); each?.(seen, i) }
+    return seen
+  }
+  const crest = ({sway:[, x, y]}) => Math.atan2(y, x) / 4
+  const start = s.run('look()')
+  assert(start.energy === 0 && start.contact === 0 && !start.moving && start.sway.every(v => v === 0) && start.same, 'still water without a sound')
+  // One figure, no pulse: its place is the place of the mallet and stays there.
   for (let k = 0; k < 12; k++) {
     const angle = -Math.PI + k * Math.PI / 6 + .1
-    s.run(`units[0].damp();units[0].strike(1,.8,${angle},performance.now())`)
-    s.advance(60)
-    const seen = s.run('look(performance.now())')
-    for (const part of ['liquid','metal']) {
-      assert(apart(seen[part].antinode, angle) < .04, `${part}: crest ${seen[part].antinode} under the strike ${angle}`)
-      assert(seen[part].energy > .3 && seen[part].contrast > .5)
+    s.run(`fresh(0);units[0].strike(1,.8,${angle},performance.now())`)
+    const seen = watch(400)
+    assert(seen.same && seen.energy > .3 && seen.sway[0] > .8 && seen.fan > .5, JSON.stringify(seen))
+    assert(apart(crest(seen), angle) < 1e-6 && Math.hypot(seen.sway[1], seen.sway[2]) > .99 * seen.sway[0], `crest ${crest(seen)} under the strike ${angle}`)
+    watch(400, later => assert(apart(crest(later), angle) < 1e-6, 'and stays there'))
+    assert.equal(s.run('look().contact'), 0, 'the pad has left')
+  }
+  // Beats: two halves of the wave change places while the ear hears the sound come
+  // and go. The power of the wall only fades, so the light does not blink.
+  s.run('fresh(1);units[0].strike(1,.9,.39,performance.now())')
+  watch(400)
+  const loud = [], swings = []
+  watch(5000, ({level, swing}) => { loud.push(level); swings.push(swing) })
+  assert(loud.some((v, i) => i && v > 1.02 * loud[i - 1]) && loud.some((v, i) => i && v < loud[i - 1]), 'the sound beats')
+  assert(swings.every((v, i) => !i || v[0] <= swings[i - 1][0]), 'the power does not')
+  const aside = swings.map(([all, , y]) => y / all)
+  assert(Math.max(...aside) - Math.min(...aside) > .5, 'the fans breathe from place to place')
+  // Singing: the hand goes all the way round and the fans go after it, a quarter of
+  // a wave beside the pad.
+  for (const first of [.2,2.4]) {
+    s.run('fresh(1)')
+    let angle = first, last, way = 0
+    for (let i = 0; i < 70; i++) {
+      s.run(`units[0].voice().rub(.8,.5,${angle})`)
+      const seen = watch(64)
+      if (i > 8) {
+        assert(seen.contact > .1, 'the pad feeds the metal')
+        assert(apart(crest(seen), angle + Math.PI / 4 - .17) < .2, `the crest ${crest(seen)} went astray at ${angle}`)
+        if (last != null) way += Math.atan2(Math.sin(4 * (crest(seen) - last)), Math.cos(4 * (crest(seen) - last))) / 4
+        last = crest(seen)
+      }
+      angle += .11
     }
-    s.advance(700)
-    assert.equal(s.run('look().metal.contact'), 0, 'the pad has left')
+    assert(way > 2 * Math.PI, 'a full circle: ' + way)
   }
-  // Beats: the crest moves and its contrast breathes with the sound itself.
-  s.run('units[0].damp();units[0].strike(1,.9,.39,performance.now())')
-  const breath = []
-  for (let i = 0; i < 160; i++) {
-    s.advance(50)
-    const {liquid} = s.run('look()'), state = s.run('units[0].sound(performance.now())')
-    for (const key of ['antinode','contrast']) assert.equal(liquid[key], state[key])
-    breath.push(liquid.contrast)
-  }
-  assert(Math.max(...breath) - Math.min(...breath) > .3, 'the contrast breathes')
-  // Singing: the crest goes round with the mallet.
+  // A palm: the page goes on drawing until the water is flat, then it may rest.
   s.run('units[0].damp()')
-  const angles = []
-  for (let i = 0; i < 40; i++) {
-    const angle = i * .11
-    s.run(`units[0].voice().rub(.8,.5,${angle})`)
-    s.advance(60)
-    if (i < 5) continue
-    const {liquid} = s.run('look()')
-    angles.push(apart(liquid.antinode, angle))
-    assert.equal(liquid.contrast, 1)
-    assert(liquid.contact > .1, 'the pad feeds the metal')
-  }
-  assert(Math.max(...angles) < .12, 'the crest follows the mallet: ' + Math.max(...angles))
+  assert(s.run('units[0].stirring(performance.now())'), 'the water still moves')
+  assert(!s.run('units[0].ringing(performance.now())'))
+  let before = Infinity
+  const {fan: grown} = s.run('look()')
+  watch(500, ({fan}) => { assert(fan <= before + 1e-9); before = fan })
+  assert(grown > .5 && before < .05 * grown, 'the ripples calm down first')
+  watch(14000)
+  assert(!s.run('units[0].stirring(performance.now())') && s.run('look().high') === 0, 'and the water rests')
+  // The swell of a blow runs on as it would, the palm on the bronze cannot stop it.
+  s.run('units[0].hit(1,1)')
+  const struck = watch(200)
+  s.run('units[0].damp()')
+  const half = watch(300), end = watch(4000)
+  assert(struck.high > 1e-3 && half.high > .3 * struck.high && end.high < .1 * struck.high, [struck.high,half.high,end.high].join())
+  // A silent device stops the bowl and its water together.
+  s.run('units[0].hit(1,1)')
+  s.advance(300)
+  s.run('look()')
+  s.contexts[0].become('suspended')
+  assert(s.run('units[0].pond.moving&&!units[0].stirring(performance.now())'), 'no endless frames without a clock')
 }
-// Nothing in the shaders turns the pattern by itself. Whatever follows the crest
-// of the fundamental repeats after a quarter turn, where its bearing wraps. The
-// higher shapes have 6, 8, 10 and 12 crests and bearings of their own, see
-// cymatics.test.cjs.
+// Nothing in the shaders turns the pattern. The metal gets shares of cos 4θ and
+// sin 4θ, the ripples know neither time nor pad.
 {
   const {liquid, metal, surface} = m.shaders
-  assert(!/cos\(2\.\*a\s*\+\s*phase/.test(liquid), 'the pattern does not spin on its own')
-  for (const [name, code] of Object.entries({liquid,metal,surface})) {
-    assert(/uniform[^;]*antinode/.test(code), name)
-    for (const [, k] of code.matchAll(/([\d.]+)\*\((?:a|bearing)-antinode\)/g))
-      assert(+k % 4 === 0 || +k === 2 && /abs\(cos\(2\.\*\(a-antinode\)\)\)/.test(code), `${name}: ${k} fold`)
-  }
-  assert(/2\.\*crest\*crest-1\./.test(surface) && /energy\*contrast\*lobes/.test(surface))
-  // The figure itself knows no time at all.
-  for (const code of [liquid,surface]) {
-    const figure = code.slice(code.indexOf('Water mandala('), code.indexOf('\n}', code.indexOf('Water mandala(')))
-    assert(figure.length > 500 && !/\b(time|phase|wind)\b/.test(figure))
-  }
+  const bare = code => code.replace(/\/\/[^\n]*/g, '')
+  for (const [name, code] of Object.entries({liquid,metal,surface}))
+    assert(!/\b(antinode|contrast|wake|stance|bessel)\b/.test(bare(code)), name)
+  assert(/uniform vec3 sway;/.test(metal) && !/\bsway\b/.test(bare(surface).replace(/uniform[^;]+;/g, '')))
+  const ripples = liquid.slice(liquid.indexOf('Ripples ripplesAt('), liquid.indexOf('float lens('))
+  assert(ripples.length > 1500 && !/\b(time|phase|wind|tip|sway|contact|energy)\b/.test(ripples))
+  // One surface for the height, the mirrors and the light on the floor.
+  assert(/P\.y\+=pondAt\(P\.xz\)\.x/.test(surface) && (liquid.match(/pondAt\(/g) || []).length > 4)
 }
 
 // А6. Drops leave the four crests, fly along parabolas and land in the bowl.
 const wave = (over = {}) => {
   const fill = over.fill ?? .76, water = m.waterY(fill)
-  return {energy:.95,antinode:.4,contrast:1,fill,water,wet:m.wetRadius(water),pour:[-.28,-.1],...over}
+  return {swing:[.9,.9 * Math.cos(1.6),.9 * Math.sin(1.6)],ripe:1,fill,water,wet:m.wetRadius(water),pour:[-.28,-.1],...over}
 }
 const airborne = spray => spray.flights.filter(d => d.size)
 {
   const spray = new m.Spray(), w = wave(), sides = [0,0,0,0], seen = new Set()
-  let most = 0
+  let most = 0, landed = 0, hops = 0
   for (let t = 0; t < 12000; t += 16) {
-    const n = spray.step(t, w, 0, 1), flying = airborne(spray)
+    const n = spray.step(t, w, 0, 1, (x, z, push, late) => {
+      landed++
+      assert(Math.hypot(x, z) < w.wet && push > 0 && push < 1e-3 && late >= 0 && late < .017, 'where a drop falls ' + [x,z,push,late])
+    }), flying = airborne(spray)
     assert.equal(n, flying.length)
     most = Math.max(most, n)
     for (const [k, d] of flying.entries()) {
@@ -110,14 +143,17 @@ const airborne = spray => spray.flights.filter(d => d.size)
       if (d.age < .02 && !seen.has(d.x)) {
         seen.add(d.x)
         const angle = Math.atan2(d.z, d.x)
-        assert(apart(angle, w.antinode) < .2, 'from a crest')
-        near(y, w.water, .035, 'from the surface')
-        sides[Math.round(((angle - w.antinode) / (Math.PI / 2) + 8)) % 4]++
+        // Beads bounce a little further in, still in front of the same crest.
+        if (Math.hypot(d.x, d.z) < .845 * w.wet) { hops++; assert(apart(angle, .4) < .4); continue }
+        assert(apart(angle, .4) < .28, 'from a crest ' + apart(angle, .4))
+        near(d.y, w.water, 1e-9, 'from the surface')
+        sides[Math.round(((angle - .4) / (Math.PI / 2) + 8)) % 4]++
       }
     }
   }
   assert(most >= 6 && most <= m.swarm / 2, 'drops in the air: ' + most)
   assert(sides.every(n => n > 25), 'all four crests: ' + sides)
+  assert(hops > 40 && landed > 200, `beads that dance ${hops} of ${landed}`)
   // Less energy, less water, an unclear wave.
   const highest = over => {
     const spray = new m.Spray(), w = wave(over)
@@ -128,8 +164,10 @@ const airborne = spray => spray.flights.filter(d => d.size)
     }
     return top
   }
-  assert.equal(highest({energy:.5}), 0, 'a quiet bowl keeps its water')
-  assert(highest({energy:.7}) < .5 * highest({}) && highest({fill:.2}) < .7 * highest({}))
+  const swing = size => ({swing:[size ** 2,size ** 2 * Math.cos(1.6),size ** 2 * Math.sin(1.6)]})
+  assert.equal(highest(swing(.5)), 0, 'a quiet bowl keeps its water')
+  assert.equal(highest({ripe:.5}), 0, 'no drops before the ripples')
+  assert(highest(swing(.7)) < .5 * highest({}) && highest({fill:.2}) < .7 * highest({}))
   // Slow devices get fewer drops and the same picture.
   const few = new m.Spray()
   let count = 0
@@ -139,7 +177,7 @@ const airborne = spray => spray.flights.filter(d => d.size)
 // The crown around the stream. Turning it on and off never moves a drop that
 // is already in the air.
 for (const fill of [.08,.3,.76,1]) {
-  const spray = new m.Spray(), w = wave({fill,energy:.9})
+  const spray = new m.Spray(), w = wave({fill})
   let crown = 0, was = new Map()
   for (let t = 0; t < 9000; t += 16) {
     const flow = t > 2000 && t < 6000 ? Math.min(1, (t - 2000) / 300) : 0
@@ -150,7 +188,7 @@ for (const fill of [.08,.3,.76,1]) {
       const at = [d.x + d.vx * d.age, d.y + d.vy * d.age - .5 * m.gravity * d.age ** 2, d.z + d.vz * d.age]
       now.set(i, {at,age:d.age})
       const last = was.get(i)
-      if (last && d.age > last.age) assert(Math.hypot(...at.map((v, k) => v - last.at[k])) < .05, 'no jump')
+      if (last && d.age > last.age) assert(Math.hypot(...at.map((v, k) => v - last.at[k])) < .125, 'no jump')
       if (i < m.swarm / 2) continue
       crown++
       const off = Math.hypot(at[0] - w.pour[0], at[2] - w.pour[1])
@@ -266,17 +304,21 @@ for (const fill of [.08,.3,.76,1]) {
 // А7. One frame filled again and again equals a fresh one, and drawing a
 // frame changes nothing but the frame.
 {
-  const flat = u => { const o = {}; for (const k in u) o[k] = ArrayBuffer.isView(u[k]) ? [...u[k]] : Array.isArray(u[k]) ? [...u[k]] : u[k]; return o }
+  // The water is long, its sum is enough to see any difference.
+  const sum = list => list.reduce((s, v, i) => s + v * (1 + i % 97), 0)
+  const flat = u => { const o = {}; for (const k in u) o[k] = u[k] instanceof m.Pond ? [sum(u[k].high),sum(u[k].fast),sum(u[k].fans),sum(u[k].chart[u[k].detail])] :
+    ArrayBuffer.isView(u[k]) || Array.isArray(u[k]) ? [...u[k]] : u[k]; return o }
   const plain = f => JSON.stringify([flat(f.deck),...['trees','votive','flight','flags'].map(k => f[k] && flat(f[k])),
     f.bowls.map(q => q.map(([name, u, ...rest]) => [name,flat(u),...rest]))])
   const team = n => Array.from({length:n}, (_, i) => {
     const pose = new m.Mallet()
     pose.aim(1.3 - i, 0)
-    return {i,pose,ripples:i ? [] : [{a:.3,t:400,v:.8}],level:() => .9,
-      sound:t => ({level:.9,peak:1,antinode:(t * .001 + i) % 1.5 - .75,contrast:.5 + .1 * i,contact:.2,ring:.1,
-        waves:i < 2 ? [2,3,4,5,6].map(n => ({hz:150 * n + t % 7,level:.9 / n,antinode:(t * .001 + i) % (Math.PI / n),contrast:.8})) : undefined})}
+    return {i,pose,level:() => .9,
+      sound:t => i < 2 ? {level:.9,peak:1,contact:.2,blows:t > 700 && t < 1700 ? [{at:.7,age:t / 1000 - .7,force:1,angle:i,inside:0,soft:.004}] : [],
+        waves:[2,3,4,5,6].map(n => ({hz:150 * n,power:[1,Math.cos(t * .002 + i),Math.sin(t * .002 + i)].map(v => .8 * v / n ** 2)}))} : undefined}
   })
   const pool = new m.Frame(), one = team(3), two = team(3)
+  let moved = 0
   const scenes = [
     {place:0,n:1,fill:.76,flow:0,lightMode:'day'},{place:1,n:3,fill:.3,flow:.8,lightMode:'dusk'},
     {place:2,n:1,fill:0,flow:0,lightMode:'day'},{place:0,n:3,fill:1,flow:0,lightMode:'night'},
@@ -293,6 +335,7 @@ for (const fill of [.08,.3,.76,1]) {
     }
     const a = m.sceneFrame(one.slice(0, n), t, s, 900, 700, pool), b = m.sceneFrame(two.slice(0, n), t, s, 900, 700)
     assert.equal(plain(a), plain(b), 'the frame remembers something, ' + JSON.stringify(rest))
+    moved += Math.abs(sum(one[0].pond.chart[+(n > 1)]))
     assert.equal(JSON.stringify({...s,camera:0}), before, 'the state is only read')
     // One call for all drops of a bowl, whatever their number.
     for (const queue of a.bowls) {
@@ -301,6 +344,7 @@ for (const fill of [.08,.3,.76,1]) {
       assert(queue.length <= 6)
     }
   }
+  assert(moved > 0, 'the water has moved meanwhile')
 }
 
 // Б26, P16. All programs are handed over before the first question about any
@@ -344,10 +388,20 @@ build().then(({backend, calls, art, made}) => {
   assert(backend.before, 'the old sky stays for the passage')
   count(() => backend.blendSky(art.noon, art.lake, 1, 1))
   assert(!backend.before && backend.skies.size === 0, 'and is released at its end')
+  // The water of a bowl goes to the card only when it has moved, and to the same place.
+  const pond = new m.Pond(), sent = f => { const at = calls.length; f(); return calls.slice(at).map(([name]) => name).filter(n => /^tex(Sub)?Image/.test(n)) }
+  pond.step(0, null, {water:.75,wet:.95});pond.paint(0)
+  assert.deepEqual(sent(() => backend.soak(0, pond)), ['texImage2D','texImage2D'])
+  assert.deepEqual(sent(() => backend.soak(0, pond)), [], 'still water is not sent again')
+  pond.tap(.1, .2, .05, .001);pond.step(16, null, {water:.75,wet:.95});pond.paint(0)
+  assert.deepEqual(sent(() => backend.soak(0, pond)), ['texSubImage2D','texSubImage2D'])
+  pond.paint(1)
+  assert.deepEqual(sent(() => backend.soak(0, pond)), ['texImage2D','texSubImage2D'], 'a chart of another size')
+  assert.deepEqual(sent(() => backend.soak(1, pond)), ['texImage2D','texImage2D'], 'every bowl has its own')
   // Every texture that was made is either in use or released.
   const alive = new Set(made)
   for (const [name, tex] of calls) if (name === 'deleteTexture') alive.delete(tex)
-  const used = new Set([...backend.atlas.filter(Boolean),backend.layer,...backend.skies.values()])
+  const used = new Set([...backend.atlas.filter(Boolean),backend.layer,...backend.skies.values(),...backend.basins.flatMap(b => [b.high,b.fans])])
   assert.deepEqual([alive.size,[...used].every(t => alive.has(t))], [used.size,true], 'no picture is lost')
   const drop = calls.filter(([n]) => n === 'drawElementsInstanced').length
   backend.draw('drops', {spray:[]}, 'drops', 9)
