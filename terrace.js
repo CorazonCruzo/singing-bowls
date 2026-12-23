@@ -312,6 +312,9 @@ class Terrace {
     // Layout in the neutral pose, independent of gaze and zoom. A long,
     // narrow display must not force an ultra-wide-angle lens.
     let camera
+    // The words under a single bowl share the lowest row with the buttons.
+    // A practice needs that row and the one above it for itself.
+    const rows=document.body.dataset.mode==='sessions'?document.querySelector('footer').offsetHeight+24:22
     for(const u of units){
       const row=stack&&u.i?1:0
       const cols=stack?(row?n-1:1):n
@@ -362,7 +365,7 @@ class Terrace {
       style.setProperty('--caption-x',single?round(w*.5-x):'0px')
       const labelDepth=!single&&settings.seat!==overhead?
         Math.max(r*yMax,u.geom.view.point(vec(0,.017,.658))[1]-y):r*yMax
-      style.setProperty('--caption',single?'calc('+round(h-y-22)+' - var(--bottom))':round(labelDepth+(h<540?20:30)))
+      style.setProperty('--caption',single?'calc('+round(h-y-rows)+' - var(--bottom))':round(labelDepth+(h<540?20:30)))
     }
     if(this.still){
       const plane=$('table').style

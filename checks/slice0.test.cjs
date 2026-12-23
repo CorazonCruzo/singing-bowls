@@ -280,9 +280,7 @@ for (const limit of ['time', 'hits', 'events']) {
   assert(Math.abs(gain.set - .72 * .82 / 4) < 1e-9)
 
   const loud = Float32Array.of(0, .5, 1.2, -1.7, 1, -1)
-  const blob = s.run('wavFile')({length:loud.length, sampleRate:32000, getChannelData:() => loud})
-  const data = new DataView(blob.parts[0])
-  assert.deepEqual(Array.from(loud, (_, i) => data.getInt16(44 + i * 4, true)),
+  assert.deepEqual(Array.from(s.run('pcm')([loud, loud])).filter((_, i) => i % 2 === 0),
     [0, 16384, 32767, -32767, 32767, -32767])
 }
 console.log('OK: natural decay, soft limits, pause, look-around, falling asleep, 30 Hz, interruption, links, borrowed bowl, export level')

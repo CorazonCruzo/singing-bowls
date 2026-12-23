@@ -181,6 +181,248 @@ async function openTab(browserWsUrl, url, width = 1280, height = 820) {
   }
 }
 
+// Slice 4 in the real browser: the shelf in IndexedDB and two tabs, links, the
+// archive, the words of the page against its buttons and its sky, the font.
+async function shelfAndWords(chrome, base) {
+  const tab = await openTab(chrome.wsUrl, `${base}/index.html`), { cdp } = tab, warnings = []
+  const waiting = where => async (code, what) => {
+    for (let i = 0; i < 200; i++) {
+      if (await where.eval(`!!(${code})`)) return
+      await sleep(50)
+    }
+    assert.fail(what + ': ' + code)
+  }
+  const until = waiting(cdp)
+  const reload = async page => {
+    const loaded = new Promise(resolve => page.on('Page.loadEventFired', resolve))
+    await page.send('Page.reload')
+    await loaded
+    await page.eval('store.ready')
+  }
+  const names = page => page.eval('tracks.map(t=>t.name).join()')
+
+  // The list of an older version moves to IndexedDB once, its key stays.
+  const tone = { name: 'Удар', notes: [144], shape: { rich: 1, pulse: 1 }, ms: 1200, events: [[0, 0, 0, 144, .8, .55]] }
+  const old = JSON.stringify([{ ...tone, name: 'Новая', ms: 1300 }, { name: 'Чаши', notes: [144, 216], locked: [true, false], space: {} }, { ...tone, name: 'Давняя' }])
+  await cdp.eval('store.ready')
+  await cdp.eval(`localStorage.setItem('bowls2.tracks',${JSON.stringify(old)})`)
+  await reload(cdp)
+  assert.equal(await cdp.eval('store.shelf.constructor.name'), 'DeepShelf')
+  assert.equal(await names(cdp), 'Новая,Чаши,Давняя')
+  assert.equal(await cdp.eval('localStorage.getItem("bowls2.tracks")'), old, 'the first key is untouched')
+  await cdp.eval('store.remove(tracks.find(t=>t.name==="Чаши"))')
+  await reload(cdp)
+  assert.equal(await names(cdp), 'Новая,Давняя', 'carried only once, and what is deleted does not return')
+  assert.equal(await cdp.eval('localStorage.getItem("bowls2.tracks")'), old)
+
+  // Two tabs save at the same moment, one of them with the list open.
+  const second = await openTab(chrome.wsUrl, `${base}/index.html`), other = second.cdp
+  await other.eval('store.ready')
+  await other.eval('openLibrary()')
+  const save = (page, name) => page.eval(`Promise.all([1,2,3].map(n=>store.save({...${JSON.stringify(tone)},ms:1200+n,name:'${name}'+n})))`)
+  assert.deepEqual(await Promise.all([save(cdp, 'А'), save(other, 'Б')]), [[true, true, true], [true, true, true]])
+  for (const page of [cdp, other]) {
+    await waiting(page)('tracks.length===8', 'both tabs see everything')
+    assert.equal((await names(page)).split(',').sort().join(), 'А1,А2,А3,Б1,Б2,Б3,Давняя,Новая')
+  }
+  assert(await other.eval('["А1","Б3"].every(name=>content.textContent.includes(name))'), 'the open list follows')
+  // One deletes a row while the other renames it, and renames another one.
+  await cdp.eval('store.remove(tracks.find(t=>t.name==="А1"))')
+  await other.eval('Promise.all([store.rename({id:"nobody"},"Призрак"),store.rename(tracks.find(t=>t.name==="Б1"),"Вечер")])')
+  await until('tracks.length===7&&tracks.some(t=>t.name==="Вечер")&&!tracks.some(t=>t.name==="Призрак")', 'news both ways')
+
+  // The archive through the buttons, into the same browser and an empty one.
+  await cdp.eval('globalThis.files=[];download=async(blob,name)=>{files.push([name,await blob.text()])};openLibrary();[...content.querySelectorAll("button")].find(b=>b.textContent==="Экспорт архива").click()')
+  await until('files.length', 'a file')
+  assert.match(await cdp.eval('files[0][0]'), /\.json$/)
+  assert.match(await cdp.eval('bringArchive(files[0][1])'), /^Новых записей нет\. Уже были здесь: 7/)
+  assert.equal(await cdp.eval('Promise.all(tracks.map(t=>store.remove(t))).then(()=>tracks.length)'), 0)
+  assert.match(await cdp.eval('bringArchive(files[0][1])'), /^Добавлено: 7/)
+  await reload(cdp)
+  assert.equal(await cdp.eval('tracks.length'), 7, 'and they stay')
+  await waiting(other)('tracks.length===7', 'the other tab as well')
+  assert.deepEqual(second.errors, [])
+  await second.close()
+
+  // Links of both kinds.
+  const song = { ...tone, name: 'Ссылка', model: 2, ms: 60000, events: Array.from({ length: 300 }, (_, i) => [i * 150, 0, i % 9 ? 1 : 0, 144, .7, .5, .1 * (i % 30), .76, 0, 0]) }
+  const link = await cdp.eval(`writeLink(${JSON.stringify(song)})`), json = encodeURIComponent(JSON.stringify(song))
+  assert(link.startsWith('z1.') && json.length > 10 * link.length, `${json.length} → ${link.length}`)
+  for (const [text, name] of [[link, 'Ссылка'], [encodeURIComponent(JSON.stringify({ ...tone, name: 'Старая ссылка' })), 'Старая ссылка']]) {
+    await cdp.eval(`panel.close();location.hash='#music=${text.replaceAll("'", '%27')}'`)
+    await until(`panel.open&&$('panelTitle').textContent==='${name}'`, 'the link opens')
+  }
+  await cdp.eval('[...content.querySelectorAll("button")].find(b=>b.textContent==="Слушать").click()')
+  await until('playing', 'and plays')
+  await cdp.eval('hush();panel.close();location.hash="#music=z1.AAAA"')
+  await until('/повреждена/.test($("notice").textContent)', 'a broken link says so')
+
+  // «Присутствие» with one bowl: the name of the note stands on its own.
+  await cdp.eval('history.replaceState(null,"",location.pathname);count(1);settings.motion=false;settings.daytime="day";syncLighting()')
+  const boxes = () => cdp.eval(`(()=>{
+    const box=e=>{const r=e.getBoundingClientRect();return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width}}
+    return {label:box(units[0].label),transport:box($('transport')),guide:box(guide),bowl:units[0].geom.y+units[0].geom.r*.3,h:innerHeight}})()`)
+  const meet = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
+  const resize = async (width, height) => {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 500 })
+    await sleep(250)
+  }
+  let tightest = Infinity
+  for (const [w, h] of [[1280, 820], [1920, 1080], [800, 360], [390, 844], [360, 640], [320, 568]]) {
+    await resize(w, h)
+    await cdp.eval('startPiece(4)')
+    await sleep(250)
+    const { label, transport, guide, bowl, h: height } = await boxes(), where = `${w}×${h} ` + JSON.stringify({ label, transport, guide })
+    assert(label.w > 20 && label.b < height && label.t > bowl, 'the note is shown under the bowl: ' + where)
+    assert(!meet(label, transport) && !meet(label, guide), 'the note keeps clear of the buttons and the hint: ' + where)
+    tightest = Math.min(tightest, transport.t - label.b)
+    await cdp.eval('switchMode("play")')
+  }
+
+  // The first icons of a phone have names, until the first gesture.
+  for (const [w, h] of [[390, 844], [360, 640]]) {
+    await resize(w, h)
+    const row = () => cdp.eval(`(()=>{
+      const shown=[...document.querySelectorAll('footer .options button,footer .actions button')].filter(b=>b.offsetWidth)
+      return {items:[...shown,units[0].btn.parentNode.querySelector('.tune')].map(e=>{const r=e.getBoundingClientRect();return {l:r.left,t:r.top,r:r.right,b:r.bottom,text:e.textContent}}),
+        sizes:shown.map(b=>{const s=b.querySelector('span')??b,own=parseFloat(getComputedStyle(s).fontSize),before=getComputedStyle(s,':before');return s.offsetWidth&&s.offsetHeight?Math.max(own,before.content==='none'?0:parseFloat(before.fontSize)):0})}})()`)
+    // The longest name of a note.
+    await cdp.eval('setNotes([187]);document.body.classList.remove("touched")')
+    const { items, sizes } = await row()
+    assert(sizes.length === 5 && sizes.every(s => s >= 12), 'every icon is named: ' + sizes)
+    items.forEach((a, i) => items.slice(i + 1).forEach(b => assert(!meet(a, b), `${w}: the names do not touch ` + JSON.stringify(items))))
+    assert(items.every(a => a.l >= 0 && a.r <= w && a.b <= h))
+    await cdp.eval('document.body.classList.add("touched")')
+    assert((await row()).sizes.every(s => s === 0), 'after the first gesture only icons stay')
+  }
+
+  // The names of the modes on a bright sky, against what is painted there.
+  await resize(1280, 820)
+  const contrast = async old => {
+    const words = await cdp.eval(`(async()=>{
+      body.style.cssText=${JSON.stringify(old ? '--idle:#f0f2f2bf;--shade:#03081482' : '')}
+      const all=[...document.querySelectorAll('#modes button')]
+      for(const b of all)b.style.cssText='transition:none'
+      const found=all.filter(b=>b.ariaPressed==='false').map(b=>{const r=document.createRange();r.selectNodeContents(b);const {x,y,width,height}=r.getBoundingClientRect();return {x,y,width,height,color:getComputedStyle(b).color}})
+      for(const b of all)b.style.color='transparent'
+      await new Promise(r=>setTimeout(r,150))
+      return found})()`)
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    return cdp.eval(`(async()=>{
+      const image=new Image();image.src='data:image/png;base64,${data}';await image.decode()
+      const g=document.createElement('canvas').getContext('2d');g.canvas.width=image.width;g.canvas.height=image.height;g.drawImage(image,0,0)
+      const linear=v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4,light=p=>.2126*linear(p[0])+.7152*linear(p[1])+.0722*linear(p[2])
+      document.querySelectorAll('#modes button').forEach(b=>b.style.cssText='')
+      return Math.min(...${JSON.stringify(words)}.map(({x,y,width,height,color})=>{
+        const px=g.getImageData(x,y+3,width,height-6).data,[r,gr,b,a=1]=color.match(/[\\d.]+/g).map(Number),all=[]
+        for(let i=0;i<px.length;i+=4){
+          const under=[px[i],px[i+1],px[i+2]],ink=[r,gr,b].map((v,k)=>under[k]+(v-under[k])*a)
+          all.push((light(ink)+.05)/(light(under)+.05))
+        }
+        return all.sort((p,q)=>p-q)[Math.floor(all.length*.05)]
+      }))})()`)
+  }
+  const sky = []
+  for (const light of ['dawn', 'day']) {
+    await cdp.eval(`settings.daytime='${light}';syncLighting();layout()`)
+    await sleep(1700)
+    const before = await contrast(true), now = await contrast(false)
+    assert(now >= 4.5 && now > 1.3 * before, `${light}: ${before} → ${now}`)
+    sky.push(`${light} ${before.toFixed(1)} → ${now.toFixed(1)}`)
+  }
+  assert.deepEqual(tab.errors, [], 'slice 4 errors: ' + tab.errors.join('; '))
+  await tab.close()
+
+  // The serif of the headings, also in a page opened as a file.
+  for (const url of [`${base}/index.html`, 'file://' + path.join(root, 'index.html'), 'file://' + path.join(root, 'dist/singing-bowls.html')]) {
+    const page = await openTab(chrome.wsUrl, 'about:blank')
+    page.cdp.on('Log.entryAdded', ({ entry }) => { if (/font|decode|OTS/i.test(entry.text)) warnings.push(entry.text) })
+    await page.cdp.send('Log.enable')
+    const loaded = new Promise(resolve => page.cdp.on('Page.loadEventFired', resolve))
+    await page.cdp.send('Page.navigate', { url })
+    await loaded
+    const font = await page.cdp.eval(`document.fonts.ready.then(()=>{
+      const g=document.createElement('canvas').getContext('2d'),wide=f=>{g.font='40px '+f;return g.measureText('Поющие чаши').width}
+      const [face]=document.fonts
+      return {status:face.status,family:face.family,used:getComputedStyle(document.querySelector('h1')).fontFamily,differs:Math.abs(wide('"Bowls Serif",monospace')-wide('monospace'))}})`)
+    assert.equal(font.status, 'loaded', url)
+    assert(font.used.includes(font.family) && font.differs > 1, JSON.stringify(font))
+    assert.deepEqual(warnings, [])
+    await page.close()
+  }
+  console.log(`OK slice 4: old list carried once, two tabs, archive, links (${(json.length / link.length).toFixed(0)}× shorter), ` +
+    `«Присутствие» ${tightest.toFixed(0)} px clear, names of icons, contrast ${sky.join(', ')}, font`)
+}
+
+// The living postcard, opened as a file, with both voices.
+async function postcards(chrome, base) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'bowls-cards-')), said = []
+  try {
+    const maker = await openTab(chrome.wsUrl, `${base}/checks/audio.html`)
+    for (const model of [1, 2]) {
+      const tape = { name: 'Вечер <у озера>', notes: [144, 216], shape: { rich: 1, pulse: 1 }, ms: 7000, events: [[0, 0, 0, 144, .9, .9, .3, .4, 0, 1], [300, 1, 0, 216, .9, .8, 1.3, .4, 1, 1]], ...model === 2 ? { model } : {} }
+      const file = path.join(folder, model + '.html')
+      fs.writeFileSync(file, await maker.cdp.eval(`postcard(${JSON.stringify(tape)}).text()`))
+      for (const calm of [false, true]) {
+        const tab = await openTab(chrome.wsUrl, 'about:blank', 900, 700), { cdp } = tab, asked = []
+        await cdp.send('Network.enable')
+        cdp.on('Network.requestWillBeSent', e => { if (!/^(file|data|blob):/.test(e.request.url)) asked.push(e.request.url) })
+        await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] })
+        const loaded = new Promise(resolve => cdp.on('Page.loadEventFired', resolve))
+        await cdp.send('Page.navigate', { url: 'file://' + file })
+        await loaded
+        await cdp.eval(`globalThis.halls=0
+          for(const C of [AudioContext,OfflineAudioContext]){const f=BaseAudioContext.prototype.createConvolver;C.prototype.createConvolver=function(){halls++;return f.call(this)}}
+          globalThis.heard=null
+          const make=AudioContext.prototype.createBufferSource
+          AudioContext.prototype.createBufferSource=function(){const s=make.call(this);globalThis.heard=s;return s}
+          const canvas=document.querySelector('canvas'),btn=document.querySelector('button')
+          globalThis.picture=()=>{const d=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;return Array.from(d,(v,i)=>i%4<3?v*d[i|3]/255:v)}
+          globalThis.apart=(a,b)=>a.reduce((s,v,i)=>s+Math.abs(v-b[i]),0)/a.length
+          // Chromium draws a canvas that is often read in another way.
+          for(let i=0;i<3;i++){picture();dispatchEvent(new Event('resize'))}
+          globalThis.rest=picture()`)
+        assert(await cdp.eval('rest.some(v=>v>60)&&canvas.width>200'), 'the bowls are drawn before the music')
+        const at = await cdp.eval('(({x,y,width,height})=>[x+width/2,y+height/2])(btn.getBoundingClientRect())')
+        const click = async () => { for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: 1 }) }
+        const until = async (code, what) => {
+          for (let i = 0; i < 240; i++) {
+            if (await cdp.eval(`!!(${code})`)) return
+            await sleep(50)
+          }
+          assert.fail(`postcard v${model}, ${what}: ` + await cdp.eval('btn.textContent'))
+        }
+        await click()
+        await until('btn.textContent==="Тишина"', 'it plays')
+        await until('/^0:01/.test(document.querySelector("time").textContent)', 'the time runs')
+        const [first, second] = [await cdp.eval('globalThis.one=picture();apart(one,rest)'), (await sleep(300), await cdp.eval('apart(picture(),one)'))]
+        if (calm) assert(first === 0 && second === 0, `a calm picture stays still: ${first} ${second}`)
+        else assert(first > 1 && second > .05, `the picture lives: ${first} ${second}`)
+        assert.match(await cdp.eval('document.querySelector("time").textContent'), /^0:0\d \/ 0:07$/)
+        assert(await cdp.eval('heard.buffer.getChannelData(0).reduce((a,v)=>Math.max(a,Math.abs(v)),0)>.05'), 'with sound')
+        assert.equal(await cdp.eval('halls>0'), model === 2, 'the hall of the second voice')
+        if (calm) {
+          await click()
+          assert.equal(await cdp.eval('btn.textContent'), 'Слушать')
+        } else {
+          await until('btn.textContent==="Ещё раз"', 'it ends')
+          assert(await cdp.eval('apart(picture(),rest)<3'), 'and the bowls come to rest')
+          await click()
+          await until('btn.textContent==="Тишина"', 'once more')
+          said.push(`v${model} ${(fs.statSync(file).size / 1024).toFixed(0)} KB`)
+        }
+        assert.deepEqual(asked, [], 'nothing from the network')
+        assert.deepEqual(tab.errors, [], 'postcard errors: ' + tab.errors.join('; '))
+        await tab.close()
+      }
+    }
+    await maker.close()
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+  console.log('OK postcards from a file: ' + said.join(', ') + ', pictures of the sound, reduced motion, end and repeat')
+}
+
 async function run() {
   const bin = findChromium()
   if (!bin) {
@@ -195,7 +437,8 @@ async function run() {
     {
       const tab = await openTab(chrome.wsUrl, `${base}/checks/audio.html`)
       let text = ''
-      for (let i = 0; i < 240; i++) {
+      // Half an hour of music is exported on this page.
+      for (let i = 0; i < 600; i++) {
         text = await tab.cdp.eval('document.querySelector("#report").textContent')
         if (text && !text.startsWith('Рендеринг')) break
         await sleep(250)
@@ -413,7 +656,7 @@ async function run() {
     }
 
     // 2d. Slice 2 by hand: two strengths, glances, scale, pinch, both hands,
-    // the palm, the light and an old and a new postcard
+    // the palm and the light
     {
       const tab = await openTab(chrome.wsUrl, `${base}/index.html`)
       const { cdp } = tab
@@ -520,20 +763,8 @@ async function run() {
       await sleep(600)
       assert.equal(await shade(), 0)
 
-      // A postcard of each voice renders its music on its own.
-      for (const model of [1, 2]) {
-        const length = await cdp.eval(`(async()=>{
-          const tape={name:'Проба',notes:[144],shape:{rich:1,pulse:1},ms:900,events:[[0,0,0,144,.9,.8,.3,.4,0,1]${model === 2 ? ',[400,0,3,144,.9,.3,.3,.4,0,1]' : ''}]${model === 2 ? ',model:2' : ''}}
-          const frame=document.createElement('iframe');frame.srcdoc=await postcard(tape).text();document.body.append(frame)
-          await new Promise(r=>frame.onload=r)
-          const audio=await frame.contentWindow.eval('renderTape('+JSON.stringify(tape)+')')
-          frame.remove()
-          return audio.getChannelData(0).reduce((a,v)=>Math.max(a,Math.abs(v)),0)>.05&&audio.length})()`)
-        // .9 s and the .25 s of silence the compressor needs, at 32 kHz.
-        assert.equal(length, 36800, 'postcard of voice ' + model)
-      }
       assert.deepEqual(tab.errors, [], 'slice 2 errors: ' + tab.errors.join('; '))
-      console.log('OK by hand: two strengths, glances, scale, pinch, both hands, palm, light, postcards')
+      console.log('OK by hand: two strengths, glances, scale, pinch, both hands, palm, light')
       await tab.close()
     }
 
@@ -716,6 +947,10 @@ async function run() {
         `passage ${passage.ms.toFixed(0)} ms, context lost and returned (difference ${back.difference.toFixed(3)} of 255), fallback`)
       await tab.close()
     }
+
+    // 2g. Slice 4
+    await shelfAndWords(chrome, base)
+    await postcards(chrome, base)
 
     // 3. dist/singing-bowls.html (both HTTP and file://)
     for (const url of [`${base}/dist/singing-bowls.html`, 'file://' + path.join(root, 'dist/singing-bowls.html')]) {

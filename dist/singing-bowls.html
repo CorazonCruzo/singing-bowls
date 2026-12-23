@@ -5,12 +5,14 @@
 <meta name="theme-color" content="#101717">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2036%2036%22%20fill%3D%22none%22%20stroke%3D%22%23efd3a3%22%20color%3D%22%23efd3a3%22%20stroke-linecap%3D%22round%22%3E%3Crect%20width%3D%2236%22%20height%3D%2236%22%20rx%3D%228%22%20fill%3D%22%23101717%22%20stroke%3D%22none%22%2F%3E%3Cellipse%20cx%3D%2217%22%20cy%3D%2217%22%20rx%3D%2214.8%22%20ry%3D%229.5%22%20stroke-width%3D%221.9%22%2F%3E%3Cellipse%20cx%3D%2217%22%20cy%3D%2217%22%20rx%3D%2211.9%22%20ry%3D%227%22%20stroke-width%3D%221%22%2F%3E%3Cpath%20d%3D%22M2%2017Q2%2033%2017%2033T32%2017%22%20stroke-width%3D%221.8%22%2F%3E%3Cpath%20d%3D%22M19%2015%2033%203%22%20stroke%3D%22%23101717%22%20stroke-width%3D%226%22%2F%3E%3Cpath%20d%3D%22M19%2015%2033%203%22%20stroke-width%3D%222.8%22%2F%3E%3Ccircle%20cx%3D%2219%22%20cy%3D%2215%22%20r%3D%224.5%22%20fill%3D%22currentColor%22%20stroke%3D%22%23101717%22%20stroke-width%3D%221.5%22%2F%3E%3C%2Fsvg%3E">
 <title>Поющие чаши</title>
-<style>*{box-sizing:border-box}
+<style>@font-face{font-family:"Bowls Serif";src:url(data:font/woff2;base64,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) format("woff2");font-display:fallback}
+*{box-sizing:border-box}
 [hidden]{display:none!important}
 :root{
   color-scheme:dark;--gold:#f1d09b;--line:#ece6dc24;--muted:#c3c6c7;
   --edge:clamp(19px,3.75vw,76px);--bar:clamp(16px,3.2vh,46px);
-  --panel:#14191ff7;--hover:#f6f4ee12;--serif:Georgia,"Times New Roman","Liberation Serif",serif;
+  --bottom:max(27px,env(safe-area-inset-bottom));
+  --hover:#f6f4ee12;--idle:#f0f2f2bf;--shade:#03081482;--serif:"Bowls Serif",Georgia,"Times New Roman","Liberation Serif",serif;
 }
 body{
   margin:0;height:100vh;height:100dvh;overflow:hidden;position:relative;
@@ -53,9 +55,14 @@ body[data-place="2"][data-renderer=canvas] #table{background:radial-gradient(ell
 body:before,body:after{content:''}
 /* Keep contrast local to the controls. A screen-space vignette would
    sweep a dark patch across every surface as the player looks around. */
-body:before{z-index:-1;background:linear-gradient(#03081482,transparent) top/100% calc(var(--bar) + 87px) no-repeat,
+body:before{z-index:-1;background:linear-gradient(var(--shade),transparent) top/100% calc(var(--bar) + 87px) no-repeat,
   linear-gradient(transparent,#03060994) bottom/100% calc(var(--bottom) + 80px) no-repeat}
-header,footer,.tune,.toneLabel{text-shadow:0 1px 5px #050810b8}
+/* Bright sky and snow right behind the words. */
+body:is([data-light=dawn],[data-light=day],[data-light=sunset]){--idle:#fbfcfc}
+body:is([data-light=dawn],[data-light=day]){--shade:#030814b8}
+header,footer{text-shadow:0 1px 5px #050810b8}
+header,footer,.tune,.toneLabel{transition:opacity .55s}
+body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-within):not(:hover):not(.metal.keyFocus:focus ~ *){opacity:.12}
 header svg,footer svg{filter:drop-shadow(0 1px 3px #0508107a)}
 body:after{z-index:5;opacity:var(--veil,0);background:#040707;transition:opacity .45s}
 body.dim:after{opacity:.82;transition-duration:9s}
@@ -64,7 +71,7 @@ header>*,footer>*{pointer-events:auto}
 header{top:max(var(--bar),env(safe-area-inset-top))}
 footer{bottom:var(--bottom)}
 h1,nav,button,.tune,.row,.dialogTop,.apply,.pitchRow,.stepper,.octaves,.marks,#counts,#transport,.timing,.actions,.options{display:flex;align-items:center}
-h1{font:400 clamp(24px,2.19vw,36px)/1 var(--serif);letter-spacing:-.035em;gap:13px;white-space:nowrap;margin:0;text-shadow:0 2px 12px #0008;pointer-events:none}
+h1{font:400 clamp(24px,2.19vw,36px)/1 var(--serif);letter-spacing:-.015em;gap:13px;white-space:nowrap;margin:0;text-shadow:0 2px 12px #0008;pointer-events:none}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.5;pointer-events:none;flex:none}
 h1 svg{width:35px;height:35px;color:var(--gold)}
 button{
@@ -77,12 +84,17 @@ button:disabled{opacity:.4;cursor:default}
 :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 #tools{justify-self:end;gap:4px;margin-right:-9px}
 #tools button{padding:0}
+#tools :is(#savePiece,#record){padding:0 9px;gap:6px;font-size:14px}
+#tools #record svg{width:20px;height:20px}
+#tools #record:hover{color:#ffbea6}
+#tools #stopRecord{color:#f9cab7;font-size:13px;gap:3px;margin:0 8px 0 0;padding:0 4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#stopRecord svg{color:#ff9a7e}
 #volume{width:78px;margin:0 15px 0 0}
 #menuButton svg{width:26px;height:26px}
 #recenter{position:absolute;top:50px;right:max(var(--edge),env(safe-area-inset-right));margin-right:-8px;padding:0;border-radius:50%;background:#0b111c80;color:var(--gold)}
 #recenter:hover{background:#0b111cba;color:white}
 #modes{gap:clamp(22px,3vw,55px)}
-#modes button{position:relative;font-size:15px;color:#f0f2f2bf;padding:0 3px;letter-spacing:.008em;text-shadow:0 1px 8px #0008}
+#modes button{position:relative;font-size:15px;color:var(--idle);padding:0 3px;letter-spacing:.008em;text-shadow:0 1px 8px #0008}
 #modes button:hover{background:none;color:white}
 #modes button[aria-pressed=true]{color:#fff6e4}
 #modes button[aria-pressed=true]:after{position:absolute;content:"";bottom:0;height:1px;width:28px;background:var(--gold)}
@@ -100,15 +112,17 @@ main:active{cursor:grabbing}
 .pitch{gap:10px;text-shadow:0 1px 5px #000a;font-weight:450;font-size:17px}
 .pitch small{font-size:13px;font-weight:400;color:#e8e5dfbd}
 .pitch svg{width:14px;height:14px;transform:rotate(90deg);color:var(--muted)}
-.lock{color:var(--gold);padding:0}
-.lock[aria-pressed=false]{display:none}
+.lock{padding:0;min-width:36px;min-height:36px;border-radius:50%;color:#ebeae397}
+.lock svg{width:18px;height:18px}
+body[data-mode=play] .lock:hover{color:var(--gold)}
+body:not([data-mode=play]) .lock[aria-pressed=false]{display:none}
+#endless svg{width:24px;height:24px}
+#endless[aria-pressed=true],.lock[aria-pressed=true]{color:var(--gold);background:#ffe0a619}
 .options{grid-column:1;justify-self:start;gap:clamp(5px,1.3vw,26px);margin-left:-10px}
-.actions{grid-column:3;justify-self:end;gap:clamp(8px,1.3vw,24px);margin-right:-10px}
+.actions{grid-column:3;grid-row:1;justify-self:end;gap:10px;margin-right:-10px}
 footer button{gap:9px;font-size:14px;letter-spacing:.005em;white-space:nowrap;padding:0 9px}
 footer button svg{color:var(--gold)}
 footer [aria-expanded=true]{background:var(--hover)}
-#stopRecord{font-variant-numeric:tabular-nums;white-space:nowrap}
-#stopRecord svg{color:#ff9a7e}
 .guide{position:absolute;bottom:54px;left:50%;transform:translateX(-50%);color:#f6f1e6cf;text-shadow:0 1px 6px #000a;font-size:13px;letter-spacing:.008em;text-align:center;text-wrap:balance;width:max-content;max-width:86vw;pointer-events:none;transition:opacity .7s}
 body:is(.touched,.looking)[data-mode=play]:not(.playing) .guide{opacity:0}
 .guide .pointerHint{display:block;max-width:min(41vw,60vh)}
@@ -122,8 +136,6 @@ body[data-draw=hold] .guide .drawHint,body[data-draw=flick] .guide .flickHint{
   display:block;max-width:clamp(260px,40vw,56vh)
 }
 .guide:is([data-state=answer],[data-state=listen]){color:var(--gold)}
-body[data-mode=sessions] .guide{position:static;transform:none}
-body[data-mode=sessions] .options{display:none}
 input,select{font:inherit;color:inherit;accent-color:var(--gold)}
 input[type=range]{appearance:none;height:32px;background:transparent;cursor:pointer}
 input::-moz-range-track{background:#f0eade66;height:2px}
@@ -132,74 +144,102 @@ input::-webkit-slider-runnable-track{background:#f0eade66;height:2px}
 input::-webkit-slider-thumb{appearance:none;background:#f7ebd6;border-radius:50%;width:12px;height:12px;margin-top:-5px}
 input[type=range]:focus-visible{outline-offset:0}
 @media(max-width:1100px){
-  .options,.actions{gap:6px}
-  #placeButton span,#toolButton span{display:none}
+  .options{gap:6px}
+  :is(#placeButton,#toolButton,#savePiece,#record) span{display:none}
+  #tools :is(#savePiece,#record){padding:0}
+}
+@media(max-width:1000px){
+  .actions{gap:0}
+  #endless{padding:0 8px}
+  #endless span{display:none}
 }
 @media(max-width:900px){
   #modes{gap:18px}
-  #volume{width:48px}
+  #volume{width:55px;margin:0 3px}
   .many .pitch{padding:0 3px;gap:6px;font-size:14px}
   .many .pitch small{font-size:12px}
 }
 @media(max-width:760px){
+  :root{--bottom:max(18px,env(safe-area-inset-bottom))}
   header{display:flex;justify-content:space-between;--bar:12px}
   h1{gap:8px;font-size:25px}h1 svg{width:27px;height:27px}
   #tools{gap:0}
   footer{display:flex;justify-content:space-between}
-  .options,.actions{gap:0}
+  .options{gap:0}
   .options button,.actions button{font-size:0;gap:0;min-width:40px;padding:0 7px}
   #waterButton span,.actions span,.pitch small{display:none}
   .pitch{gap:6px;padding:0 5px}
-  .many .pitch small{display:block;font-size:11px}
+  .many .pitch small,.many .tune:has(.lock[aria-pressed=true]) .pitch small{display:block}
   .many .pitch{flex-direction:column;gap:0;min-width:65px}
   .many .pitch svg{display:none}
   .guide{font-size:12px;bottom:62px}
-  .many .lock{min-width:32px}
+  .many ~ footer .guide{bottom:46px}
+  .many .lock{min-width:32px;min-height:34px}
+}
+@media(max-height:560px){
+  :root{--bottom:max(8px,env(safe-area-inset-bottom))}
+  header{--bar:6px}
+  .guide{bottom:42px;font-size:12px}
+  .many .pitch{gap:3px;padding:0 2px;font-size:13px}
+  .many .pitch svg{display:none}
+  h1{font-size:22px}h1 svg{width:25px}
+  .options button,.actions button{font-size:0;gap:0}
 }
 @media(max-width:460px){
   #volume{display:none}
   h1{font-size:23px}
   #tools button{min-width:38px}
+  .recording h1{font-size:0}
   .recording h1 svg{display:none}
+  #tools #stopRecord{margin:0}
   .options,.actions{margin:0}
   footer{gap:4px;padding-inline:8px}
   .actions button,.options button{min-width:38px}
 }
+@media(max-width:380px){.many .pitch{min-width:70px}}
+@media(max-width:340px){h1{font-size:20px;gap:5px}h1 svg{width:24px}}
 @media(max-width:374px){
-  h1{font-size:21px}
   .options button,.actions button{min-width:34px;padding:0 5px}
   .options svg,.actions svg{width:19px}
   #stage:not(.many) .pitch{padding:0 2px;font-size:14px}
 }
-@media(max-height:560px){
-  header{--bar:6px}
-  .guide{bottom:42px;font-size:12px}
-  .many .pitch{gap:3px;padding:0 2px;font-size:13px}
-  .many .pitch small{font-size:11px}
-  .many .pitch svg{display:none}
-  h1{font-size:22px}h1 svg{width:25px}
-  .options button,.actions button{font-size:0;gap:0}
+/* Before the first gesture the icons of a phone say what they are. */
+@media(min-width:341px) and (max-width:760px){
+  body[data-mode=play]:not(.touched) footer :is(.options,.actions) button{flex-direction:column;gap:1px;padding:0 3px;font-size:12px;line-height:1.2}
+  body[data-mode=play]:not(.touched) main:not(.many) .lock{display:none}
+  body[data-mode=play]:not(.touched) :is(#waterButton,#toolButton,#placeButton,#hush) span{display:inline}
+  #placeButton span{font-size:0}
+  #placeButton span:before{content:"Место";font-size:12px}
 }
-@media(prefers-reduced-motion:reduce){button,body:after,.guide{transition:none}}
-body{--bottom:max(27px,env(safe-area-inset-bottom))}
-@media(max-width:760px){body{--bottom:max(18px,env(safe-area-inset-bottom))}}
-@media(max-height:560px){body{--bottom:max(8px,env(safe-area-inset-bottom))}}
+@media(max-height:580px) and (max-width:539px){
+  #tools button{min-width:32px}
+  #volume{width:32px}
+  #tools #stopRecord span{display:none}
+}
+@media(max-height:580px) and (min-width:540px) and (max-width:740px){
+  #volume{width:40px}
+  #endless{padding:0}
+  #hush{font-size:0;gap:0}
+}
+@media(prefers-reduced-motion:reduce){button,body:after,header,footer,.tune,.toneLabel,.guide{transition:none}}
 body:has(.drawer:not([hidden])) .guide{opacity:0}
 </style>
-<style>dialog{
-  width:min(94vw,480px);max-height:88dvh;
-  padding:24px;border:1px solid #ffffff14;border-radius:24px;
-  background:var(--panel);color:inherit;line-height:1.55;
-  box-shadow:0 26px 98px #0006;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent
+<style>dialog,.drawer{
+  background:linear-gradient(135deg,#1b222bd9,#10141aed);border:1px solid #dfc59935;box-shadow:0 20px 75px #0006;
+  backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px)
 }
-dialog::backdrop{background:#02060688;backdrop-filter:blur(12px)}
+dialog{
+  width:min(94vw,480px);max-height:88dvh;padding:24px;border-radius:24px;
+  color:inherit;line-height:1.55;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent
+}
+dialog::backdrop{background:#01030670;backdrop-filter:blur(5px)}
 #menu{margin:0;inset:calc(var(--bar) + 50px) calc(var(--edge) - 6px) auto auto;width:258px;max-height:calc(100dvh - 105px);padding:8px;border-radius:18px}
 #menu::backdrop{background:#080c0c3b;backdrop-filter:none}
 #menu :is(button,label){font-size:14px;gap:14px;width:100%;justify-content:start;padding:0 14px;min-height:46px;display:flex;align-items:center;cursor:pointer}
 #menu :is(svg,input){width:19px;height:19px;color:var(--muted);margin:0}
 #menu hr{border:0;border-top:1px solid var(--line);margin:5px 12px}
 #notice{position:fixed;z-index:7;left:50%;transform:translateX(-50%);bottom:15%;background:#182022f5;box-shadow:0 6px 24px #0003;padding:12px 20px;border-radius:16px;text-align:center;pointer-events:none}
-h2{font-size:23px;font-weight:500;letter-spacing:-.035em;line-height:1.25;margin:0}
+h2{font:400 26px/1.1 var(--serif);letter-spacing:-.015em;margin:0}
 h3{font-weight:500;font-size:15px;margin:26px 0 10px;color:var(--muted)}
 b{font-weight:500;color:var(--gold)}
 dialog p{color:#d3d6d2}
@@ -228,11 +268,12 @@ dialog p{color:#d3d6d2}
 .choice small{grid-column:1/-1}
 #content .row{gap:8px;flex-wrap:wrap;margin:14px 0}
 .row button,.pair button,#content>button:not(.choice),#tone :is(.octaves,.apply) button,#sustain{font-size:14px;background:#ffffff0c;padding:0 15px}
-#content .primary,#tone .apply button[type=submit]{background:var(--gold);color:#131818}
-#content .primary:hover,#tone .apply button[type=submit]:hover{background:#fae1b5}
+#content button.primary,#tone .apply button[type=submit]{background:var(--gold);color:#131818}
+#content button.primary:hover,#tone .apply button[type=submit]:hover{background:#fae1b5}
 #content .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #content .pair button{height:72px;font-size:20px}
 .track{border-top:1px solid var(--line);padding:15px 0 3px;overflow-wrap:anywhere}
+.primary+.track{margin-top:16px}
 #content label{display:flex;align-items:center;gap:10px;cursor:pointer;margin:12px 0}
 #content input[type=checkbox]{width:17px;height:17px;margin:0}
 input[type=text],#frequency,select{background:#0a10115e;border:1px solid var(--line);border-radius:10px;padding:9px 12px}
@@ -248,7 +289,7 @@ input[type=text]{width:100%}
 .octaves,.apply{margin-top:16px;gap:10px}
 #sustain{width:100%;margin-top:10px}
 #sustain svg{color:var(--gold)}
-body[data-mode=sessions] :is(.tune,#tunings,.actions),.playing .tune{display:none}
+body[data-mode=sessions] :is(.tune,.options,.actions),.playing .tune{display:none}
 body[data-mode=sessions] .toneLabel,.playing .toneLabel{
   display:flex;align-items:baseline;justify-content:center;gap:10px;
   color:#f9f6ee;text-shadow:0 1px 6px #03060a;pointer-events:none
@@ -256,24 +297,27 @@ body[data-mode=sessions] .toneLabel,.playing .toneLabel{
 .toneLabel span{font-weight:500;font-size:16px}
 .toneLabel small{font-size:13px;color:#d4d9d5}
 @media(max-width:540px),(max-height:510px){
-  body .many .unit .toneLabel{flex-direction:column;align-items:center;gap:0;line-height:1.35}
+  .many .unit .toneLabel{flex-direction:column;align-items:center;gap:0;line-height:1.35}
   .toneLabel span{font-size:14px}
   .toneLabel small{font-size:12px}
 }
 body[data-mode=sessions] footer{display:flex;flex-direction:column;gap:14px}
+body[data-mode=sessions] .guide{position:static;transform:none}
 #transport{gap:12px;position:relative;justify-content:center;flex-wrap:wrap;font-size:14px}
 #transport button{background:#ffffff0d;min-height:38px}
 #transport #pickSession{background:none;color:var(--gold);font-weight:500;padding:0 3px}
 #pickSession:after{content:'⌄';margin-top:-5px}
+#transport #pickSession:disabled{opacity:1;cursor:default}
+#pickSession:disabled:after{display:none}
 #elapsed{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;margin-right:10px}
 #progress{position:absolute;bottom:-8px;width:100%;height:2px;border:0;appearance:none;background:#ecd6ab40;color:var(--gold)}
 #progress::-webkit-progress-bar{background:#ecd6ab40}
 #progress::-webkit-progress-value{background:var(--gold)}
 #progress::-moz-progress-bar{background:var(--gold)}
 @media(max-width:760px){
-  #menu{inset:58px 12px auto auto}
   dialog{padding:18px}
-  #notice{width:max-content;max-width:95vw}
+  #menu{inset:58px 12px auto auto}
+  #notice{width:max-content;max-width:95vw;bottom:64px;font-size:13px;padding:9px 15px}
 }
 @media(max-width:550px){
   #transport{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px}
@@ -286,72 +330,8 @@ body[data-mode=sessions] footer{display:flex;flex-direction:column;gap:14px}
   body[data-mode=sessions] footer{gap:0;padding-bottom:11px}
   body[data-mode=sessions] .guide{min-height:24px;font-size:12px}
 }
-/* Keep the musical actions within reach, including when several voices sing. */
-.actions{display:flex;align-items:center;gap:10px;justify-self:end;grid-column:3;grid-row:1;font-size:14px}
-#endless[aria-pressed=true],.lock[aria-pressed=true]{color:var(--gold);background:#ffe0a619}
-#endless svg{width:24px;height:24px}
-#tools #stopRecord{color:#f9cab7;font-size:13px;gap:3px;margin:0 8px 0 0;padding:0 4px}
-#tools #record svg{width:20px;height:20px}
-#tools #record:hover{color:#ffbea6}
 #saveSetup{margin:10px auto 0;color:var(--gold);font-size:14px}
 #saveSetup svg{width:18px}
-#transport #pickSession:disabled{opacity:1;cursor:default}
-#pickSession:disabled:after{display:none}
-#transport #pickSession:disabled:hover{background:none}
-body[data-mode=play] .lock[aria-pressed=false]{display:flex;color:#ebeae397}
-.lock svg{width:18px;height:18px}
-.lock{min-width:36px;min-height:36px;border-radius:50%}
-body[data-mode=play] .lock:hover{color:var(--gold)}
-@media(max-width:1000px){
-  #endless span{display:none}
-  .actions{gap:0}
-  #endless{padding:0 8px}
-}
-@media(max-width:850px){
-  #volume{width:55px;margin:0 3px}
-}
-@media(max-width:760px) and (min-height:581px),(max-width:539px){
-  .many .lock{min-width:32px;min-height:34px}
-  .many .pitch{padding:0 3px}
-}
-@media(max-width:470px){
-  #tools{gap:0}
-  #tools #stopRecord{margin:0}
-  .recording h1{font-size:0}
-  .many .pitch svg{display:none}
-}
-@media(max-width:380px){
-  #volume{width:36px}
-  h1{font-size:15px;gap:5px}
-  h1 svg{width:24px}
-  .many .pitch{flex-direction:column;gap:0;min-width:70px}
-  .many .pitch small{font-size:11px}
-  .many .tune:has(.lock[aria-pressed=true]) .pitch small{display:block}
-  .many .tune:has(.lock[aria-pressed=true]) .pitch svg{display:none}
-}
-@media(max-height:580px) and (max-width:539px){
-  #modes{gap:0}
-  #tools button{min-width:32px}
-  #volume{width:32px}
-  #tools #stopRecord span{display:none}
-}
-@media(max-height:580px) and (min-width:540px) and (max-width:740px){
-  #tools{gap:0}
-  #volume{width:40px}
-  #modes{gap:8px}
-  #endless{padding:0}
-  #hush{font-size:0;gap:0}
-}
-
-#tools :is(#savePiece,#record){padding:0 9px;gap:6px;font-size:14px}
-@media(max-width:1080px){
-  #tools :is(#savePiece,#record){padding:0}
-  #tools :is(#savePiece,#record) span{display:none}
-}
-@media(max-width:760px){
-  #notice{bottom:64px;font-size:13px;padding:9px 15px}
-}
-
 #bowls{margin:max(6dvh,calc(50dvh - 330px)) auto auto;max-height:min(88dvh,660px)}
 #chords{margin-top:12px}
 #chords h3{margin:20px 4px 8px}
@@ -372,9 +352,6 @@ body[data-mode=play] .lock:hover{color:var(--gold)}
   #chords .choice{grid-template-columns:1fr;gap:4px}
   #chords .customNotes{display:grid;grid-template-columns:1fr;text-align:left;gap:1px}
 }
-dialog,.drawer{background:linear-gradient(135deg,#1b222bd9,#10141aed);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);border:1px solid #dfc59935;box-shadow:0 20px 75px #0006}
-dialog h2,.drawer h2{font:400 26px/1.1 var(--serif);letter-spacing:-.024em}
-dialog::backdrop{backdrop-filter:blur(5px);background:#01030670}
 .drawer{position:absolute;z-index:3;bottom:max(88px,env(safe-area-inset-bottom));left:var(--edge);width:min(336px,94vw);max-height:calc(100dvh - 110px);overflow:auto;padding:16px 18px;border-radius:20px}
 .drawer .drawerTitle,.drawer label{display:flex;align-items:center;justify-content:space-between}
 .drawer .close{padding:0;margin-right:-7px}
@@ -409,22 +386,15 @@ dialog::backdrop{backdrop-filter:blur(5px);background:#01030670}
 #menu [aria-pressed=true]{color:var(--gold)}
 #menu [aria-pressed=true]:after{content:'✓';margin-left:auto}
 body[data-renderer=canvas] .tilt{display:none}
-body .actions{position:static;display:flex;grid-column:3;grid-row:1}
-body[data-mode=sessions] .options{display:none}
 body.playing .guide{opacity:1}
 body.playing :is(#waterButton,#toolButton){visibility:hidden}
 body[data-mode=sessions] #placeMenu{display:flex}
-header,footer,.toneLabel,.tune{transition:opacity .55s}
-body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-within):not(:hover):not(.metal.keyFocus:focus ~ *){opacity:.12}
 @media(max-width:760px){
-  #menu{inset:58px 12px auto auto}
   .drawer,#placePanel{left:50%;right:auto;transform:translateX(-50%);bottom:max(75px,env(safe-area-inset-bottom))}
-  .many .tune:has(.lock[aria-pressed=true]) .pitch small{display:block}
 }
 @media(max-height:560px){
   .drawer,#placePanel{bottom:57px;max-height:calc(100dvh - 70px)}
 }
-@media(prefers-reduced-motion:reduce){header,footer,.tune,.toneLabel{transition:none}}
 </style>
 <body data-mode="play" data-place="0">
 <div id="surround" aria-hidden="true"><div id="horizon"></div><div id="table"></div></div>
@@ -3150,6 +3120,9 @@ class Terrace {
     // Layout in the neutral pose, independent of gaze and zoom. A long,
     // narrow display must not force an ultra-wide-angle lens.
     let camera
+    // The words under a single bowl share the lowest row with the buttons.
+    // A practice needs that row and the one above it for itself.
+    const rows=document.body.dataset.mode==='sessions'?document.querySelector('footer').offsetHeight+24:22
     for(const u of units){
       const row=stack&&u.i?1:0
       const cols=stack?(row?n-1:1):n
@@ -3200,7 +3173,7 @@ class Terrace {
       style.setProperty('--caption-x',single?round(w*.5-x):'0px')
       const labelDepth=!single&&settings.seat!==overhead?
         Math.max(r*yMax,u.geom.view.point(vec(0,.017,.658))[1]-y):r*yMax
-      style.setProperty('--caption',single?'calc('+round(h-y-22)+' - var(--bottom))':round(labelDepth+(h<540?20:30)))
+      style.setProperty('--caption',single?'calc('+round(h-y-rows)+' - var(--bottom))':round(labelDepth+(h<540?20:30)))
     }
     if(this.still){
       const plane=$('table').style
@@ -3883,6 +3856,12 @@ const palming={fade:.2,rise:1.1,longest:4}
 // Seconds. A rub feeds the metal for `hold` and is repeated before it ends.
 const timing={attack:.009,build:.16,hold:.115,fade:.028,cut:.2}
 const hush60=.001 // -60 dB against a full strike
+// Seconds. A moment meant for a sample can come out a rounding error short of
+// it. Chromium then bends the envelope one sample late, -38 dB off at the end
+// of a short attack. So every bend is planned a hair later. A wave is the other
+// way round: started late it misses a sample, so it starts a hair early. The
+// first voice is frozen as it was, only its exports are corrected in tape.js.
+const hair=1e-9
 
 // Two shapes of one split mode stand a quarter of a wave apart around the rim.
 // A mallet between their crests excites both and they beat, on a crest it
@@ -4076,7 +4055,7 @@ class BowlState{
     this.voices=[];this.song=null;this.index=0;this.palm=null
   }
   // A partial starts at zero exactly on a sample, as its oscillator does.
-  snap(t){return Math.round(t*this.rate)/this.rate}
+  snap(t){return Math.round(t*this.rate)/this.rate+(this.model===2?hair:0)}
   get strikes(){return this.voices.filter(v=>!v.song)}
   // Voices that nobody has damped before this moment.
   heard(t){return this.voices.filter(v=>v.at<=t&&v.end>t&&!(v.fade<=t))}
@@ -4499,7 +4478,7 @@ class Bronze {
       }
       osc.frequency.value=p.hz
       gain.gain.value=0
-      osc.connect(gain).connect(voice.song&&p.j&&pad?pad:out);osc.start(t)
+      osc.connect(gain).connect(voice.song&&p.j&&pad?pad:out);osc.start(this.state.model===2?Math.max(0,t-2*hair):t)
       p.g=gain.gain
     }
     voice.parts[0].osc.onended=()=>this.dismantle(voice)
@@ -5313,7 +5292,12 @@ $('hush').onclick=hush
 $('help').onclick=()=>$('info').showModal()
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 if(!document.fullscreenEnabled)$('full').hidden=true
-if(window.ResizeObserver)new ResizeObserver(layout).observe(stage)
+// The words of a practice change the height of the footer, and the caption
+// of a single bowl stands right above it.
+if(window.ResizeObserver){
+  const sizes=new ResizeObserver(layout)
+  sizes.observe(stage);sizes.observe(document.querySelector('footer'))
+}
 else window.addEventListener('resize',layout)
 </script><script>'use strict'
 // Pointer, wheel, tuner and keyboard of the main instrument.
@@ -5719,75 +5703,647 @@ function tapeLength(events,stopped=0){
   }
   return Math.min(1811000,Math.ceil(Math.max(end,...ends)+300))
 }
-function scheduleTape(ctx,tape,gain,lead=0){
+// The room and the bowls of a tape in any audio context.
+function seat(ctx,tape,gain){
   const model=voiceOf(tape),hall=new Room(ctx,model)
   hall.volume(gain)
   const shape={...tape.shape,count:tape.events[0].length===10?tape.notes.length:0,model}
-  const voices=tape.notes.map((f,i)=>new Bronze(hall,f,i,shape))
+  return {hall,voices:tape.notes.map((f,i)=>new Bronze(hall,f,i,shape))}
+}
+function scheduleTape(ctx,tape,gain,lead=0){
+  const {hall,voices}=seat(ctx,tape,gain)
   for(const line of tape.events)perform(hall,voices,line,lead+line[0]/1000)
   for(const v of voices)v.stop(lead+tape.ms/1000-.28)
 }
-// After a context starts, its compressor holds the sound down for about a
-// fifth of a second. Let that pass in silence, then move the music back to
-// zero in place: half an hour of sound is too large for a second copy.
+// Seconds and Hz of an export. After a context starts, its compressor holds the
+// sound down for about a fifth of a second, `lead` lets that pass in silence.
+// A long tape is made in blocks. Each one starts `warm` earlier, enough for the
+// longest echo and then for the compressor to follow, spends the first `lock`
+// of it on bringing every wave to its place and shares `seam` with its
+// neighbour. `block` and `warm` are whole numbers of 128 samples, the step of
+// the audio engine, only then does the compressor count in the same steps.
+const studioTime={rate:32000,lead:.25,warm:4,lock:.5,block:30,seam:.02}
+// The whole tape in one buffer, the reference for the checks. For half an hour
+// that is half a gigabyte, so an export is made in blocks.
 async function renderTape(tape){
   const problem=tapeProblem(tape)
   if(problem)throw Error(problem)
-  const rate=32000,lead=.25,length=Math.ceil(tape.ms*rate/1000)
+  const {rate,lead}=studioTime,length=Math.ceil(tape.ms*rate/1000)
   const ctx=new OfflineAudioContext(2,length+lead*rate,rate)
   scheduleTape(ctx,tape,.72,lead)
   const audio=await ctx.startRendering()
   for(const ch of [0,1])audio.getChannelData(ch).copyWithin(0,lead*rate).fill(0,length)
   return audio
 }
-function wavFile(audio){
-  const size=audio.length*4,data=new DataView(new ArrayBuffer(44+size))
+
+// A voice cannot simply begin in the middle of a tape: singing keeps its phase
+// from the first touch, and a strike listens to what already sounds. So the
+// tape is played on paper from the start, by the very code of sound.js. A sheet
+// looks like an audio context but only writes down what its nodes are asked to
+// do. Any stretch of it can then be built from real nodes, with every voice at
+// its place in the wave and in the envelope.
+
+// Turns of a wave in a second. Chromium goes through its table of 4096 samples
+// in steps of single precision. The error is tiny, but without it a minute of
+// singing would be .001 of a turn away from the same minute in one piece.
+const turning=f=>Math.fround(Math.fround(f)*Math.fround(4096/studioTime.rate))*studioTime.rate/4096
+// An AudioParam on paper: its value at the moment `at`, where it is heading and
+// what is planned next.
+class Curve{
+  constructor(value){Object.assign(this,{value,at:-Infinity,to:value,tau:0,plans:[]})}
+  plan(step){
+    let i=this.plans.length
+    while(i&&this.plans[i-1].at>step.at)i--
+    this.plans.splice(i,0,step)
+  }
+  setValueAtTime(to,at){this.plan({at,to})}
+  linearRampToValueAtTime(to,at){this.plan({at,to,ramp:true})}
+  setTargetAtTime(to,at,tau){this.plan({at,to,tau})}
+  cancelScheduledValues(at){this.plans=this.plans.filter(p=>p.at<at)}
+  // Move on to a later moment. Returns the turns a wave of this frequency makes
+  // on the way, sample by sample.
+  pass(t){
+    let turns=0
+    while(t>this.at){
+      const [next]=this.plans,due=next?.at<=t,end=due?next.at:t,dt=end-this.at,from=this.value
+      if(next?.ramp){
+        this.value+=(next.to-from)*dt/(next.at-this.at)
+        turns+=(from+this.value)/2*dt
+      }else if(this.tau){
+        const {to,tau}=this,left=(from-to)*Math.exp(-dt/tau),step=1/studioTime.rate
+        this.value=to+left
+        turns+=turning(to)*dt+(from-to-left)*step/(1-Math.exp(-step/tau))
+      }else turns+=turning(from)*dt
+      this.at=end
+      if(!due)break
+      this.plans.shift()
+      this.to=next.to;this.tau=next.tau??0
+      if(!next.tau)this.value=next.to
+    }
+    return turns
+  }
+  draw(param,local){
+    param.value=this.value
+    if(!this.tau&&!this.plans.length)return
+    param.setValueAtTime(this.value,0)
+    if(this.tau)param.setTargetAtTime(this.to,0,this.tau)
+    for(const {at,to,tau,ramp} of this.plans){
+      if(ramp)param.linearRampToValueAtTime(to,local(at))
+      else if(tau)param.setTargetAtTime(to,local(at),tau)
+      else param.setValueAtTime(to,local(at))
+    }
+  }
+}
+class Sheet{
+  constructor(at){
+    Object.assign(this,{sampleRate:studioTime.rate,currentTime:at,startRendering:true,destination:{},sources:new Set()})
+    const kinds={Gain:['gain'],DynamicsCompressor:['threshold','knee','ratio','attack','release'],WaveShaper:[],Convolver:[],
+      Delay:['delayTime'],StereoPanner:['pan'],BiquadFilter:['frequency','Q'],BufferSource:[],Oscillator:['frequency']}
+    for(const [kind,params] of Object.entries(kinds))this['create'+kind]=()=>this.node(kind,params)
+  }
+  node(kind,params){
+    const node={kind,links:[],turns:0,until:Infinity,
+      connect(to){node.links.push(to);return to},
+      disconnect(){node.links=[]},
+      start:(at,from)=>{
+        Object.assign(node,{at,from})
+        if(node.frequency)node.frequency.at=at
+        this.sources.add(node)
+      },
+      stop(at){node.until=at},
+      setPeriodicWave(wave){node.wave=wave}}
+    for(const name of params)node[name]=new Curve(name==='gain'?1:0)
+    return node
+  }
+  createBuffer(numberOfChannels,length,sampleRate){return new AudioBuffer({numberOfChannels,length,sampleRate})}
+  createPeriodicWave(...wave){return wave}
+  // Let go of everything that is silent from this moment on.
+  forget(t){
+    for(const source of this.sources)if(source.until<=Math.max(t,source.at)){
+      this.sources.delete(source);source.onended?.()
+    }
+  }
+  // Real sound of `length` samples from the moment `from`.
+  async render(from,length){
+    this.forget(from)
+    const {rate,lock}=studioTime,ctx=new OfflineAudioContext(2,length,rate),made=new Map([[this.destination,ctx.destination]])
+    const local=(t,shift=hair)=>Math.max(0,t-from+shift)
+    const build=node=>{
+      if(made.has(node))return made.get(node)
+      const real=ctx['create'+node.kind]()
+      made.set(node,real)
+      for(const key of ['type','loop','normalize','curve','buffer'])if(key in node)real[key]=node[key]
+      for(const [name,curve] of Object.entries(node))if(curve instanceof Curve){curve.pass(from);curve.draw(real[name],local)}
+      if(node.wave)real.setPeriodicWave(ctx.createPeriodicWave(...node.wave,{disableNormalization:true}))
+      for(const next of node.links)real.connect(build(next))
+      return real
+    }
+    for(const source of this.sources){
+      const {kind,at,until,frequency}=source
+      if(at<from){
+        // A knock is over before anything of this stretch is kept.
+        if(kind!=='Oscillator')continue
+        source.turns=(source.turns+frequency.pass(from))%1
+      }
+      const real=build(source)
+      if(at<from&&source.turns){
+        // Catch up with the wave, before anything of this stretch is kept.
+        const push=ctx.createConstantSource()
+        push.offset.value=(source.turns-Math.round(source.turns))/lock
+        push.connect(real.frequency);push.start(0);push.stop(lock)
+      }
+      if(source.from===undefined)real.start(local(at,-hair))
+      else real.start(local(at,-hair),source.from)
+      if(until<Infinity)real.stop(local(until))
+    }
+    return ctx.startRendering()
+  }
+}
+// A tape that is played on paper up to a moment, in seconds from its start.
+class Rehearsal{
+  constructor(tape){
+    this.tape=tape;this.next=0
+    this.sheet=new Sheet(-studioTime.warm)
+    Object.assign(this,seat(this.sheet,tape,.72))
+  }
+  play(until){
+    const {tape:{events,ms},sheet,hall,voices}=this,{lead}=studioTime,ending=ms/1000-.28
+    if(this.next>events.length)return
+    // The end damps also what the last lines have begun.
+    if(until>=ending)until=Infinity
+    for(;events[this.next]?.[0]/1000<=until;this.next++)perform(hall,voices,events[this.next],lead+events[this.next][0]/1000)
+    if(until===Infinity){
+      for(const v of voices)v.stop(lead+ending)
+      this.next++
+    }
+  }
+}
+// The music piece by piece: {at,count,sound:[left,right]} in samples. `sound`
+// goes on for a moment after `count`, for a player that has to interpolate.
+async function*renderBlocks(tape){
+  const problem=tapeProblem(tape)
+  if(problem)throw Error(problem)
+  const {rate,lead,warm,block,seam}=studioTime,size=block*rate,blend=seam*rate,before=(warm+lead)*rate
+  const total=Math.ceil(tape.ms*rate/1000),rehearsal=new Rehearsal(tape)
+  let tail
+  for(let at=0;at<total;at+=size){
+    const count=Math.min(size,total-at),length=Math.min(size+blend,total-at)
+    rehearsal.play((at+length)/rate)
+    const audio=await rehearsal.sheet.render(at/rate-warm,before+length)
+    const sound=[0,1].map(ch=>audio.getChannelData(ch).subarray(before))
+    // Both neighbours agree here. In Firefox a wave drifts a little in half a
+    // minute, the seam hides that.
+    tail?.forEach((last,ch)=>last.forEach((v,i)=>{sound[ch][i]=v+(sound[ch][i]-v)*i/last.length}))
+    tail=sound.map(ear=>ear.slice(count))
+    yield {at,count,sound}
+  }
+}
+function wavHead(length,rate){
+  const size=length*4,data=new DataView(new ArrayBuffer(44))
   const ascii=(offset,s)=>[...s].forEach((c,j)=>data.setUint8(offset+j,c.charCodeAt(0)))
   const u32=(offset,n)=>data.setUint32(offset,n,true)
   ascii(0,'RIFF');u32(4,36+size);ascii(8,'WAVEfmt ');u32(16,16);u32(20,0x20001)
-  u32(24,audio.sampleRate);u32(28,audio.sampleRate*4);u32(32,0x100004);ascii(36,'data');u32(40,size)
-  for(let ch=0;ch<2;ch++){
-    const samples=audio.getChannelData(ch)
-    for(let i=0;i<samples.length;i++)data.setInt16(44+i*4+ch*2,Math.round(Math.max(-1,Math.min(1,samples[i]))*32767),true)
+  u32(24,rate);u32(28,rate*4);u32(32,0x100004);ascii(36,'data');u32(40,size)
+  return data.buffer
+}
+// Left and right in turn. A loud sample is clamped, it must not wrap around.
+function pcm([left,right],count=left.length){
+  const data=new Int16Array(2*count)
+  for(const [ch,samples] of [left,right].entries())for(let i=0;i<count;i++)
+    data[2*i+ch]=Math.round(Math.max(-1,Math.min(1,samples[i]))*32767)
+  return data
+}
+// Every block becomes a small blob at once. The browser keeps blobs outside the
+// memory of the page, so half an hour needs no more of it than half a minute.
+async function wavFile(tape,tell){
+  const {rate}=studioTime,total=Math.ceil(tape.ms*rate/1000),parts=[wavHead(total,rate)]
+  for await(const {at,count,sound} of renderBlocks(tape)){
+    parts.push(new Blob([pcm(sound,count)]))
+    tell?.((at+count)/total)
   }
-  return new Blob([data.buffer],{type:'audio/wav'})
+  return new Blob(parts,{type:'audio/wav'})
 }
 function download(blob,name){
   const a=document.createElement('a')
   a.href=URL.createObjectURL(blob);a.download=name;a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
+
+// A tape in the address of a page. Its lines are written column by column, each
+// number as the step from the last one of the same bowl, then compressed. The
+// mark tells it from the older links, which are plain JSON and still work.
+const linkMark='z1.'
+const decimals=column=>[1,10,100,1e3,1e4,1e5,1e6].find(k=>column.every(v=>Math.round(v*k)/k===v))
+function packTape(tape){
+  const {events,...head}=tape,width=events[0].length,bytes=[]
+  const scales=Array.from({length:width},(_,c)=>decimals(events.map(e=>e[c])))
+  // Numbers that do not fit, or lines of different kinds, stay as they are.
+  const plain=!scales.every(Boolean)||events.some(e=>e.length!==width)
+  const text=new TextEncoder().encode(JSON.stringify(plain?tape:{...head,scales,count:events.length}))
+  // Small numbers take one byte, the sign goes into the lowest bit.
+  const write=n=>{
+    for(n=n<0?-2*n-1:2*n;n>127;n=Math.floor(n/128))bytes.push(n%128+128)
+    bytes.push(n)
+  }
+  write(text.length);bytes.push(...text)
+  if(!plain)for(const [c,k] of scales.entries()){
+    const last=[0,0,0]
+    for(const e of events){
+      const row=c<2?0:e[1],n=Math.round(e[c]*k)
+      write(n-last[row]);last[row]=n
+    }
+  }
+  return Uint8Array.from(bytes)
+}
+function unpackTape(bytes){
+  let at=0
+  const read=()=>{
+    let n=0,k=1,byte
+    do{
+      if(at>=bytes.length)throw Error('The link is cut')
+      byte=bytes[at++];n+=byte%128*k;k*=128
+    }while(byte>127)
+    return n%2?-(n+1)/2:n/2
+  }
+  const length=read(),{scales,count,...tape}=JSON.parse(new TextDecoder().decode(bytes.subarray(at,at+=length)))
+  if(!scales)return tape
+  if(!(count<=36000))throw Error('Too many lines')
+  tape.events=Array.from({length:count},()=>[])
+  for(const [c,k] of scales.entries()){
+    const last=[0,0,0]
+    for(const e of tape.events)e.push((last[c<2?0:e[1]]+=read())/k)
+  }
+  return tape
+}
+const throughStream=async(data,stream)=>new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(stream)).arrayBuffer())
+// What follows «#music=».
+async function writeLink(tape){
+  if(!globalThis.CompressionStream)return encodeURIComponent(JSON.stringify(tape))
+  const bytes=await throughStream(packTape(tape),new CompressionStream('deflate-raw'))
+  return linkMark+btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
+}
+async function readLink(text){
+  const bytes=Uint8Array.from(atob(text.slice(linkMark.length).replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+  return unpackTape(await throughStream(bytes,new DecompressionStream('deflate-raw')))
+}
+
+// The bowls of a postcard from above, one picture. Every bowl is given as
+// BowlState.read tells it. The bronze breathes with the beats of the sound, the
+// rings on the water bend towards the crests that stand still or run around.
+// `drift` moves the rings outwards. Without motion the water stays flat.
+function drawBowls(g,width,height,bowls,drift){
+  const cell=width/bowls.length,R=Math.min(cell,height)*.4
+  g.clearRect(0,0,width,height)
+  for(const [i,{level=0,antinode=0,contrast=0}] of bowls.entries()){
+    const e=Math.min(1,level),disc=(r,fill)=>{g.beginPath();g.arc(0,0,r,0,2*Math.PI);g.fillStyle=fill;g.fill()}
+    const shade=(r0,r1,...stops)=>{
+      const s=g.createRadialGradient(0,0,r0,0,0,r1)
+      stops.forEach((c,k)=>s.addColorStop(k/(stops.length-1),c))
+      return s
+    }
+    g.save();g.translate(cell*(i+.5),height/2)
+    disc(1.24*R,shade(.9*R,1.24*R,`rgba(255,214,140,${.1+.4*e})`,'rgba(255,214,140,0)'))
+    disc(R,shade(.8*R,R,'#5c3513','#d49946','#ffe6a4','#7a4a1e'))
+    g.globalAlpha=.55*(1-e);disc(R,'#2a1608');g.globalAlpha=1
+    disc(.86*R,shade(0,.86*R,'#2b5474','#12304c','#0a1a30'))
+    g.lineWidth=Math.max(1,R*.011)
+    for(let k=0;k<9;k++){
+      const v=(k/9+drift)%1
+      g.beginPath()
+      for(let j=0;j<=90;j++){
+        const a=j*Math.PI/45,bend=e*(contrast*Math.cos(4*(a-antinode))+(1-contrast)*.3)
+        const r=.84*R*v*(1+.09*bend*Math.cos(2*Math.PI*(1.4*v-6*drift)))
+        g.lineTo(r*Math.cos(a),r*Math.sin(a))
+      }
+      g.strokeStyle=`rgba(255,234,199,${(.07+.6*e)*v*Math.min(1,8*(1-v))})`;g.stroke()
+    }
+    g.restore()
+  }
+}
+// The player of a postcard. The music is made in blocks while it plays. A second
+// tape on paper keeps step with what is heard and tells the picture what to do.
+function playCard(tape){
+  const [btn,slider,canvas,time]=['button','input','canvas','time'].map(name=>document.querySelector(name))
+  const calm=matchMedia('(prefers-reduced-motion: reduce)'),g=canvas.getContext('2d'),{rate,seam,lead}=studioTime
+  const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'),whole=clock(tape.ms/1000)
+  let ctx,gain,frame,show=null,drift=0,last=0
+  function draw(now=performance.now()){
+    let bowls=tape.notes.map(()=>({}))
+    if(show){
+      const {base,paper}=show,t=base==null?-1:ctx.currentTime-base-(ctx.outputLatency||ctx.baseLatency||0)
+      paper.play(t);paper.sheet.forget(lead+t)
+      if(!calm.matches)bowls=paper.voices.map(v=>v.state.read(lead+t))
+      time.textContent=clock(Math.min(Math.max(0,t),tape.ms/1000))+' / '+whole
+      cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)
+    }
+    // The rings run while the bowls sound and rest where they are in silence.
+    const loud=Math.max(...bowls.map(b=>b.peak??0))
+    drift=(drift+Math.min(100,now-last)*.00012*Math.min(1,8*loud))%1;last=now
+    const size=canvas.getBoundingClientRect(),k=devicePixelRatio||1,w=Math.round(size.width*k),h=Math.round(size.height*k)
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+    drawBowls(g,w,h,bowls,drift)
+  }
+  function stop(label){
+    if(show){
+      const {out,sources}=show
+      out.gain.setTargetAtTime(0,ctx.currentTime,.02)
+      for(const s of sources)s.stop(ctx.currentTime+.15)
+      setTimeout(()=>out.disconnect(),300)
+    }
+    show=null;btn.textContent=label;time.textContent=whole;draw()
+  }
+  btn.onclick=async()=>{
+    if(show){stop('Слушать');return}
+    let mine
+    btn.textContent='Готовлю…'
+    try{
+      ctx??=new AudioContext();ctx.resume()
+      const out=ctx.createGain()
+      out.connect(gain??=ctx.createGain()).connect(ctx.destination)
+      gain.gain.value=slider.value/100
+      mine=show={out,base:null,paper:new Rehearsal(tape),sources:[]}
+      draw()
+      let before
+      for await(const {at,count,sound} of renderBlocks(tape)){
+        if(show!==mine)return
+        const source=ctx.createBufferSource(),fade=ctx.createGain(),length=sound[0].length
+        source.buffer=ctx.createBuffer(2,length,rate)
+        sound.forEach((ear,ch)=>source.buffer.copyToChannel(ear,ch))
+        source.connect(fade).connect(out)
+        // A device slower than the music makes a pause between two blocks.
+        mine.base=Math.max(mine.base??0,ctx.currentTime+.08-at/rate)
+        const start=mine.base+at/rate
+        if(before){
+          fade.gain.setValueAtTime(0,start);fade.gain.linearRampToValueAtTime(1,start+seam)
+          before.gain.setValueAtTime(1,start);before.gain.linearRampToValueAtTime(0,start+seam)
+        }
+        before=fade
+        source.start(start);mine.sources=[...mine.sources.slice(-1),source]
+        if(at+count<tape.ms*rate/1000)source.onended=()=>fade.disconnect()
+        else source.onended=()=>{if(show===mine)stop('Ещё раз')}
+        btn.textContent='Тишина'
+        while(show===mine&&start+count/rate-ctx.currentTime>22)await new Promise(r=>setTimeout(r,500))
+      }
+    }catch{if(show===mine||!mine)stop('Повторить')}
+  }
+  slider.oninput=()=>gain?.gain.setTargetAtTime(slider.value/100,ctx.currentTime,.02)
+  time.textContent=whole
+  window.addEventListener('resize',()=>{if(!show)draw()})
+  calm.addEventListener?.('change',()=>{if(!show)draw()})
+  draw()
+}
 function postcard(tape){
   const problem=tapeProblem(tape)
   if(problem)throw Error(problem)
   const title=String(tape.name).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-  const data=JSON.stringify(tape).replaceAll('<','\\u003c')
-  const js='const '+Object.entries({spectra,colors,richer,waterShift,mallets,palming,usualAngle,timing,hush60,wettest,airs}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
+  const data=JSON.stringify(tape).replaceAll('<','\\u003c'),n=tape.notes.length
+  const js='const '+Object.entries({spectra,colors,richer,waterShift,mallets,palming,usualAngle,timing,hush60,hair,wettest,airs,studioTime}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
     [doublet,ladderOf,richPartials,partials,ringTime,strikeOf,planHit,planBlow,planSong,planRub,planStroke,
-      current,envelope,damping,BowlState,airOf,Room,Bronze,perform,tapeProblem,validEvents,scheduleTape,renderTape].join('\n')+
-    '\nconst '+Object.entries({tuned,colorOf,dampingOf,axisOf,palmRate,quarter,voiceOf}).map(([name,f])=>name+'='+f).join()
+      current,envelope,damping,BowlState,airOf,Room,Bronze,perform,tapeProblem,validEvents,
+      seat,Curve,Sheet,Rehearsal,renderBlocks,drawBowls,playCard].join('\n')+
+    '\nconst '+Object.entries({tuned,colorOf,dampingOf,axisOf,palmRate,quarter,voiceOf,turning}).map(([name,f])=>name+'='+f).join()
   return new Blob([`<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>body{background:radial-gradient(ellipse at 50% 30%,#274565,#081326 75%);color:#ffdfaa;min-height:100vh;margin:0;display:grid;place-content:center;text-align:center;font:17px Georgia}h1{font-weight:400;overflow-wrap:anywhere;max-width:85vw}button{width:160px;height:160px;margin:2rem auto;border-radius:50%;background:radial-gradient(#69401c,#d49946 62%,#72451c 66%,#ffe28c 69%,transparent 70%);box-shadow:0 0 0 12px #ffde9a15,0 0 0 13px #ffde9a77;border:0;color:white;font:18px Georgia;cursor:pointer}input{margin:auto;accent-color:#ffdfaa}</style>
-Поющие чаши<h1>${title}</h1><button id="btn">Слушать</button><input type="range" aria-label="Громкость" min="0" max="100" value="60">
+<style>body{background:radial-gradient(ellipse at 50% 30%,#274565,#081326 75%) fixed;color:#ffdfaa;min-height:100vh;margin:0;display:grid;place-content:center;justify-items:center;text-align:center;font:17px Georgia,serif}h1{font-weight:400;overflow-wrap:anywhere;max-width:85vw;margin:.4em 0 0}canvas{display:block;width:min(${n>1?94:78}vw,${n*290}px,${n*56}vh);aspect-ratio:${n}}button{min-width:150px;min-height:48px;padding:0 26px;border-radius:24px;background:#ffde9a1c;border:1px solid #ffde9a88;color:#fff3da;font:18px Georgia,serif;cursor:pointer}button:focus-visible{outline:2px solid #ffdfaa;outline-offset:3px}input{margin:22px 0 8px;width:170px;accent-color:#ffdfaa}time{font-size:14px;font-variant-numeric:tabular-nums;color:#e8d3aecc}</style>
+Поющие чаши<h1>${title}</h1><canvas aria-hidden="true"></canvas><button>Слушать</button><input type="range" aria-label="Громкость" min="0" max="100" value="60"><time></time>
 <script>${js}
-const btn=document.querySelector('button'),slider=document.querySelector('input')
-let ctx,buff,src,gain
-btn.onclick=async()=>{
-  if(src){src.stop();return}
-  btn.disabled=true;btn.textContent='Готовлю…'
-  try{
-    ctx??=new AudioContext();await ctx.resume()
-    buff??=await renderTape(${data})
-    gain=ctx.createGain();gain.gain.value=+slider.value/100
-    slider.oninput=()=>gain.gain.setTargetAtTime(+slider.value/100,ctx.currentTime,.02)
-    src=ctx.createBufferSource();src.buffer=buff;src.connect(gain).connect(ctx.destination)
-    src.onended=()=>{gain.disconnect();src=null;btn.textContent='Ещё раз'}
-    src.start();btn.textContent='Тишина'
-  }catch{btn.textContent='Повторить'}
-  btn.disabled=false
-}
+playCard(${data})
 <\/script></html>`],{type:'text/html;charset=utf-8'})
+}
+</script><script>// Saved recordings and bowls. They live in IndexedDB, one row each, so two open
+// tabs never write over each other. Where IndexedDB is missing or refuses to
+// open, as on some file:// pages, the same rows stay in localStorage. Nothing
+// here asks for a permission.
+const shelfKey='bowls2.tracks'
+const newestFirst=(a,b)=>b.added-a.added
+// A short fingerprint of a text, 53 bits.
+function printOf(text){
+  let a=0xdeadbeef,b=0x41c6ce57
+  for(let i=0;i<text.length;i++){
+    const c=text.charCodeAt(i)
+    a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)
+  }
+  a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909)
+  b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909)
+  return (4294967296*(2097151&b)+(a>>>0)).toString(36)
+}
+const newId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)
+// Older versions kept a plain list, the newest first. Every tab gives its rows
+// the same names, so they can be carried over only once.
+function named(list){
+  const seen={}
+  return (Array.isArray(list)?list:[]).filter(t=>t&&Array.isArray(t.notes)).map((t,i)=>{
+    if(t.id)return t
+    const id='old-'+printOf(JSON.stringify(t)),n=seen[id]=(seen[id]??0)+1
+    return {...t,id:n>1?id+'-'+n:id,added:-i}
+  })
+}
+// A change names a row and tells what becomes of it: `make` receives the row as
+// it is at that moment, or nothing, and returns the new one, or nothing.
+function changed(list,edits){
+  const rows=new Map(list.map(t=>[t.id,t]))
+  for(const {id,make} of edits){
+    const next=make(rows.get(id))
+    if(next)rows.set(id,next)
+    else rows.delete(id)
+  }
+  return [...rows.values()].sort(newestFirst)
+}
+
+class SimpleShelf{
+  constructor(disk){this.disk=disk}
+  all(){
+    try{return named(JSON.parse(this.disk.getItem(shelfKey))).sort(newestFirst)}
+    catch{return []}
+  }
+  // Read again just before writing: another tab may have added a row.
+  change(edits){this.disk.setItem(shelfKey,JSON.stringify(changed(this.all(),edits)))}
+  again(){throw Error('There is no other shelf')}
+}
+
+const asked=request=>new Promise((ok,fail)=>{
+  request.onsuccess=()=>ok(request.result);request.onerror=()=>fail(request.error)
+})
+const finished=tx=>new Promise((ok,fail)=>{
+  tx.oncomplete=()=>ok();tx.onabort=tx.onerror=()=>fail(tx.error??Error('aborted'))
+})
+class DeepShelf{
+  static async open(factory){
+    const request=factory.open('bowls2',1),shelf=Object.assign(new DeepShelf(),{factory})
+    request.onupgradeneeded=()=>{
+      request.result.createObjectStore('tracks',{keyPath:'id'})
+      request.result.createObjectStore('carried',{keyPath:'id'})
+    }
+    // Some browsers never answer. The simple shelf is better than none.
+    let timer
+    const late=new Promise((_,fail)=>{timer=setTimeout(()=>fail(Error('IndexedDB is silent')),4000)})
+    try{shelf.db=await Promise.race([asked(request),late])}
+    finally{clearTimeout(timer)}
+    // Let a newer version in another tab change the tables.
+    shelf.db.onversionchange=()=>shelf.db.close()
+    return shelf
+  }
+  // A long sleep or a cleaning of the browser can break the connection.
+  again(){
+    this.db.close()
+    return DeepShelf.open(this.factory)
+  }
+  // Bring the rows of localStorage here, each of them once. The list itself
+  // stays where it was. A row deleted here later does not come back, and rows
+  // saved while IndexedDB was out of order still find their way. Returns those
+  // for which there was no room.
+  async carry(rows){
+    if(!rows.length)return []
+    const fresh=[]
+    const tx=this.db.transaction(['tracks','carried'],'readwrite'),done=finished(tx)
+    const tracks=tx.objectStore('tracks'),carried=tx.objectStore('carried')
+    for(const row of rows)carried.get(row.id).onsuccess=e=>{
+      if(e.target.result)return
+      fresh.push(row);carried.put({id:row.id});tracks.put(row)
+    }
+    return done.then(()=>[],()=>fresh)
+  }
+  async all(){
+    return (await asked(this.db.transaction('tracks').objectStore('tracks').getAll())).sort(newestFirst)
+  }
+  change(edits){
+    const tx=this.db.transaction('tracks','readwrite'),done=finished(tx),tracks=tx.objectStore('tracks')
+    for(const {id,make} of edits)tracks.get(id).onsuccess=e=>{
+      const next=make(e.target.result)
+      if(next)tracks.put(next)
+      else tracks.delete(id)
+    }
+    return done
+  }
+}
+
+// The list as this tab sees it. A change shows at once. If the device refuses
+// to keep it, it stays valid until the tab is closed. `tell` receives the list,
+// and whether the news came from outside.
+class Store{
+  constructor(tell){
+    this.tell=tell;this.list=[];this.stored=[];this.loose=[]
+    // Even to look at them can be forbidden.
+    let disk,factory
+    try{disk=globalThis.localStorage}catch{}
+    try{factory=globalThis.indexedDB}catch{}
+    const simple=new SimpleShelf(disk)
+    const settle=(shelf,rows)=>{this.shelf=shelf;this.stored=rows;this.show(true)}
+    this.ready=Promise.resolve()
+    if(factory)this.ready=DeepShelf.open(factory).then(async shelf=>{
+      const left=await shelf.carry(simple.all())
+      this.loose.push(...left.map(row=>({id:row.id,make:old=>old??row})))
+      settle(shelf,await shelf.all())
+    }).catch(()=>settle(simple,simple.all()))
+    else settle(simple,simple.all())
+    try{
+      this.channel=new BroadcastChannel('bowls2')
+      this.channel.onmessage=()=>this.refresh()
+    }catch{}
+    globalThis.window?.addEventListener('storage',e=>{if(e.key===shelfKey||e.key===null)this.refresh()})
+  }
+  show(outside=false){
+    // Until IndexedDB has opened there is nothing to show but new changes.
+    this.list=changed(this.stored,this.loose)
+    this.tell(this.list,outside)
+  }
+  async refresh(){
+    await this.ready
+    try{this.stored=await this.shelf.all()}catch{return}
+    this.show(true)
+  }
+  // Returns whether the device keeps the change.
+  async change(...edits){
+    this.loose.push(...edits);this.show()
+    await this.ready
+    try{
+      try{await this.shelf.change(edits)}
+      catch{
+        this.shelf=await this.shelf.again()
+        await this.shelf.change(edits)
+      }
+    }catch{return false}
+    this.loose=this.loose.filter(e=>!edits.includes(e))
+    this.stored=changed(this.stored,edits)
+    this.channel?.postMessage('changed')
+    return true
+  }
+  save(track){
+    const row={...track,id:newId(),added:Math.max(Date.now(),1+(this.list[0]?.added??0))}
+    return this.change({id:row.id,make:()=>row})
+  }
+  // A row that another tab has deleted meanwhile stays deleted.
+  rename({id},name){return this.change({id,make:row=>row&&{...row,name}})}
+  remove({id}){return this.change({id,make:()=>null})}
+  bring(rows){return this.change(...rows.map(row=>({id:row.id,make:old=>old??row})))}
+}
+
+// What a recording or a set of bowls consists of, without its place on the
+// shelf and without anything unknown.
+const habits=['place','amount','tool','cinema','daytime','motion','height']
+function contentOf(t){
+  const name=String(t.name??'').slice(0,52)||'Без названия',{notes}=t
+  if(t.events){
+    const {rich,pulse}=t.shape??{}
+    return {name,...t.model===undefined?{}:{model:t.model},notes,shape:{rich,pulse},ms:t.ms,events:t.events}
+  }
+  return {name,notes,locked:notes.map((_,i)=>!!t.locked?.[i]),
+    space:Object.fromEntries(habits.filter(k=>t.space?.[k]!==undefined).map(k=>[k,t.space[k]]))}
+}
+// The same music under another name is the same.
+const musicOf=t=>printOf(JSON.stringify({...contentOf(t),name:''}))
+function trackProblem(t){
+  if(t?.events)return tapeProblem(t)
+  const fine=t&&Array.isArray(t.notes)&&[1,2,3].includes(t.notes.length)&&t.notes.every(f=>Number.isFinite(f)&&f>=60&&f<=1100)
+  return fine?'':'Чаши повреждены'
+}
+
+// Everything the player has made, in one file.
+const archiveFormat='singing-bowls.archive',archiveVersion=1
+function writeArchive({tracks,ear,ratings}){
+  return JSON.stringify({format:archiveFormat,version:archiveVersion,saved:new Date().toISOString(),ear,ratings,
+    tracks:tracks.map(t=>({id:t.id,added:t.added,...contentOf(t)}))})
+}
+// Join a file with what is already here. Returns the new rows, the settings
+// after joining and the words for the player, or a problem in words.
+function readArchive(text,{tracks,ear,ratings}){
+  let file
+  try{file=JSON.parse(text)}catch{}
+  if(file?.format!==archiveFormat||!Number.isInteger(file.version)||!Array.isArray(file.tracks))return {problem:'Это не архив «Поющих чаш»'}
+  if(file.version>archiveVersion)return {problem:'Архив сделан в более новой версии. Обновите «Поющие чаши», чтобы его открыть'}
+  const ids=new Set(tracks.map(t=>t.id)),music=new Set(tracks.map(musicOf)),rows=[]
+  let known=0,broken=0,newer=0
+  for(const t of file.tracks){
+    const problem=trackProblem(t)
+    if(problem){
+      if(/новой версии/.test(problem))newer++
+      else broken++
+      continue
+    }
+    const id=typeof t.id==='string'&&t.id&&t.id.length<80?t.id:newId()
+    if(ids.has(id)||music.has(musicOf(t))){known++;continue}
+    // Two rows of the file with the same music were two rows on its shelf.
+    ids.add(id)
+    rows.push({...contentOf(t),id,added:Number.isFinite(t.added)?t.added:Date.now()})
+  }
+  // The ear that has already chosen here is right. Of two counts of the same
+  // practice the longer one stays: adding them up would count twice.
+  const chosen=list=>Array.isArray(list)&&list.length===5&&list.every(v=>[-1,0,1].includes(v))&&list.some(Boolean)
+  const takesEar=!chosen(ear)&&chosen(file.ear),merged={...ratings}
+  let takesRatings=0
+  for(const [id,r] of Object.entries(file.ratings??{})){
+    const counts=Object.fromEntries(['attempts','success','liked','relaxed','total'].filter(k=>Number.isInteger(r?.[k])&&r[k]>=0).map(k=>[k,r[k]]))
+    const size=x=>(x?.attempts??0)+(x?.total??0)
+    if(!/^\d$/.test(id)||size(counts)<=size(merged[id]))continue
+    merged[id]={liked:0,...counts};takesRatings++
+  }
+  const report=[rows.length?'Добавлено: '+rows.length:'Новых записей нет']
+  if(known)report.push('Уже были здесь: '+known)
+  if(broken)report.push('Повреждены: '+broken)
+  if(newer)report.push('Из более новой версии: '+newer)
+  if(takesEar)report.push('Восстановлен «Подбор на слух»')
+  if(takesRatings)report.push('Восстановлены оценки практик')
+  return {rows,ear:takesEar?file.ear:ear,ratings:merged,takesEar,takesRatings,report:report.join('. ')}
 }
 </script><script>'use strict'
 const guide=document.querySelector('.guide'),originalGuide=guide.innerHTML
@@ -5833,7 +6389,7 @@ function save(key,data){
   catch{return false}
 }
 const neutral=[0,0,0,0,0]
-let prefs=load('ear',neutral),tracks=load('tracks',[]),ratings=load('ratings',{})
+let prefs=load('ear',neutral),tracks=[],ratings=load('ratings',{})
 let mode='play',practice=null,manual=null,continuing=false
 let recording=null,playing=null,testing=null
 let phrase=[],answer=null,respondAt=Infinity,yielded=false,dimTimer
@@ -6104,10 +6660,10 @@ function saveSetup(){
   const name=['','Одна чаша','Две чаши','Три чаши'][notes.length]
   return saveTrack({name,notes,locked,space:{...settings}})
 }
-$('saveSetup').onclick=()=>{
-  const ok=saveSetup()
+$('saveSetup').onclick=async()=>{
+  const saving=saveSetup()
   $('bowls').close()
-  notice(ok?'Чаши добавлены в «Сохранённое»':'Не удалось сохранить чаши на устройстве')
+  notice(await saving?'Чаши добавлены в «Сохранённое»':'Не удалось сохранить чаши на устройстве')
 }
 $('presence').onclick=()=>startPiece(4)
 // Two boxes about a finished practice. The answers stay in this browser.
@@ -6117,6 +6673,8 @@ function askRating(id,parent,done){
     box.type='checkbox';el('span',text,label);return box
   })
   return button('Запомнить',()=>{
+    // Another tab may have counted meanwhile.
+    ratings=load('ratings',ratings)
     const stats=ratings[id]??={liked:0}
     stats.attempts=(stats.attempts||0)+1
     stats.success=(stats.success||0)+Number(answers.at(-1).checked)
@@ -6231,16 +6789,16 @@ function pausePiece(){
 }
 $('pause').onclick=pausePiece
 $('finish').onclick=()=>endPiece()
-function saveHeard(s){
+async function saveHeard(s){
   const t=s.tape
   if(!t.events.some(e=>e[2]!==2))return 'Сначала дайте чашам прозвучать'
   if(t.savedLength===t.events.length)return 'Уже сохранено. Откройте меню → «Сохранённое»'
   const track={name:pieces[s.id][0],model:t.model,notes:t.notes,shape:t.shape,events:t.events.slice(),ms:tapeLength(t.events)}
   if(!validTape(track))return 'Не удалось собрать запись'
   t.savedLength=t.events.length
-  return saveTrack(track)?'Запись в меню → «Сохранённое»':'Память заполнена. Скачайте запись из меню до закрытия вкладки'
+  return await saveTrack(track)?'Запись в меню → «Сохранённое»':'Память заполнена. Скачайте запись из меню до закрытия вкладки'
 }
-$('savePiece').onclick=()=>{if(practice)notice(saveHeard(practice))}
+$('savePiece').onclick=async()=>{if(practice)notice(await saveHeard(practice))}
 // The clock has run out by itself.
 function finishPiece(){
   const s=practice
@@ -6269,10 +6827,10 @@ function endPiece(){
   button(s.short?'Слушать целиком':'Ещё раз',()=>{panel.close();startPiece(s.id,false,s.custom)},buttons,'primary')
   if(s.id!==4)button('Другая практика',choosePiece,buttons)
   if(s.tape.events.some(e=>e[2]!==2)&&s.tape.savedLength!==s.tape.events.length){
-    const saveButton=button('Сохранить запись',()=>{
-      const result=saveHeard(s)
+    const saveButton=button('Сохранить запись',async()=>{
+      const saving=saveHeard(s)
       saveButton.remove()
-      el('p',result,buttons,'sub')
+      el('p',await saving,buttons,'sub')
     },buttons)
   }
   if(s.short){
@@ -6416,11 +6974,16 @@ function capture(tape,elapsed,u,kind,a,b,angle=u.pose.target){
   tape.events.splice(place,0,[ms,u.i,kind,+values[u.i].toFixed(4),+a.toFixed(3),+b.toFixed(3),
     +wrapAngle(angle).toFixed(4),settings.amount,settings.tool,settings.place])
 }
-function saveTrack(t){
-  tracks.unshift(t)
-  return save('tracks',tracks)
-}
-function endTape(open){
+// The list changes at once. The promise tells whether the device keeps it.
+const store=new Store((list,outside)=>{
+  tracks=list
+  // Another tab has saved or deleted something while the list is on the screen.
+  if(!outside||!panel.open||$('panelTitle').textContent!==libraryTitle)return
+  const at=panel.scrollTop
+  openLibrary();panel.scrollTop=at
+})
+const saveTrack=t=>store.save(t)
+async function endTape(open){
   const t=recording
   if(!t)return
   for(const u of units)u.lift()
@@ -6430,8 +6993,9 @@ function endTape(open){
   const tape={name:'Импровизация '+new Date().toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}),
     model:t.model,events:t.events,shape:t.shape,notes:t.notes,
     ms:tapeLength(t.events,(soundTime()-t.start)*1000)}
-  const ok=saveTrack(tape)
+  const saving=saveTrack(tape)
   if(open){hush();openLibrary()}
+  const ok=await saving
   if(ok&&!open)notice('Запись завершена и добавлена в «Сохранённое»')
   if(!ok){
     if(open)el('p','Память браузера недоступна или заполнена. Скачайте запись перед закрытием.',content,'sub')
@@ -6506,15 +7070,16 @@ function applyScene([,,,,,,,amount,tool,place]){
   if(settings.tool!==tool)chooseTool(tool)
   if(settings.amount!==amount)setLevel(amount)
 }
+const libraryTitle='Сохранённое'
 function openLibrary(){
   if(recording){endTape(true);return}
   if(mode==='sessions')switchMode('play')
   if(playing)hush()
-  show('Сохранённое')
+  show(libraryTitle)
   const notes=getNotes()
-  button('Сохранить чаши · '+notes.map(hzText).join(' · ')+' Гц',()=>{
-    const ok=saveSetup();openLibrary()
-    if(!ok)el('p','Не удалось сохранить строй на устройстве')
+  button('Сохранить чаши · '+notes.map(hzText).join(' · ')+' Гц',async()=>{
+    const saving=saveSetup();openLibrary()
+    if(!await saving)el('p','Не удалось сохранить строй на устройстве')
   },content,'primary')
   if(!tracks.length)el('p','Здесь появятся ваши сочетания чаш и музыка. Нажмите ◉ рядом с громкостью, чтобы записать игру.')
   for(const track of tracks){
@@ -6534,46 +7099,77 @@ function openLibrary(){
       show('Название')
       const field=el('input','');field.type='text';field.maxLength=52;field.value=track.name
       const edit=row()
-      button('Сохранить',()=>{
-        track.name=field.value.trim()||track.name
-        const ok=save('tracks',tracks);openLibrary()
-        if(!ok)el('p','Изменения действуют только в этой вкладке')
+      button('Сохранить',async()=>{
+        const saving=store.rename(track,field.value.trim()||track.name);openLibrary()
+        if(!await saving)el('p','Изменения действуют только в этой вкладке')
       },edit,'primary')
       button('Назад',openLibrary,edit)
       const remove=button('Удалить',()=>{
         remove.textContent='Удалить навсегда?'
-        remove.onclick=()=>{tracks=tracks.filter(t=>t!==track);save('tracks',tracks);openLibrary()}
+        remove.onclick=async()=>{
+          const removing=store.remove(track);openLibrary()
+          if(!await removing)el('p','Не удалось удалить запись. После перезагрузки она появится снова')
+        }
       },edit)
     },bar)
   }
-  el('p','Хранится только в этом браузере. Для надёжности скачайте любимую запись.',content,'sub')
+  el('p','Хранится только в этом браузере. В архив войдут все записи и чаши, «Подбор на слух» и оценки практик.',content,'sub')
+  const bar=row()
+  button('Экспорт архива',()=>download(new Blob([writeArchive({tracks,ear:prefs,ratings})],{type:'application/json'}),
+    'singing-bowls-'+new Date().toISOString().slice(0,10)+'.json'),bar)
+  button('Импорт архива',()=>{
+    const field=document.createElement('input')
+    field.type='file';field.accept='.json,application/json'
+    field.onchange=async()=>{
+      const [file]=field.files
+      if(!file)return
+      const words=await bringArchive(await file.text())
+      openLibrary();content.prepend(el('p',words,content,'report'))
+    }
+    field.click()
+  },bar)
 }
 $('library').onclick=openLibrary
+// Returns what has come of it, in words.
+async function bringArchive(text){
+  ratings=load('ratings',ratings)
+  const found=readArchive(text,{tracks,ear:prefs,ratings})
+  if(found.problem)return found.problem
+  let kept=!found.rows.length||await store.bring(found.rows)
+  if(found.takesEar){prefs=found.ear;kept=save('ear',prefs)&&kept}
+  if(found.takesRatings){ratings=found.ratings;kept=save('ratings',ratings)&&kept}
+  return found.report+(kept?'':'. Память браузера недоступна или заполнена, всё это останется только до закрытия вкладки')
+}
 function share(track){
+  const tape=contentOf(track)
   show('Поделиться музыкой')
   el('p','Открытка открывается в браузере без интернета. В ней только эта пьеса и маленький проигрыватель. WAV можно отправить как обычный звук.')
   const bar=row()
-  button('Скачать открытку',()=>download(postcard(track),'bowls.html'),bar,'primary')
+  button('Скачать открытку',()=>download(postcard(tape),'bowls.html'),bar,'primary')
   const wav=button('Скачать WAV',async()=>{
     wav.disabled=true;wav.textContent='Готовлю звук…'
-    try{download(wavFile(await renderTape(track)),'bowls.wav')}
+    try{download(await wavFile(tape,part=>{wav.textContent='Готовлю звук… '+Math.round(100*part)+' %'}),'bowls.wav')}
     catch{el('p','Браузеру не удалось собрать WAV. Попробуйте скачать открытку.',bar)}
     finally{wav.textContent='Скачать WAV';wav.disabled=false}
   },bar)
-  if(/^https?:$/.test(location.protocol)){
-    const url=location.href.split('#')[0]+'#music='+encodeURIComponent(JSON.stringify(track))
+  if(/^https?:$/.test(location.protocol))writeLink(tape).then(text=>{
+    const url=location.href.split('#')[0]+'#music='+text
     if(url.length<=8000)button('Скопировать ссылку',async()=>{
       try{await navigator.clipboard.writeText(url);el('p','Ссылка скопирована',bar)}
       catch{const field=el('input','',bar);field.type='text';field.value=url;field.select()}
     },bar)
-  }
+  })
   button('К записям',openLibrary)
 }
 // A link can also be opened in a tab where the instrument already runs.
-function openLink(){
-  if(!location.hash.startsWith('#music=')||location.hash.length>8000)return
+async function openLink(){
+  const {hash}=location,text=hash.slice(7)
+  if(!hash.startsWith('#music=')||hash.length>8000)return
   try{
-    const t=JSON.parse(decodeURIComponent(location.hash.slice(7)))
+    const packed=text.startsWith(linkMark)
+    if(packed&&!globalThis.DecompressionStream){notice('Для этой ссылки нужен более новый браузер');return}
+    const t=packed?await readLink(text):JSON.parse(decodeURIComponent(text))
+    if(hash!==location.hash)return
     const problem=tapeProblem(t)
     if(problem){notice(problem);return}
     t.name=String(t.name||'Музыкальная открытка').slice(0,52)

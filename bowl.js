@@ -559,5 +559,10 @@ $('hush').onclick=hush
 $('help').onclick=()=>$('info').showModal()
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 if(!document.fullscreenEnabled)$('full').hidden=true
-if(window.ResizeObserver)new ResizeObserver(layout).observe(stage)
+// The words of a practice change the height of the footer, and the caption
+// of a single bowl stands right above it.
+if(window.ResizeObserver){
+  const sizes=new ResizeObserver(layout)
+  sizes.observe(stage);sizes.observe(document.querySelector('footer'))
+}
 else window.addEventListener('resize',layout)

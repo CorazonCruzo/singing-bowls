@@ -42,7 +42,7 @@ function save(key,data){
   catch{return false}
 }
 const neutral=[0,0,0,0,0]
-let prefs=load('ear',neutral),tracks=load('tracks',[]),ratings=load('ratings',{})
+let prefs=load('ear',neutral),tracks=[],ratings=load('ratings',{})
 let mode='play',practice=null,manual=null,continuing=false
 let recording=null,playing=null,testing=null
 let phrase=[],answer=null,respondAt=Infinity,yielded=false,dimTimer
@@ -313,10 +313,10 @@ function saveSetup(){
   const name=['','Одна чаша','Две чаши','Три чаши'][notes.length]
   return saveTrack({name,notes,locked,space:{...settings}})
 }
-$('saveSetup').onclick=()=>{
-  const ok=saveSetup()
+$('saveSetup').onclick=async()=>{
+  const saving=saveSetup()
   $('bowls').close()
-  notice(ok?'Чаши добавлены в «Сохранённое»':'Не удалось сохранить чаши на устройстве')
+  notice(await saving?'Чаши добавлены в «Сохранённое»':'Не удалось сохранить чаши на устройстве')
 }
 $('presence').onclick=()=>startPiece(4)
 // Two boxes about a finished practice. The answers stay in this browser.
@@ -326,6 +326,8 @@ function askRating(id,parent,done){
     box.type='checkbox';el('span',text,label);return box
   })
   return button('Запомнить',()=>{
+    // Another tab may have counted meanwhile.
+    ratings=load('ratings',ratings)
     const stats=ratings[id]??={liked:0}
     stats.attempts=(stats.attempts||0)+1
     stats.success=(stats.success||0)+Number(answers.at(-1).checked)
@@ -440,16 +442,16 @@ function pausePiece(){
 }
 $('pause').onclick=pausePiece
 $('finish').onclick=()=>endPiece()
-function saveHeard(s){
+async function saveHeard(s){
   const t=s.tape
   if(!t.events.some(e=>e[2]!==2))return 'Сначала дайте чашам прозвучать'
   if(t.savedLength===t.events.length)return 'Уже сохранено. Откройте меню → «Сохранённое»'
   const track={name:pieces[s.id][0],model:t.model,notes:t.notes,shape:t.shape,events:t.events.slice(),ms:tapeLength(t.events)}
   if(!validTape(track))return 'Не удалось собрать запись'
   t.savedLength=t.events.length
-  return saveTrack(track)?'Запись в меню → «Сохранённое»':'Память заполнена. Скачайте запись из меню до закрытия вкладки'
+  return await saveTrack(track)?'Запись в меню → «Сохранённое»':'Память заполнена. Скачайте запись из меню до закрытия вкладки'
 }
-$('savePiece').onclick=()=>{if(practice)notice(saveHeard(practice))}
+$('savePiece').onclick=async()=>{if(practice)notice(await saveHeard(practice))}
 // The clock has run out by itself.
 function finishPiece(){
   const s=practice
@@ -478,10 +480,10 @@ function endPiece(){
   button(s.short?'Слушать целиком':'Ещё раз',()=>{panel.close();startPiece(s.id,false,s.custom)},buttons,'primary')
   if(s.id!==4)button('Другая практика',choosePiece,buttons)
   if(s.tape.events.some(e=>e[2]!==2)&&s.tape.savedLength!==s.tape.events.length){
-    const saveButton=button('Сохранить запись',()=>{
-      const result=saveHeard(s)
+    const saveButton=button('Сохранить запись',async()=>{
+      const saving=saveHeard(s)
       saveButton.remove()
-      el('p',result,buttons,'sub')
+      el('p',await saving,buttons,'sub')
     },buttons)
   }
   if(s.short){
@@ -625,11 +627,16 @@ function capture(tape,elapsed,u,kind,a,b,angle=u.pose.target){
   tape.events.splice(place,0,[ms,u.i,kind,+values[u.i].toFixed(4),+a.toFixed(3),+b.toFixed(3),
     +wrapAngle(angle).toFixed(4),settings.amount,settings.tool,settings.place])
 }
-function saveTrack(t){
-  tracks.unshift(t)
-  return save('tracks',tracks)
-}
-function endTape(open){
+// The list changes at once. The promise tells whether the device keeps it.
+const store=new Store((list,outside)=>{
+  tracks=list
+  // Another tab has saved or deleted something while the list is on the screen.
+  if(!outside||!panel.open||$('panelTitle').textContent!==libraryTitle)return
+  const at=panel.scrollTop
+  openLibrary();panel.scrollTop=at
+})
+const saveTrack=t=>store.save(t)
+async function endTape(open){
   const t=recording
   if(!t)return
   for(const u of units)u.lift()
@@ -639,8 +646,9 @@ function endTape(open){
   const tape={name:'Импровизация '+new Date().toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}),
     model:t.model,events:t.events,shape:t.shape,notes:t.notes,
     ms:tapeLength(t.events,(soundTime()-t.start)*1000)}
-  const ok=saveTrack(tape)
+  const saving=saveTrack(tape)
   if(open){hush();openLibrary()}
+  const ok=await saving
   if(ok&&!open)notice('Запись завершена и добавлена в «Сохранённое»')
   if(!ok){
     if(open)el('p','Память браузера недоступна или заполнена. Скачайте запись перед закрытием.',content,'sub')
@@ -715,15 +723,16 @@ function applyScene([,,,,,,,amount,tool,place]){
   if(settings.tool!==tool)chooseTool(tool)
   if(settings.amount!==amount)setLevel(amount)
 }
+const libraryTitle='Сохранённое'
 function openLibrary(){
   if(recording){endTape(true);return}
   if(mode==='sessions')switchMode('play')
   if(playing)hush()
-  show('Сохранённое')
+  show(libraryTitle)
   const notes=getNotes()
-  button('Сохранить чаши · '+notes.map(hzText).join(' · ')+' Гц',()=>{
-    const ok=saveSetup();openLibrary()
-    if(!ok)el('p','Не удалось сохранить строй на устройстве')
+  button('Сохранить чаши · '+notes.map(hzText).join(' · ')+' Гц',async()=>{
+    const saving=saveSetup();openLibrary()
+    if(!await saving)el('p','Не удалось сохранить строй на устройстве')
   },content,'primary')
   if(!tracks.length)el('p','Здесь появятся ваши сочетания чаш и музыка. Нажмите ◉ рядом с громкостью, чтобы записать игру.')
   for(const track of tracks){
@@ -743,46 +752,77 @@ function openLibrary(){
       show('Название')
       const field=el('input','');field.type='text';field.maxLength=52;field.value=track.name
       const edit=row()
-      button('Сохранить',()=>{
-        track.name=field.value.trim()||track.name
-        const ok=save('tracks',tracks);openLibrary()
-        if(!ok)el('p','Изменения действуют только в этой вкладке')
+      button('Сохранить',async()=>{
+        const saving=store.rename(track,field.value.trim()||track.name);openLibrary()
+        if(!await saving)el('p','Изменения действуют только в этой вкладке')
       },edit,'primary')
       button('Назад',openLibrary,edit)
       const remove=button('Удалить',()=>{
         remove.textContent='Удалить навсегда?'
-        remove.onclick=()=>{tracks=tracks.filter(t=>t!==track);save('tracks',tracks);openLibrary()}
+        remove.onclick=async()=>{
+          const removing=store.remove(track);openLibrary()
+          if(!await removing)el('p','Не удалось удалить запись. После перезагрузки она появится снова')
+        }
       },edit)
     },bar)
   }
-  el('p','Хранится только в этом браузере. Для надёжности скачайте любимую запись.',content,'sub')
+  el('p','Хранится только в этом браузере. В архив войдут все записи и чаши, «Подбор на слух» и оценки практик.',content,'sub')
+  const bar=row()
+  button('Экспорт архива',()=>download(new Blob([writeArchive({tracks,ear:prefs,ratings})],{type:'application/json'}),
+    'singing-bowls-'+new Date().toISOString().slice(0,10)+'.json'),bar)
+  button('Импорт архива',()=>{
+    const field=document.createElement('input')
+    field.type='file';field.accept='.json,application/json'
+    field.onchange=async()=>{
+      const [file]=field.files
+      if(!file)return
+      const words=await bringArchive(await file.text())
+      openLibrary();content.prepend(el('p',words,content,'report'))
+    }
+    field.click()
+  },bar)
 }
 $('library').onclick=openLibrary
+// Returns what has come of it, in words.
+async function bringArchive(text){
+  ratings=load('ratings',ratings)
+  const found=readArchive(text,{tracks,ear:prefs,ratings})
+  if(found.problem)return found.problem
+  let kept=!found.rows.length||await store.bring(found.rows)
+  if(found.takesEar){prefs=found.ear;kept=save('ear',prefs)&&kept}
+  if(found.takesRatings){ratings=found.ratings;kept=save('ratings',ratings)&&kept}
+  return found.report+(kept?'':'. Память браузера недоступна или заполнена, всё это останется только до закрытия вкладки')
+}
 function share(track){
+  const tape=contentOf(track)
   show('Поделиться музыкой')
   el('p','Открытка открывается в браузере без интернета. В ней только эта пьеса и маленький проигрыватель. WAV можно отправить как обычный звук.')
   const bar=row()
-  button('Скачать открытку',()=>download(postcard(track),'bowls.html'),bar,'primary')
+  button('Скачать открытку',()=>download(postcard(tape),'bowls.html'),bar,'primary')
   const wav=button('Скачать WAV',async()=>{
     wav.disabled=true;wav.textContent='Готовлю звук…'
-    try{download(wavFile(await renderTape(track)),'bowls.wav')}
+    try{download(await wavFile(tape,part=>{wav.textContent='Готовлю звук… '+Math.round(100*part)+' %'}),'bowls.wav')}
     catch{el('p','Браузеру не удалось собрать WAV. Попробуйте скачать открытку.',bar)}
     finally{wav.textContent='Скачать WAV';wav.disabled=false}
   },bar)
-  if(/^https?:$/.test(location.protocol)){
-    const url=location.href.split('#')[0]+'#music='+encodeURIComponent(JSON.stringify(track))
+  if(/^https?:$/.test(location.protocol))writeLink(tape).then(text=>{
+    const url=location.href.split('#')[0]+'#music='+text
     if(url.length<=8000)button('Скопировать ссылку',async()=>{
       try{await navigator.clipboard.writeText(url);el('p','Ссылка скопирована',bar)}
       catch{const field=el('input','',bar);field.type='text';field.value=url;field.select()}
     },bar)
-  }
+  })
   button('К записям',openLibrary)
 }
 // A link can also be opened in a tab where the instrument already runs.
-function openLink(){
-  if(!location.hash.startsWith('#music=')||location.hash.length>8000)return
+async function openLink(){
+  const {hash}=location,text=hash.slice(7)
+  if(!hash.startsWith('#music=')||hash.length>8000)return
   try{
-    const t=JSON.parse(decodeURIComponent(location.hash.slice(7)))
+    const packed=text.startsWith(linkMark)
+    if(packed&&!globalThis.DecompressionStream){notice('Для этой ссылки нужен более новый браузер');return}
+    const t=packed?await readLink(text):JSON.parse(decodeURIComponent(text))
+    if(hash!==location.hash)return
     const problem=tapeProblem(t)
     if(problem){notice(problem);return}
     t.name=String(t.name||'Музыкальная открытка').slice(0,52)

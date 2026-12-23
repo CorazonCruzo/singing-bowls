@@ -5,8 +5,13 @@ import re
 import json
 
 here = Path(__file__).resolve().parent
-def pack(path):
-    return 'data:image/webp;base64,' + base64.b64encode(path.read_bytes()).decode('ascii')
+def pack(path, kind='image/webp'):
+    return f'data:{kind};base64,' + base64.b64encode(path.read_bytes()).decode('ascii')
+
+def sheet(name):
+    """A style sheet with its font inside, for the pages that are one file."""
+    return re.sub(r'url\((vendor/[^)]+\.woff2)\)', lambda m: f'url({pack(here / m[1], "font/woff2")})',
+                  (here / name).read_text())
 
 def build():
     # Keep the original panoramas on disk without loading two sets on mobile.
@@ -25,7 +30,7 @@ def build():
             text = '/*\n' + (here / 'vendor/three.LICENSE').read_text() + '\n*/\n' + text
         return '<script>' + text.replace('</script', r'<\/script') + '</script>'
     page = re.sub(r'<script src="([^"]+)"></script>', script, page)
-    page = re.sub(r'<link rel="stylesheet" href="([^"]+)">', lambda m: '<style>' + (here / m[1]).read_text() + '</style>', page)
+    page = re.sub(r'<link rel="stylesheet" href="([^"]+)">', lambda m: '<style>' + sheet(m[1]) + '</style>', page)
     (here / 'dist').mkdir(exist_ok=True)
     (here / 'dist/singing-bowls.html').write_text(page)
 

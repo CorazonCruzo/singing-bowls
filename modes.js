@@ -43,6 +43,12 @@ const palming={fade:.2,rise:1.1,longest:4}
 // Seconds. A rub feeds the metal for `hold` and is repeated before it ends.
 const timing={attack:.009,build:.16,hold:.115,fade:.028,cut:.2}
 const hush60=.001 // -60 dB against a full strike
+// Seconds. A moment meant for a sample can come out a rounding error short of
+// it. Chromium then bends the envelope one sample late, -38 dB off at the end
+// of a short attack. So every bend is planned a hair later. A wave is the other
+// way round: started late it misses a sample, so it starts a hair early. The
+// first voice is frozen as it was, only its exports are corrected in tape.js.
+const hair=1e-9
 
 // Two shapes of one split mode stand a quarter of a wave apart around the rim.
 // A mallet between their crests excites both and they beat, on a crest it
@@ -236,7 +242,7 @@ class BowlState{
     this.voices=[];this.song=null;this.index=0;this.palm=null
   }
   // A partial starts at zero exactly on a sample, as its oscillator does.
-  snap(t){return Math.round(t*this.rate)/this.rate}
+  snap(t){return Math.round(t*this.rate)/this.rate+(this.model===2?hair:0)}
   get strikes(){return this.voices.filter(v=>!v.song)}
   // Voices that nobody has damped before this moment.
   heard(t){return this.voices.filter(v=>v.at<=t&&v.end>t&&!(v.fade<=t))}

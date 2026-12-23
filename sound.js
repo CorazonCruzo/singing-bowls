@@ -237,7 +237,7 @@ class Bronze {
       }
       osc.frequency.value=p.hz
       gain.gain.value=0
-      osc.connect(gain).connect(voice.song&&p.j&&pad?pad:out);osc.start(t)
+      osc.connect(gain).connect(voice.song&&p.j&&pad?pad:out);osc.start(this.state.model===2?Math.max(0,t-2*hair):t)
       p.g=gain.gain
     }
     voice.parts[0].osc.onended=()=>this.dismantle(voice)

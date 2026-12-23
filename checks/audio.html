@@ -259,6 +259,65 @@ async function warmUp(){
   const text=list=>list.map(v=>v.toFixed(1)).join('/')
   return 'первый удар, дБ: касание '+text(press)+' · клавиша '+text(key)+' · касание без разогрева '+text(plain)
 }
+// The export is made of blocks. A bowl that sings and is struck across every
+// boundary sounds the same as in one piece, which is how it used to be done.
+async function seams(){
+  const found=[],{block,rate}=studioTime
+  for(const model of [1,2]){
+    const events=[],edge=1000*block
+    for(let t=0;t<edge*2+9000;t+=90)events.push([t,0,1,144,.6+.3*Math.sin(t/900),.5,Math.atan2(Math.sin(t*.00165),Math.cos(t*.00165)),.6,0,0])
+    for(let t=40;t<edge*2+9000;t+=2130)events.push([t,1,0,216,.8,.7,.4,.6,0,0])
+    // Right before the boundary, on it and right after.
+    for(const n of [1,2])for(const d of [-7,0,5])events.push([n*edge+d,2,0,288,.9,.8,-1,.6,0,0])
+    events.sort((a,b)=>a[0]-b[0])
+    const tape={name:'Стык',notes:[144,216,288],shape:{rich:1,pulse:1},ms:edge*2+15000,events,...model===2?{model}:{}}
+    const whole=(await renderTape(tape)).getChannelData(0)
+    let all=-Infinity,near=-Infinity,at=0
+    for await(const piece of renderBlocks(tape)){
+      if(piece.at!==at)throw Error('Пропуск между блоками')
+      const apart=(from,to)=>{
+        let e=0,p=0
+        for(let i=from;i<to;i++){const v=whole[piece.at+i];e+=(piece.sound[0][i]-v)**2;p+=v*v}
+        return 10*Math.log10(e/p)
+      }
+      all=Math.max(all,apart(0,piece.count))
+      if(at)near=Math.max(near,apart(0,rate/10))
+      at+=piece.count
+    }
+    if(at!==tape.ms*rate/1000)throw Error('Длина блоков')
+    if(!(all<-60&&near<-60))throw Error('Стык блоков v'+model+': '+near.toFixed(0)+' дБ, весь звук '+all.toFixed(0)+' дБ')
+    found.push('v'+model+' '+near.toFixed(0)+' (весь звук '+all.toFixed(0)+')')
+  }
+  return 'блоки против цельного рендера, стык: '+found.join(' · ')+' дБ'
+}
+// Half an hour. No context is longer than one block with its run-up, and never
+// two of them at once.
+async function halfHour(){
+  const Real=OfflineAudioContext,{rate,block,warm,lead,seam}=studioTime,sizes=[]
+  let busy=0,most=0
+  window.OfflineAudioContext=class extends Real{
+    constructor(channels,length,...rest){super(channels,length,...rest);sizes.push(length)}
+    async startRendering(){
+      most=Math.max(most,++busy)
+      try{return await super.startRendering()}finally{busy--}
+    }
+  }
+  const started=performance.now()
+  try{
+    const events=[]
+    for(let t=0;t<1789000;t+=12000)events.push([t,t/12000%3,0,[144,216,288][t/12000%3],.8,.6,.3,.6,0,0])
+    for(let t=600000;t<620000;t+=90)events.push([t,0,1,144,.7,.5,Math.atan2(Math.sin(t/600),Math.cos(t/600)),.6,0,0])
+    events.sort((a,b)=>a[0]-b[0])
+    const tape={name:'Полчаса',notes:[144,216,288],shape:{rich:1,pulse:1},ms:1800000,events,model:2}
+    const wav=await wavFile(tape),longest=Math.max(...sizes)
+    if(wav.size!==44+1800*rate*4||wav.type!=='audio/wav')throw Error('Длина получасового WAV')
+    if(sizes.length!==1800/block||longest>(warm+lead+block+seam)*rate||most>1)throw Error('Память блоков: '+[sizes.length,longest,most])
+    // The last minute is still music.
+    const end=new Int16Array(await wav.slice(44+1780*rate*4,44+1781*rate*4).arrayBuffer())
+    if(!(end.reduce((a,v)=>Math.max(a,Math.abs(v)),0)>300))throw Error('Конец получасового WAV пуст')
+    return '30 минут: '+sizes.length+' блоков по '+(longest/rate).toFixed(2)+' с, буфер '+(longest*8/1e6).toFixed(1)+' МБ вместо '+(1800*rate*8/1e6).toFixed(0)+', WAV '+(wav.size/1e6).toFixed(0)+' МБ за '+((performance.now()-started)/1000).toFixed(0)+' с'
+  }finally{window.OfflineAudioContext=Real}
+}
 async function check(){
   const tape={notes:[144,216],shape:{rich:1,pulse:1},ms:2000,events:[
     [0,0,0,144,.83,.91,2.31,.62,1,0],
@@ -274,9 +333,9 @@ async function check(){
   if(!(attack>0&&rub>0&&attack<1&&rub<1&&peak(left.slice(60000,64000))<.001))
     throw Error('Неверная огибающая')
   if(!left.some((v,i)=>Math.abs(v-right[i])>.001))throw Error('Нет стерео')
-  if(wavFile(audio).size!==44+audio.length*4)throw Error('Размер WAV')
+  if((await wavFile(tape)).size!==44+tape.ms*32*4)throw Error('Размер WAV')
   if(postcard(tape).size<1000)throw Error('Открытка')
-  const measured=[await dynamics(),await model(),await aroundRim(),await materials(),await phone(),await air(),await latency(),await warmUp()].join('\n')
+  const measured=[await dynamics(),await model(),await aroundRim(),await materials(),await phone(),await air(),await latency(),await warmUp(),await seams(),await halfHour()].join('\n')
   report.textContent='OK · удар '+attack.toFixed(3)+' · пение '+rub.toFixed(3)+' · глушение · стерео · WAV · HTML\n'+measured
 }
 check().catch(e=>report.textContent=String(e))

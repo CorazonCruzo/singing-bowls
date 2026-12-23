@@ -169,7 +169,7 @@ const tape = (events, model) => ({name:'Проба',notes:[144],shape:{rich:1,pu
   const [free, half, full] = [[], [line(500, 3, 1, .2)], [line(500, 3, 1, 2)]].map(end => m.tapeLength([...old, ...end]))
   assert(free > half + 1000 && half > full + 5000 && full >= 2500)
   // A postcard carries everything its voice needs.
-  const js = /<script>([\s\S]*?)\nconst btn/.exec(m.postcard(tape(palm, 2)).text)[1]
+  const js = /<script>([\s\S]*?)\nplayCard\(/.exec(m.postcard(tape(palm, 2)).text)[1]
   vm.runInNewContext(js + ';if(tapeProblem(' + JSON.stringify(tape(palm, 2)) + '))throw 1;new BowlState(0,144,{model:2}).full;airOf(0,8000)')
 }
 // Old tapes never meet the new acoustics, new ones do.

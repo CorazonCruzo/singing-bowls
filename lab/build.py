@@ -1,9 +1,13 @@
 """Make the offline A/B study with the same scene as the main instrument."""
 from pathlib import Path
 import base64
+import sys
 
 here = Path(__file__).resolve().parent
 project = here.parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(project))
+from build import sheet as packed_sheet
 
 def read(name):
     return (project / name).read_text()
@@ -15,7 +19,7 @@ page += '''<button id="help" aria-label="О пробе">?</button>
 <button id="full" aria-label="На весь экран"><svg><use href="#expand"/></svg></button></nav></header>
 <main id="stage" class="many" aria-label="Инструмент"></main>'''
 for sheet in ['style.css','studio.css']:
-    page = page.replace(f'<link rel="stylesheet" href="{sheet}">','<style>'+read(sheet)+'</style>')
+    page = page.replace(f'<link rel="stylesheet" href="{sheet}">','<style>'+packed_sheet(sheet)+'</style>')
 page += '<style>'+read('lab/study.css')+'</style>'+read('lab/controls.html')
 palette = read('assets/palette.js')
 for image in (project / 'assets/still').glob('*.webp'):

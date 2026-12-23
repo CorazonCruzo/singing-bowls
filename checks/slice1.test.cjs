@@ -17,6 +17,11 @@ const near = (a, b, eps = 1e-6, what = '') => assert(Math.abs(a - b) <= eps, `${
   // A gesture lands exactly on a sample.
   const b = bowl(), v = hit(b, .1234567)
   assert.equal(v.at * 48000, Math.round(v.at * 48000))
+  // In the second voice a rounding error must never put it before the sample.
+  for (const t of [.1234567,.3,2.55,1799.99]) {
+    const c = bowl({model:2}), at = c.snap(t), late = at * 48000 - Math.round(at * 48000)
+    assert(late > 0 && late < .001 && c.snap(at) === at, 'on a sample: ' + late)
+  }
   assert.deepEqual(Object.keys(v).filter(k => ['at','angle','parts','end'].includes(k)).length, 4)
 
   // `level` breathes with the beats of the sounding pair, `peak` does not.
