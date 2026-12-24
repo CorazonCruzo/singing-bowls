@@ -236,7 +236,7 @@ uniform sampler2D hammer,wood,sky,craft,cedar;
 uniform vec3 light,sunDir;
 uniform float twilight,valley,wind,air,pixelCone;
 uniform vec3 eye,handle,tip,tint;
-uniform float day,studioLight,time,energy,phase,water,wetRadius,flow,quality;
+uniform float day,studioLight,time,energy,phase,water,wetRadius,flow,quality,place;
 // The swing along the rim, 1+b·cos 4θ+c·sin 4θ, and the pad on it.
 uniform vec3 sway;
 uniform float contact;
@@ -277,13 +277,49 @@ vec3 skyLight(vec2 uv,float bias){
   vec3 clear=mix(grey,c,mix(.82,.75,valley));
   return c+late*(violet-c)+low*(peach-c)+high*(clear-c);
 }
+float knotPattern(vec2 p){
+  // Endless knot (Srivatsa) on a 45° lattice with crisp 90° bends and over/under weave.
+  vec2 q=vec2(p.x+p.y,p.y-p.x)*(.70710678/.092);
+  vec2 a=abs(q);
+  float w=.21,bw=.052;
+  float ix=clamp(floor(q.x+2.),0.,3.),iy=clamp(floor(q.y+2.),0.,3.);
+  float cx=ix-1.5,cy=iy-1.5;
+  float dx=abs(q.x-cx),dy=abs(q.y-cy);
+  float vyMax=abs(cx)<1.?2.15:1.5,hxMax=abs(cy)<1.?2.15:1.5;
+  float dV=min(max(dx,max(0.,a.y-vyMax)),max(abs(a.x-2.15),max(0.,a.y-.5)));
+  float dH=min(max(max(0.,a.x-hxMax),dy),max(max(0.,a.x-.5),abs(a.y-2.15)));
+  bool inGrid=a.x<1.75&&a.y<1.75,corner=a.x>1.22&&a.y>1.22;
+  if(corner||!inGrid)return line(abs(min(dH,dV)-w),bw);
+  float eH=line(abs(dH-w),bw),eV=line(abs(dV-w),bw);
+  float maskH=smoothstep(w+.02,w+.065,dH),maskV=smoothstep(w+.02,w+.065,dV);
+  return mod(ix+iy,2.)<.5?max(eH,eV*maskH):max(eV,eH*maskV);
+}
+float moonPattern(vec2 p){
+  // Crescent moon with a four-pointed star and tiny companion stars.
+  float dOut=length(p-vec2(.006,.004))-.235;
+  float dIn=.194-length(p-vec2(.080,-.042));
+  float dMoon=max(dOut,dIn);
+  float crescent=line(dMoon,.0045);
+  crescent=max(crescent,smoothstep(.003,-.004,dMoon)*line(dMoon+.018,.0023));
+  vec2 s=p-vec2(.088,-.044);
+  float dStar=max(.104-length(abs(s)-.104),max(abs(s.x),abs(s.y))-.104);
+  float star=line(dStar,.0042);
+  float dots=max(line(length(p-vec2(-.024,-.096))-.007,.004),
+    max(line(length(p-vec2(.166,-.112))-.007,.004),
+        line(length(p-vec2(.172,.048))-.007,.004)));
+  return max(crescent,max(star,dots));
+}
 float engraving(vec2 p){
-  float t=atan(p.y,p.x),r=length(p);
+  float r=length(p);
+  float ring=max(line(r-.326,.004),line(r-.336,.002));
+  if(place>.5&&place<1.5)return max(knotPattern(p)*(1.-smoothstep(.298,.318,r)),ring);
+  if(place>=1.5)return max(moonPattern(p)*(1.-smoothstep(.298,.318,r)),ring);
+  float t=atan(p.y,p.x);
   float a=mod(t+PI/8.,PI/4.)-PI/8.;
   vec2 q=vec2(cos(a),abs(sin(a)))*r;
   float petals=line(length((q-vec2(.15,-.139)))-.18,.004);
   petals*=smoothstep(.011,.035,r)*(1.-smoothstep(.28,.299,r));
-  return max(petals,max(line(r-.029,.004),max(line(r-.326,.004),line(r-.336,.002))));
+  return max(petals,max(line(r-.029,.004),ring));
 }
 vec3 finish(vec3 col){
   return min(col,vec3(.91))+.09*(1.-exp(-max(col-.91,vec3(0.))*9.));
@@ -820,11 +856,15 @@ void main(){
     // facet. Use the actual reflected azimuth at every instant of the swing.
     float spread=sqrt(.007+.14*now.rough+.16*now.power*(dot(px,px)+dot(py,py)));
     float strip=exp(-sq((rimY-.985)/spread))/spread;
-    float visible=smoothstep(.008,.10,length(vec2(now.x[i],now.z[i])));
-    mirror+=light*mix(vec3(1.),honey,.42)*fres*visible*strip*(.24+lamp)*mix(.075,1.15,smoothstep(.53,.91,v.y));
+    float visible=smoothstep(.006,.065,length(vec2(now.x[i],now.z[i]))+1.8*sqrt(now.rough));
+    mirror+=light*mix(vec3(1.),honey,.42)*fres*visible*strip*(.24+lamp)*mix(.20,1.15,smoothstep(.53,.91,v.y));
     mirror+=.25*fres*mix(sky,wall,1.-smoothstep(.985,1.007,rimY));
     reflected+=.25*fres;
   }
+  // Unresolved and fine capillary slopes scatter overhead sky light into a
+  // soft shimmering band while leaving calm water an untouched mirror.
+  float rms=sqrt(now.rough+.0625*(dot(now.x,now.x)+dot(now.z,now.z)));
+  mirror+=light*mix(vec3(.88,.93,1.),honey,.35)*(.06+.14*day)*smoothstep(.012,.22,rms)*(.35+.65*reflected);
   bottom*=1.-reflected;
   // The sun or the moon on the ripples themselves, where the lip lets it in.
   if(now.power>0.){

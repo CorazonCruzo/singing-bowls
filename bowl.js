@@ -65,7 +65,7 @@ function draw(t){
   conduct(t)
   for(const u of units){
     u.advance(t)
-    if(u.locked||u.key||u.stirring(t)||u.pose.needsFrame)wake()
+    if(u.locked||u.key||u.tap||u.stirring(t)||u.pose.needsFrame)wake()
     else u.settle()
   }
   terrace.paint(t)
@@ -188,7 +188,9 @@ class Unit{
     const [[x, y], [x2, y2]] = stick, dx = x2 - x, dy = y2 - y
     const k = clip(((e.clientX - x) * dx + (e.clientY - y) * dy) / (dx * dx + dy * dy || 1))
     const offset = Math.hypot(e.clientX - x - dx * k, e.clientY - y - dy * k)
-    return offset < Math.max(e.pointerType === 'touch' ? 18 : 10, r * .135) ? k : -1
+    const reach = e.pointerType === 'touch' ? Math.max(18, r * .135) :
+      this.pose.lift >= .72 ? Math.max(8, r * .09) : Math.max(10, r * .135)
+    return offset < reach ? k : -1
   }
   reachingHandle(e) {
     // After playing a note the cursor is usually on the lip. Let it
@@ -336,13 +338,21 @@ class Unit{
     } else if (this.origin) {
       const travel = Math.hypot(e.clientX - this.origin.x, e.clientY - this.origin.y)
       // Measure the beginning of the draw below the tap's jitter threshold.
-      // The player may spend several frames moving through these first pixels.
-      if (this.tap && travel >= (this.touch ? 3 : 1.5)) this.driftAt ??= p.t
-      if (this.tap && travel < (this.touch ? 7 : 4)) {
-        this.tap.pen = Math.max(this.tap.pen, p.pen)
-        return
+      // Tolerate natural mouse/finger tremor during a click or long-press so
+      // a slight sideways slip never cancels the backswing or the strike.
+      if (this.tap) {
+        const pad = this.touch ? 14 : 10
+        if (travel >= (this.touch ? 7 : 5)) this.driftAt ??= p.t
+        const dr = p.r - this.tap.r, ds = p.screen - this.tap.screen
+        const da = Math.abs(wrapAngle(p.a - this.tap.a))
+        const deliberate = (dr > .065 && ds > .025) || (dr < -.07 && ds < -.025) ||
+          da >= .22 || travel >= (this.touch ? 24 : 18)
+        if (travel < pad || !deliberate) {
+          this.tap.pen = Math.max(this.tap.pen, p.pen)
+          return
+        }
+        if (this.driftAt != null && p.t-this.driftAt < 240) this.path.movedAt ??= this.driftAt
       }
-      if (this.tap && this.driftAt != null && p.t-this.driftAt < 300) this.path.movedAt ??= this.driftAt
       clearTimeout(this.pending)
       this.pending = 0
     }

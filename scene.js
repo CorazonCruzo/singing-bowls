@@ -1213,12 +1213,12 @@ function striker(p, s, compact, rod = newRod(),size=1,seats=soloSeat,arc=null) {
   if (p.carry) holdRod(position,q,p.carry,size,seats)
   if(arc){
     // Rise before crossing the first wall, settle after the last one.
-    const u=arc.progress,across=ease(clip((u-.19)/.62))
+    const u=arc.progress,across=ease(clip((u-.07)/.80))
     const from=arc.from
     position.x=mix(from.x,position.x,across)
     position.z=mix(from.z,position.z,across)
-    const high=arc.height+.26*size*Math.sin(Math.PI*u)**2
-    const lift=ease(clip(u/.35)),land=ease(clip((u-.65)/.35))
+    const high=arc.height+.24*size*Math.sin(Math.PI*u)**2
+    const lift=ease(clip(u/.26)),land=ease(clip((u-.72)/.28))
     position.y=mix(mix(from.y,high,lift),position.y,land)
     q.slerp(arc.q,1-ease(u))
   }
@@ -1246,7 +1246,11 @@ function placeMallet(units,t,s,compact,frame){
   if(travel.index!==owner.i){
     const from=travel.position.clone().sub(vec(x,0,z)).multiplyScalar(1/r)
     const span=Math.hypot(from.x,from.z)
-    const duration=clip(148+span*24,175,335)
+    const live=p.grip||!!owner.impact
+    const duration=live?clip(72+span*14,82,158):clip(135+span*20,160,290)
+    // The cross-bowl arc carries the physical mallet directly to the target;
+    // discard any local rest-pickup flight so it cannot replay when the arc ends.
+    p.flight=null
     travel.arc={from,q:travel.q.clone(),start:t,duration,progress:0,
       height:Math.max(...seats.map(a=>a[2]))*1.006+.19*size}
     travel.index=owner.i
@@ -1256,7 +1260,7 @@ function placeMallet(units,t,s,compact,frame){
     // A real downswing can shorten the remaining travel. Rescale only
     // the part ahead of us so a new deadline cannot jump the wood.
     const due=p.swing?.end??p.due
-    if(due-t>=60 && due<a.start+a.duration-1){
+    if(due-t>=16 && due<a.start+a.duration-1){
       const left=due-t
       a.duration=left/(1-a.progress)
       a.start=t-a.progress*a.duration
@@ -1295,7 +1299,7 @@ const under=(base,own)=>Object.assign(Object.create(base),own)
 class Frame{
   constructor(){
     const id=matrix().elements,weave=5,layer=8
-    const common=this.common={chortenSpan,chortenStart,jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,
+    const common=this.common={chortenSpan,chortenStart,place:0,jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,
       spurs:12,bark:13,ficus:14,lamps:7,vista:16,forest:17,pond:21,fans:22,sunDir:[0,0,0]}
     this.deck=under(common,{layer,model:id,view:id,size:[0,0],matSize:[0,0],optics:[0,0,0,0],
       seats:Array(12).fill(0),starts:Array(12).fill(0),ends:Array(12).fill(0)})
@@ -1313,11 +1317,11 @@ class Frame{
     if(this.sets[j])return this.sets[j]
     const place=()=>{const m=matrix();return [m,m.elements]}
     const [level,surface]=place(),[foot,jet]=place()
-    const all=under(this.common,{model:matrix().elements,tint:finishes[j],tip:[0,0,0],handle:[0,0,0],
+    const all=under(this.common,{model:matrix().elements,tint:finishes[j],place:j,tip:[0,0,0],handle:[0,0,0],
       pourPoint:[-.28,-.1],spray:null,fling:null,sway:[0,0,0]})
     return this.sets[j]={all,level,foot,stick:[[0,0],[0,0]],queue:[],
       wave:{swing:null,ripe:0,fill:0,flow:0,water:0,wet:0,pour:all.pourPoint},
-      fabric:['fabric',all],metal:['metal',all],liquid:['liquid',under(all,{model:surface,place:j,surface:null,lace:null})],
+      fabric:['fabric',all],metal:['metal',all],liquid:['liquid',under(all,{model:surface,surface:null,lace:null})],
       stream:['drops',under(all,{jet:1,model:jet}),'stream'],drops:['drops',all,'drops',0],
       mallet:['mallet',under(all,{model:this.rod.matrix.elements,shown:1})]}
   }

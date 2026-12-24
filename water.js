@@ -133,7 +133,7 @@ function groupSpeed(k,w,h){
 }
 // Velocity of the bowl on the pad (m/s), time to reverse it (s), deformation
 // of the wall (m), and the bound on mean lift in bowl radii. Model parameters.
-const recoil=.01,returnTime=.006,bending=.00115,loftiest=.006
+const recoil=.01,returnTime=.006,bending=.0032,loftiest=.006
 
 // How the shaking of the wall reaches into the bowl, for n waves around the rim,
 // 1 at the wall. Water cannot be squeezed, so it moves at once everywhere but less
@@ -361,7 +361,7 @@ class Pond{
       this.still=false;tone.grown=false
       const {calm,pump}=tone,shake=tone.shake*coupling
       // Saturate the slope of breaking harmonic waves, not their frequency.
-      const slope=.285/(1+.9*j),gain=3.1*Math.sqrt(coupling)
+      const slope=.34/(1+.85*j),gain=8.0*Math.sqrt(coupling)
       this.incoming(tone,j,d,all,along,aside,(slope*gain)**2/(1+all*gain*gain))
       if(all<1e-8&&tone.history.every(v=>v[1]<1e-8))tone.history.length=0
       for(let s=0;s<sector;s++){

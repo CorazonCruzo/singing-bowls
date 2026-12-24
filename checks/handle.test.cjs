@@ -225,5 +225,39 @@ for (const reach of [true,false]) {
   }
   console.log('Minimum gaps in bowl radii',stats)
   for(const {water,wall} of Object.values(stats))assert(wall>.0009&&water>0)
+  // Three bowls carry distinct procedural engraving slots (0, 1, 2).
+  const trio=sceneFrame(team,4820,state,1280,820,pool)
+  assert.deepEqual(Array.from(trio.bowls,q=>q.find(([name])=>name==='metal')[1].place),[0,1,2])
+}
+// Natural mouse tremor (5-8 px sideways) during a click or long-press must keep
+// charging the backswing and still strike on release, while a full circular rub
+// stays silent on release.
+{
+  const {u,frame,hits}=take()
+  u.up(true); frame(300)
+  const {x,y,r}=u.geom
+  const down={clientX:x+r*.94,clientY:y,buttons:1,pointerType:'mouse',timeStamp:now}
+  u.down(down)
+  frame(180)
+  u.move({...down,clientX:down.clientX+2,clientY:down.clientY+7,timeStamp:now})
+  frame(180)
+  assert(u.tap && u.pose.pull>.25,'small tremor must keep charging tap backswing')
+  u.up(false,now,{...down,clientX:down.clientX+2,clientY:down.clientY+7,buttons:0})
+  frame(200)
+  assert.equal(hits.length,1)
+  // Now perform a deliberate circular rub and release: sings and stays silent on release.
+  let sings=0
+  u.sing=()=>{sings++}
+  const before=hits.length
+  const start={clientX:x+r*.94,clientY:y,buttons:1,pointerType:'mouse',timeStamp:now}
+  u.down(start)
+  for(let i=1;i<=30;i++){
+    const a=i*Math.PI*2/30
+    u.move({...start,clientX:x+r*.94*Math.cos(a),clientY:y+r*.36*Math.sin(a),timeStamp:now})
+    frame(20)
+  }
+  u.up(false,now,{...start,buttons:0})
+  frame(200)
+  assert(sings>0 && hits.length===before)
 }
 console.log('OK: grip projection, long draws, return, repeated strikes, jitter, cancellation, hovering and re-gripping')

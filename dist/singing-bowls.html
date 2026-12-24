@@ -723,7 +723,7 @@ function groupSpeed(k,w,h){
 }
 // Velocity of the bowl on the pad (m/s), time to reverse it (s), deformation
 // of the wall (m), and the bound on mean lift in bowl radii. Model parameters.
-const recoil=.01,returnTime=.006,bending=.00115,loftiest=.006
+const recoil=.01,returnTime=.006,bending=.0032,loftiest=.006
 
 // How the shaking of the wall reaches into the bowl, for n waves around the rim,
 // 1 at the wall. Water cannot be squeezed, so it moves at once everywhere but less
@@ -951,7 +951,7 @@ class Pond{
       this.still=false;tone.grown=false
       const {calm,pump}=tone,shake=tone.shake*coupling
       // Saturate the slope of breaking harmonic waves, not their frequency.
-      const slope=.285/(1+.9*j),gain=3.1*Math.sqrt(coupling)
+      const slope=.34/(1+.85*j),gain=8.0*Math.sqrt(coupling)
       this.incoming(tone,j,d,all,along,aside,(slope*gain)**2/(1+all*gain*gain))
       if(all<1e-8&&tone.history.every(v=>v[1]<1e-8))tone.history.length=0
       for(let s=0;s<sector;s++){
@@ -1323,7 +1323,7 @@ uniform sampler2D hammer,wood,sky,craft,cedar;
 uniform vec3 light,sunDir;
 uniform float twilight,valley,wind,air,pixelCone;
 uniform vec3 eye,handle,tip,tint;
-uniform float day,studioLight,time,energy,phase,water,wetRadius,flow,quality;
+uniform float day,studioLight,time,energy,phase,water,wetRadius,flow,quality,place;
 // The swing along the rim, 1+b·cos 4θ+c·sin 4θ, and the pad on it.
 uniform vec3 sway;
 uniform float contact;
@@ -1364,13 +1364,49 @@ vec3 skyLight(vec2 uv,float bias){
   vec3 clear=mix(grey,c,mix(.82,.75,valley));
   return c+late*(violet-c)+low*(peach-c)+high*(clear-c);
 }
+float knotPattern(vec2 p){
+  // Endless knot (Srivatsa) on a 45° lattice with crisp 90° bends and over/under weave.
+  vec2 q=vec2(p.x+p.y,p.y-p.x)*(.70710678/.092);
+  vec2 a=abs(q);
+  float w=.21,bw=.052;
+  float ix=clamp(floor(q.x+2.),0.,3.),iy=clamp(floor(q.y+2.),0.,3.);
+  float cx=ix-1.5,cy=iy-1.5;
+  float dx=abs(q.x-cx),dy=abs(q.y-cy);
+  float vyMax=abs(cx)<1.?2.15:1.5,hxMax=abs(cy)<1.?2.15:1.5;
+  float dV=min(max(dx,max(0.,a.y-vyMax)),max(abs(a.x-2.15),max(0.,a.y-.5)));
+  float dH=min(max(max(0.,a.x-hxMax),dy),max(max(0.,a.x-.5),abs(a.y-2.15)));
+  bool inGrid=a.x<1.75&&a.y<1.75,corner=a.x>1.22&&a.y>1.22;
+  if(corner||!inGrid)return line(abs(min(dH,dV)-w),bw);
+  float eH=line(abs(dH-w),bw),eV=line(abs(dV-w),bw);
+  float maskH=smoothstep(w+.02,w+.065,dH),maskV=smoothstep(w+.02,w+.065,dV);
+  return mod(ix+iy,2.)<.5?max(eH,eV*maskH):max(eV,eH*maskV);
+}
+float moonPattern(vec2 p){
+  // Crescent moon with a four-pointed star and tiny companion stars.
+  float dOut=length(p-vec2(.006,.004))-.235;
+  float dIn=.194-length(p-vec2(.080,-.042));
+  float dMoon=max(dOut,dIn);
+  float crescent=line(dMoon,.0045);
+  crescent=max(crescent,smoothstep(.003,-.004,dMoon)*line(dMoon+.018,.0023));
+  vec2 s=p-vec2(.088,-.044);
+  float dStar=max(.104-length(abs(s)-.104),max(abs(s.x),abs(s.y))-.104);
+  float star=line(dStar,.0042);
+  float dots=max(line(length(p-vec2(-.024,-.096))-.007,.004),
+    max(line(length(p-vec2(.166,-.112))-.007,.004),
+        line(length(p-vec2(.172,.048))-.007,.004)));
+  return max(crescent,max(star,dots));
+}
 float engraving(vec2 p){
-  float t=atan(p.y,p.x),r=length(p);
+  float r=length(p);
+  float ring=max(line(r-.326,.004),line(r-.336,.002));
+  if(place>.5&&place<1.5)return max(knotPattern(p)*(1.-smoothstep(.298,.318,r)),ring);
+  if(place>=1.5)return max(moonPattern(p)*(1.-smoothstep(.298,.318,r)),ring);
+  float t=atan(p.y,p.x);
   float a=mod(t+PI/8.,PI/4.)-PI/8.;
   vec2 q=vec2(cos(a),abs(sin(a)))*r;
   float petals=line(length((q-vec2(.15,-.139)))-.18,.004);
   petals*=smoothstep(.011,.035,r)*(1.-smoothstep(.28,.299,r));
-  return max(petals,max(line(r-.029,.004),max(line(r-.326,.004),line(r-.336,.002))));
+  return max(petals,max(line(r-.029,.004),ring));
 }
 vec3 finish(vec3 col){
   return min(col,vec3(.91))+.09*(1.-exp(-max(col-.91,vec3(0.))*9.));
@@ -1907,11 +1943,15 @@ void main(){
     // facet. Use the actual reflected azimuth at every instant of the swing.
     float spread=sqrt(.007+.14*now.rough+.16*now.power*(dot(px,px)+dot(py,py)));
     float strip=exp(-sq((rimY-.985)/spread))/spread;
-    float visible=smoothstep(.008,.10,length(vec2(now.x[i],now.z[i])));
-    mirror+=light*mix(vec3(1.),honey,.42)*fres*visible*strip*(.24+lamp)*mix(.075,1.15,smoothstep(.53,.91,v.y));
+    float visible=smoothstep(.006,.065,length(vec2(now.x[i],now.z[i]))+1.8*sqrt(now.rough));
+    mirror+=light*mix(vec3(1.),honey,.42)*fres*visible*strip*(.24+lamp)*mix(.20,1.15,smoothstep(.53,.91,v.y));
     mirror+=.25*fres*mix(sky,wall,1.-smoothstep(.985,1.007,rimY));
     reflected+=.25*fres;
   }
+  // Unresolved and fine capillary slopes scatter overhead sky light into a
+  // soft shimmering band while leaving calm water an untouched mirror.
+  float rms=sqrt(now.rough+.0625*(dot(now.x,now.x)+dot(now.z,now.z)));
+  mirror+=light*mix(vec3(.88,.93,1.),honey,.35)*(.06+.14*day)*smoothstep(.012,.22,rms)*(.35+.65*reflected);
   bottom*=1.-reflected;
   // The sun or the moon on the ripples themselves, where the lip lets it in.
   if(now.power>0.){
@@ -3439,12 +3479,12 @@ function striker(p, s, compact, rod = newRod(),size=1,seats=soloSeat,arc=null) {
   if (p.carry) holdRod(position,q,p.carry,size,seats)
   if(arc){
     // Rise before crossing the first wall, settle after the last one.
-    const u=arc.progress,across=ease(clip((u-.19)/.62))
+    const u=arc.progress,across=ease(clip((u-.07)/.80))
     const from=arc.from
     position.x=mix(from.x,position.x,across)
     position.z=mix(from.z,position.z,across)
-    const high=arc.height+.26*size*Math.sin(Math.PI*u)**2
-    const lift=ease(clip(u/.35)),land=ease(clip((u-.65)/.35))
+    const high=arc.height+.24*size*Math.sin(Math.PI*u)**2
+    const lift=ease(clip(u/.26)),land=ease(clip((u-.72)/.28))
     position.y=mix(mix(from.y,high,lift),position.y,land)
     q.slerp(arc.q,1-ease(u))
   }
@@ -3472,7 +3512,11 @@ function placeMallet(units,t,s,compact,frame){
   if(travel.index!==owner.i){
     const from=travel.position.clone().sub(vec(x,0,z)).multiplyScalar(1/r)
     const span=Math.hypot(from.x,from.z)
-    const duration=clip(148+span*24,175,335)
+    const live=p.grip||!!owner.impact
+    const duration=live?clip(72+span*14,82,158):clip(135+span*20,160,290)
+    // The cross-bowl arc carries the physical mallet directly to the target;
+    // discard any local rest-pickup flight so it cannot replay when the arc ends.
+    p.flight=null
     travel.arc={from,q:travel.q.clone(),start:t,duration,progress:0,
       height:Math.max(...seats.map(a=>a[2]))*1.006+.19*size}
     travel.index=owner.i
@@ -3482,7 +3526,7 @@ function placeMallet(units,t,s,compact,frame){
     // A real downswing can shorten the remaining travel. Rescale only
     // the part ahead of us so a new deadline cannot jump the wood.
     const due=p.swing?.end??p.due
-    if(due-t>=60 && due<a.start+a.duration-1){
+    if(due-t>=16 && due<a.start+a.duration-1){
       const left=due-t
       a.duration=left/(1-a.progress)
       a.start=t-a.progress*a.duration
@@ -3521,7 +3565,7 @@ const under=(base,own)=>Object.assign(Object.create(base),own)
 class Frame{
   constructor(){
     const id=matrix().elements,weave=5,layer=8
-    const common=this.common={chortenSpan,chortenStart,jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,
+    const common=this.common={chortenSpan,chortenStart,place:0,jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,
       spurs:12,bark:13,ficus:14,lamps:7,vista:16,forest:17,pond:21,fans:22,sunDir:[0,0,0]}
     this.deck=under(common,{layer,model:id,view:id,size:[0,0],matSize:[0,0],optics:[0,0,0,0],
       seats:Array(12).fill(0),starts:Array(12).fill(0),ends:Array(12).fill(0)})
@@ -3539,11 +3583,11 @@ class Frame{
     if(this.sets[j])return this.sets[j]
     const place=()=>{const m=matrix();return [m,m.elements]}
     const [level,surface]=place(),[foot,jet]=place()
-    const all=under(this.common,{model:matrix().elements,tint:finishes[j],tip:[0,0,0],handle:[0,0,0],
+    const all=under(this.common,{model:matrix().elements,tint:finishes[j],place:j,tip:[0,0,0],handle:[0,0,0],
       pourPoint:[-.28,-.1],spray:null,fling:null,sway:[0,0,0]})
     return this.sets[j]={all,level,foot,stick:[[0,0],[0,0]],queue:[],
       wave:{swing:null,ripe:0,fill:0,flow:0,water:0,wet:0,pour:all.pourPoint},
-      fabric:['fabric',all],metal:['metal',all],liquid:['liquid',under(all,{model:surface,place:j,surface:null,lace:null})],
+      fabric:['fabric',all],metal:['metal',all],liquid:['liquid',under(all,{model:surface,surface:null,lace:null})],
       stream:['drops',under(all,{jet:1,model:jet}),'stream'],drops:['drops',all,'drops',0],
       mallet:['mallet',under(all,{model:this.rod.matrix.elements,shown:1})]}
   }
@@ -3967,8 +4011,9 @@ class Terrace {
       const row=stack&&u.i?1:0
       const cols=stack?(row?n-1:1):n
       const slot=(u.i-row+.5)/cols
-      // Reserve a strip of mat beyond the last instrument for the grip.
-      const cx=w*(cols===1?slot:cols===3?.456+.859*(slot-.5):.452+.95*(slot-.5))
+      // Reserve a strip of mat beyond the last instrument for the grip,
+      // and leave ample room between bowls for outward backswings.
+      const cx=w*(cols===1?slot:cols===3?.472+.922*(slot-.5):.468+.96*(slot-.5))
       let rr,cy
       if(single){
         const top=smoothstep(30,overhead,angle)
@@ -3981,11 +4026,11 @@ class Terrace {
         rr=Math.max(16,mix(low,high,top))
         cy=mix(Math.min(h*(portrait?.562:.645),bottom-low*below),Math.min(h*.442,playBottom-high*yMax+8),top)
       }else{
-        rr=Math.max(28,Math.min(rowH/(yMin+yMax+.83),w/cols*(cols===2?.358:.405)))*(1-u.i*.064)
+        rr=Math.max(28,Math.min(rowH/(yMin+yMax+.83),w/cols*(cols===2?.335:.355)))*(1-u.i*.064)
         cy=upper+(row+.5)*rowH-(yMax-yMin)*rr*.5-12
         if(!stack){
           const top=smoothstep(30,overhead,angle)
-          const limit=n===3?w*.111:w*.164
+          const limit=n===3?w*.096:w*.142
           rr=mix(Math.min(rr,limit*(1-u.i*.046),Math.max(28,(playBottom-h*.521-28)/1.38)),rr,top)
           cy=mix(Math.min(h*.576,playBottom-rr*1.37-36),cy,top)
         }
@@ -4103,7 +4148,7 @@ function tapForce(p,t){
   const light=.14+.20*clip(r)**2
   if(r<.31)return light
   const start=Math.max(light,clip((r-1)/.5))
-  return start+(1-start)*clip((t-p.t-65)/490)
+  return start+(1-start)*clip((t-p.t-42)/495)
 }
 // The audio context may take longer to unlock than an entire tap. Use the
 // interval between input samples even if both handlers run much later.
@@ -4212,7 +4257,7 @@ class RimPath {
   begin(p, free = false, held = false) {
     this.clear()
     this.free = free
-    if (held && p.r >= .45) this.origin = p
+    if (held && p.r >= .31) this.origin = p
     this.canRelease = free && held
     if (free) {
       this.span = drawSpan(p.r,p.grasp)
@@ -4267,7 +4312,8 @@ class RimPath {
       // At a low viewing angle even a small screen circle can start
       // outside the far rim. Use angular travel for these short arcs.
       const threshold=Math.min(.018,start.screen*.048)
-      if(!start.grasp && start.screen<=1.16 && sideways>threshold && sideways>1.55*Math.abs(p.screen-start.screen)){
+      const outward=p.r>start.r+.035&&p.screen>start.screen+.018
+      if(!start.grasp && !outward && start.screen<=1.16 && sideways>threshold && sideways>1.55*Math.abs(p.screen-start.screen)){
         this.begin(p)
         return {angle:p.bearing,gap:0,impact:0,transfer:false}
       }
@@ -4288,13 +4334,13 @@ class RimPath {
       // A short sideways lead is common when taking hold on a trackpad.
       // Keep the handle attached until a clear arc or an outward stroke.
       const draw = start.grasp ? p.r-start.r > .055 && forward < .05 :
-        forward < -.065 && -forward > side && p.screen > start.screen+.025
+        forward < -.055 && -forward > .58*side && p.screen > start.screen+.020
       if (!this.free && draw) {
-        this.contactRadius = Math.min(1.06,start.r+(start.grasp ? .038 : .065))
+        this.contactRadius = Math.min(1.06,start.r+(start.grasp ? .038 : .065),p.r-1e-4)
         this.canRelease = this.free = true
       }
       if (this.free) this.charge = hold
-      if (this.free || side > (start.grasp ? .35 : .075) || p.centre) this.origin = null
+      if (this.free || side > (start.grasp ? .35 : (forward < -.02 ? .18 : .095)) || p.centre) this.origin = null
     }
 
     // Test the whole segment before centre and side-transfer handling.
@@ -5722,7 +5768,7 @@ function draw(t){
   conduct(t)
   for(const u of units){
     u.advance(t)
-    if(u.locked||u.key||u.stirring(t)||u.pose.needsFrame)wake()
+    if(u.locked||u.key||u.tap||u.stirring(t)||u.pose.needsFrame)wake()
     else u.settle()
   }
   terrace.paint(t)
@@ -5845,7 +5891,9 @@ class Unit{
     const [[x, y], [x2, y2]] = stick, dx = x2 - x, dy = y2 - y
     const k = clip(((e.clientX - x) * dx + (e.clientY - y) * dy) / (dx * dx + dy * dy || 1))
     const offset = Math.hypot(e.clientX - x - dx * k, e.clientY - y - dy * k)
-    return offset < Math.max(e.pointerType === 'touch' ? 18 : 10, r * .135) ? k : -1
+    const reach = e.pointerType === 'touch' ? Math.max(18, r * .135) :
+      this.pose.lift >= .72 ? Math.max(8, r * .09) : Math.max(10, r * .135)
+    return offset < reach ? k : -1
   }
   reachingHandle(e) {
     // After playing a note the cursor is usually on the lip. Let it
@@ -5993,13 +6041,21 @@ class Unit{
     } else if (this.origin) {
       const travel = Math.hypot(e.clientX - this.origin.x, e.clientY - this.origin.y)
       // Measure the beginning of the draw below the tap's jitter threshold.
-      // The player may spend several frames moving through these first pixels.
-      if (this.tap && travel >= (this.touch ? 3 : 1.5)) this.driftAt ??= p.t
-      if (this.tap && travel < (this.touch ? 7 : 4)) {
-        this.tap.pen = Math.max(this.tap.pen, p.pen)
-        return
+      // Tolerate natural mouse/finger tremor during a click or long-press so
+      // a slight sideways slip never cancels the backswing or the strike.
+      if (this.tap) {
+        const pad = this.touch ? 14 : 10
+        if (travel >= (this.touch ? 7 : 5)) this.driftAt ??= p.t
+        const dr = p.r - this.tap.r, ds = p.screen - this.tap.screen
+        const da = Math.abs(wrapAngle(p.a - this.tap.a))
+        const deliberate = (dr > .065 && ds > .025) || (dr < -.07 && ds < -.025) ||
+          da >= .22 || travel >= (this.touch ? 24 : 18)
+        if (travel < pad || !deliberate) {
+          this.tap.pen = Math.max(this.tap.pen, p.pen)
+          return
+        }
+        if (this.driftAt != null && p.t-this.driftAt < 240) this.path.movedAt ??= this.driftAt
       }
-      if (this.tap && this.driftAt != null && p.t-this.driftAt < 300) this.path.movedAt ??= this.driftAt
       clearTimeout(this.pending)
       this.pending = 0
     }
@@ -6235,8 +6291,12 @@ else window.addEventListener('resize',layout)
 </script><script>'use strict'
 // Pointer, wheel, tuner and keyboard of the main instrument.
 // The pointer stays with the bowl it started on, even over another bowl.
+function bowlScore(u,e){
+  const p=u.locate(e)
+  return (p.r<=1.05||p.body)?p.screen-4:p.screen
+}
 function closestBowl(e){
-  return units.reduce((a,b)=>a.locate(e).r<=b.locate(e).r?a:b)
+  return units.reduce((a,b)=>bowlScore(a,e)<=bowlScore(b,e)?a:b)
 }
 // Controls keep the whole gesture. A practice or a tape that plays by itself
 // (studio.blocked) only keeps the bowls, the player can still look around.
@@ -6280,10 +6340,13 @@ stage.addEventListener('pointerdown',e=>{
   if(e.button!==0||overControls(e)||pinch||lookDrag&&e.pointerType!=='touch')return
   withdrawn=true
   hoverAfter=-Infinity
-  const u=units.find(u=>u.handleAt(e)>=0)||closestBowl(e)
+  const near=closestBowl(e),np=near.locate(e)
+  const holder=units.find(u=>u.handleAt(e)>=0)
+  const u=holder&&(holder===near||(np.r>1.08&&!np.body))?holder:near
   if(e.isTrusted)stage.setPointerCapture(e.pointerId)
-  const p=u.locate(e)
-  if(studio?.blocked()||(e.shiftKey&&!terrace.still)||(u.handleAt(e)<0&&p.r>1.37&&p.screen>1.13&&!e.target.closest('.metal'))){
+  const p=u===near?np:u.locate(e)
+  const farR=units.length>1?1.52:1.62, farScreen=units.length>1?1.36:1.44
+  if(studio?.blocked()||(e.shiftKey&&!terrace.still)||(u.handleAt(e)<0&&p.r>farR&&p.screen>farScreen&&!e.target.closest('.metal'))){
     if(lookDrag){
       const {id,x,y}=lookDrag
       lookDrag=null
@@ -6296,6 +6359,7 @@ stage.addEventListener('pointerdown',e=>{
     return
   }
   if(u.pose.grip||lookDrag)return
+  for(const other of units)if(other!==u)other.leaveRim()
   contacts.set(e.pointerId,u)
   u.down(e)
 })
@@ -6323,11 +6387,13 @@ document.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch')return
   // A slow frame can outlast any deadline. A mouse left over a new
   // bowl must actually leave the pickup zone and come back, or press.
-  const u=e.buttons||overControls(e)?null:closestBowl(e)
+  const near=e.buttons||overControls(e)?null:closestBowl(e)
   if(!withdrawn||performance.now()<hoverAfter){
-    withdrawn=!e.buttons&&(!u||u.locate(e).screen>1.34)
+    withdrawn=!e.buttons&&(!near||near.locate(e).screen>1.34)
     return
   }
+  const drawing=near&&units.find(v=>v.pose.hover&&v.path.free)
+  const u=drawing&&drawing!==near&&drawing.locate(e).screen<=2.1&&(near.locate(e).r>1.15&&!near.locate(e).body)?drawing:near
   for(const other of units)if(other!==u)other.leaveRim()
   if(u&&!u.pose.grip)moveMallet(u,e)
 })
@@ -6581,7 +6647,7 @@ function echoOf(line,stretch,gain,bowl){
   return line.map((step,j)=>{
     if(j)at+=Math.max(.18,Math.min(2,Math.abs(step.t-line[j-1].t)))*stretch
     const i=bowl(step,j),{r,level=.8,hold=0,angle}=step
-    return {at,i,r:r*.62,level:clip1((.1+.77*level)*gain*[1,.86,.76][i]),angle,
+    return {at,i,r:Math.min(1,r*.86),level:clip1((.08+.80*level)*gain*[1,.91,.83][i]),angle,
       hold:hold?Math.max(.9,Math.min(5,hold*stretch*.8)):0}
   })
 }
@@ -6590,7 +6656,7 @@ const clip1=x=>Math.max(.05,Math.min(1,x))
 function reply(line,pass,p,count=3){
   if(pass>2)return develop([line],pass,p,count).notes
   const last=line.length-1
-  const notes=echoOf(line,[1.28,1.76,2.32][pass]*(1+p[4]*.21),[1,.74,.52][pass],({i},j)=>
+  const notes=echoOf(line,[1.28,1.76,2.32][pass]*(1+p[4]*.21),[1,.84,.68][pass],({i},j)=>
     pass===1?(i+1)%count:pass===2&&j===last?0:i)
   if(p[3]===1)notes[last].hold||=1.6
   return notes
@@ -6603,7 +6669,7 @@ function reply(line,pass,p,count=3){
 function develop(motifs,pass,p,count,{deep=0,calm=false}={}){
   const pace=1+p[4]*.21,mood=calm?1:Math.random()
   // Strength and tempo drift slowly, each in its own time.
-  const gain=.62+.2*Math.sin(pass*.81),stretch=(1.3+.35*Math.sin(pass*.47)+.3*Math.random())*pace
+  const gain=.74+.18*Math.sin(pass*.81),stretch=(1.3+.35*Math.sin(pass*.47)+.3*Math.random())*pace
   if(mood<.1)return {calm:true,notes:[],rest:(3+3*Math.random())*pace}
   let line=motifs[Math.floor(Math.random()**1.7*motifs.length)]
   if(mood<.27){

@@ -594,6 +594,27 @@ for(const fill of [0,.15,1]){
     }
   }
 }
+// Smooth small outward steps from the rim at 21° must open the backswing
+// without self-cancelling on the initiating frame (contactRadius < p.r).
+for(let k=0;k<12;k++){
+  const a=-Math.PI+k*Math.PI/6
+  const path=new api.RimPath()
+  const sx=Math.cos(a), sy=Math.sin(a)*Math.sin(api.seated*Math.PI/180)
+  const start={...api.handPoint(seatedView,sx,sy),t:0}
+  path.begin(start,false,true)
+  let opened=false
+  for(let step=1;step<=18;step++){
+    const d=1+step*.035
+    const p={...api.handPoint(seatedView,sx*d,sy*d),t:step*16}
+    const move=path.follow(p)
+    if(path.free){
+      opened=true
+      assert(move && move.gap>0,'gap opened at angle '+a)
+      break
+    }
+  }
+  assert(opened && path.canRelease,'outward draw opened at angle '+a)
+}
 const tape={notes:[144],shape:{rich:1,pulse:1},ms:1234,events:[[0,0,0,144,.83,.91]]}
 assert(validTape(tape))
 tape.events[0].push(2.31,.62,1,0)

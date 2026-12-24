@@ -335,8 +335,9 @@ class Terrace {
       const row=stack&&u.i?1:0
       const cols=stack?(row?n-1:1):n
       const slot=(u.i-row+.5)/cols
-      // Reserve a strip of mat beyond the last instrument for the grip.
-      const cx=w*(cols===1?slot:cols===3?.456+.859*(slot-.5):.452+.95*(slot-.5))
+      // Reserve a strip of mat beyond the last instrument for the grip,
+      // and leave ample room between bowls for outward backswings.
+      const cx=w*(cols===1?slot:cols===3?.472+.922*(slot-.5):.468+.96*(slot-.5))
       let rr,cy
       if(single){
         const top=smoothstep(30,overhead,angle)
@@ -349,11 +350,11 @@ class Terrace {
         rr=Math.max(16,mix(low,high,top))
         cy=mix(Math.min(h*(portrait?.562:.645),bottom-low*below),Math.min(h*.442,playBottom-high*yMax+8),top)
       }else{
-        rr=Math.max(28,Math.min(rowH/(yMin+yMax+.83),w/cols*(cols===2?.358:.405)))*(1-u.i*.064)
+        rr=Math.max(28,Math.min(rowH/(yMin+yMax+.83),w/cols*(cols===2?.335:.355)))*(1-u.i*.064)
         cy=upper+(row+.5)*rowH-(yMax-yMin)*rr*.5-12
         if(!stack){
           const top=smoothstep(30,overhead,angle)
-          const limit=n===3?w*.111:w*.164
+          const limit=n===3?w*.096:w*.142
           rr=mix(Math.min(rr,limit*(1-u.i*.046),Math.max(28,(playBottom-h*.521-28)/1.38)),rr,top)
           cy=mix(Math.min(h*.576,playBottom-rr*1.37-36),cy,top)
         }

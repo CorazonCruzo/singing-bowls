@@ -91,7 +91,7 @@ function echoOf(line,stretch,gain,bowl){
   return line.map((step,j)=>{
     if(j)at+=Math.max(.18,Math.min(2,Math.abs(step.t-line[j-1].t)))*stretch
     const i=bowl(step,j),{r,level=.8,hold=0,angle}=step
-    return {at,i,r:r*.62,level:clip1((.1+.77*level)*gain*[1,.86,.76][i]),angle,
+    return {at,i,r:Math.min(1,r*.86),level:clip1((.08+.80*level)*gain*[1,.91,.83][i]),angle,
       hold:hold?Math.max(.9,Math.min(5,hold*stretch*.8)):0}
   })
 }
@@ -100,7 +100,7 @@ const clip1=x=>Math.max(.05,Math.min(1,x))
 function reply(line,pass,p,count=3){
   if(pass>2)return develop([line],pass,p,count).notes
   const last=line.length-1
-  const notes=echoOf(line,[1.28,1.76,2.32][pass]*(1+p[4]*.21),[1,.74,.52][pass],({i},j)=>
+  const notes=echoOf(line,[1.28,1.76,2.32][pass]*(1+p[4]*.21),[1,.84,.68][pass],({i},j)=>
     pass===1?(i+1)%count:pass===2&&j===last?0:i)
   if(p[3]===1)notes[last].hold||=1.6
   return notes
@@ -113,7 +113,7 @@ function reply(line,pass,p,count=3){
 function develop(motifs,pass,p,count,{deep=0,calm=false}={}){
   const pace=1+p[4]*.21,mood=calm?1:Math.random()
   // Strength and tempo drift slowly, each in its own time.
-  const gain=.62+.2*Math.sin(pass*.81),stretch=(1.3+.35*Math.sin(pass*.47)+.3*Math.random())*pace
+  const gain=.74+.18*Math.sin(pass*.81),stretch=(1.3+.35*Math.sin(pass*.47)+.3*Math.random())*pace
   if(mood<.1)return {calm:true,notes:[],rest:(3+3*Math.random())*pace}
   let line=motifs[Math.floor(Math.random()**1.7*motifs.length)]
   if(mood<.27){

@@ -7,7 +7,7 @@ function tapForce(p,t){
   const light=.14+.20*clip(r)**2
   if(r<.31)return light
   const start=Math.max(light,clip((r-1)/.5))
-  return start+(1-start)*clip((t-p.t-65)/490)
+  return start+(1-start)*clip((t-p.t-42)/495)
 }
 // The audio context may take longer to unlock than an entire tap. Use the
 // interval between input samples even if both handlers run much later.
@@ -116,7 +116,7 @@ class RimPath {
   begin(p, free = false, held = false) {
     this.clear()
     this.free = free
-    if (held && p.r >= .45) this.origin = p
+    if (held && p.r >= .31) this.origin = p
     this.canRelease = free && held
     if (free) {
       this.span = drawSpan(p.r,p.grasp)
@@ -171,7 +171,8 @@ class RimPath {
       // At a low viewing angle even a small screen circle can start
       // outside the far rim. Use angular travel for these short arcs.
       const threshold=Math.min(.018,start.screen*.048)
-      if(!start.grasp && start.screen<=1.16 && sideways>threshold && sideways>1.55*Math.abs(p.screen-start.screen)){
+      const outward=p.r>start.r+.035&&p.screen>start.screen+.018
+      if(!start.grasp && !outward && start.screen<=1.16 && sideways>threshold && sideways>1.55*Math.abs(p.screen-start.screen)){
         this.begin(p)
         return {angle:p.bearing,gap:0,impact:0,transfer:false}
       }
@@ -192,13 +193,13 @@ class RimPath {
       // A short sideways lead is common when taking hold on a trackpad.
       // Keep the handle attached until a clear arc or an outward stroke.
       const draw = start.grasp ? p.r-start.r > .055 && forward < .05 :
-        forward < -.065 && -forward > side && p.screen > start.screen+.025
+        forward < -.055 && -forward > .58*side && p.screen > start.screen+.020
       if (!this.free && draw) {
-        this.contactRadius = Math.min(1.06,start.r+(start.grasp ? .038 : .065))
+        this.contactRadius = Math.min(1.06,start.r+(start.grasp ? .038 : .065),p.r-1e-4)
         this.canRelease = this.free = true
       }
       if (this.free) this.charge = hold
-      if (this.free || side > (start.grasp ? .35 : .075) || p.centre) this.origin = null
+      if (this.free || side > (start.grasp ? .35 : (forward < -.02 ? .18 : .095)) || p.centre) this.origin = null
     }
 
     // Test the whole segment before centre and side-transfer handling.

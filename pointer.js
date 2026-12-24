@@ -1,8 +1,12 @@
 'use strict'
 // Pointer, wheel, tuner and keyboard of the main instrument.
 // The pointer stays with the bowl it started on, even over another bowl.
+function bowlScore(u,e){
+  const p=u.locate(e)
+  return (p.r<=1.05||p.body)?p.screen-4:p.screen
+}
 function closestBowl(e){
-  return units.reduce((a,b)=>a.locate(e).r<=b.locate(e).r?a:b)
+  return units.reduce((a,b)=>bowlScore(a,e)<=bowlScore(b,e)?a:b)
 }
 // Controls keep the whole gesture. A practice or a tape that plays by itself
 // (studio.blocked) only keeps the bowls, the player can still look around.
@@ -46,10 +50,13 @@ stage.addEventListener('pointerdown',e=>{
   if(e.button!==0||overControls(e)||pinch||lookDrag&&e.pointerType!=='touch')return
   withdrawn=true
   hoverAfter=-Infinity
-  const u=units.find(u=>u.handleAt(e)>=0)||closestBowl(e)
+  const near=closestBowl(e),np=near.locate(e)
+  const holder=units.find(u=>u.handleAt(e)>=0)
+  const u=holder&&(holder===near||(np.r>1.08&&!np.body))?holder:near
   if(e.isTrusted)stage.setPointerCapture(e.pointerId)
-  const p=u.locate(e)
-  if(studio?.blocked()||(e.shiftKey&&!terrace.still)||(u.handleAt(e)<0&&p.r>1.37&&p.screen>1.13&&!e.target.closest('.metal'))){
+  const p=u===near?np:u.locate(e)
+  const farR=units.length>1?1.52:1.62, farScreen=units.length>1?1.36:1.44
+  if(studio?.blocked()||(e.shiftKey&&!terrace.still)||(u.handleAt(e)<0&&p.r>farR&&p.screen>farScreen&&!e.target.closest('.metal'))){
     if(lookDrag){
       const {id,x,y}=lookDrag
       lookDrag=null
@@ -62,6 +69,7 @@ stage.addEventListener('pointerdown',e=>{
     return
   }
   if(u.pose.grip||lookDrag)return
+  for(const other of units)if(other!==u)other.leaveRim()
   contacts.set(e.pointerId,u)
   u.down(e)
 })
@@ -89,11 +97,13 @@ document.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch')return
   // A slow frame can outlast any deadline. A mouse left over a new
   // bowl must actually leave the pickup zone and come back, or press.
-  const u=e.buttons||overControls(e)?null:closestBowl(e)
+  const near=e.buttons||overControls(e)?null:closestBowl(e)
   if(!withdrawn||performance.now()<hoverAfter){
-    withdrawn=!e.buttons&&(!u||u.locate(e).screen>1.34)
+    withdrawn=!e.buttons&&(!near||near.locate(e).screen>1.34)
     return
   }
+  const drawing=near&&units.find(v=>v.pose.hover&&v.path.free)
+  const u=drawing&&drawing!==near&&drawing.locate(e).screen<=2.1&&(near.locate(e).r>1.15&&!near.locate(e).body)?drawing:near
   for(const other of units)if(other!==u)other.leaveRim()
   if(u&&!u.pose.grip)moveMallet(u,e)
 })
