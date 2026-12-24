@@ -362,6 +362,10 @@ for (const fill of [.08,.3,.76,1]) {
     assert.equal(plain(a), plain(b), 'the frame remembers something, ' + JSON.stringify(rest))
     moved += Math.abs(sum(one[0].pond.chart[+(n > 1)]))
     assert.equal(JSON.stringify({...s,camera:0}), before, 'the state is only read')
+    const rods = a.bowls.flat().filter(([name]) => name === 'mallet')
+    assert.equal(rods.length, 1)
+    assert.equal(rods[0][1].shown, 1)
+    assert.equal(a.deck.starts.filter((v,i) => i%4===3 && v).length, 1)
     // One call for all drops of a bowl, whatever their number.
     for (const queue of a.bowls) {
       const drops = queue.filter(([name, u]) => name === 'drops' && !u.jet)

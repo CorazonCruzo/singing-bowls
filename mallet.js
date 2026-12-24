@@ -11,10 +11,27 @@ function restingMallet(x, z, dx, dz) {
 }
 const wideRest = restingMallet(1.13, .66, .585, -.81)
 const narrowRest = restingMallet(-.80, 1.25, 1, -.14)
-const ensembleRest = restingMallet(1.23, .59, .12, -.99)
+const ensembleRest = restingMallet(1.34, .73, .32, -.95)
+
+// Each voice retains its own stroke clock. Only one of these targets
+// steers the wood. Preparations can overlap, so compare their deadlines.
+let aimOrder=0
+function leadingHand(units,t) {
+  let live, next, last
+  for (const u of units) {
+    const p=u.pose
+    if (p.grip || p.hover || p.carry || u.impact) {
+      if (!live || p.order>live.pose.order) live=u
+    } else if (p.due>=t) {
+      if (!next || p.due<next.pose.due) next=u
+    } else if (p.moving && t-p.seen<1450 && (!last || p.order>last.pose.order)) last=u
+  }
+  return live || next || last || units.at(-1)
+}
 
 class Mallet {
   constructor() {
+    this.order = 0
     this.seen = -Infinity
     this.grip = false
     this.hover = false
@@ -28,7 +45,7 @@ class Mallet {
     this.lift = this.rise = this.wrist = this.turn = 0
     this.pull = this.gap = this.outward = 0
     this.recoil = this.kick = 0
-    this.shown = 0
+    this.due = -Infinity
     this.awaited = false
   }
   aim(angle, t, pull = 0, direct = false) {
@@ -36,8 +53,10 @@ class Mallet {
       this.time = t
       this.previousTarget = angle
     } else if (!direct && t - this.time > 250) this.time = t
+    this.due = -Infinity
     this.moving = true
     this.direct = direct
+    this.order = ++aimOrder
     this.seen = t
     this.target = angle
     this.pull = pull
@@ -101,6 +120,7 @@ class Mallet {
   lower(t) {
     if (this.grip || this.hover || !this.awaited) return
     this.awaited = false
+    this.due = -Infinity
     this.swing = null
     this.pull = 0
     this.seen = Math.min(this.seen, t - 1450)
@@ -114,6 +134,7 @@ class Mallet {
   land() {
     this.swing = this.flight = this.carry = null
     this.awaited = false
+    this.due = -Infinity
     this.angle = this.previousTarget = this.target
     this.lift = 1
     this.gap = this.outward = this.kick = this.recoil = 0
@@ -153,9 +174,6 @@ class Mallet {
     }
     if (steps) this.previousTarget = this.target
     if(held && this.direct && elapsed>=.1)this.angle+=wrapAngle(this.target-this.angle)
-    // In an ensemble the mallets are put away between phrases. One appears
-    // while it leaves the mat and disappears while it is laid down.
-    this.shown = Math.min(this.shown + elapsed/.14, held || this.carry ? 1 : ease(clip(this.lift*3.2)))
     if (this.flight) {
       this.flight.progress = clip((t - this.flight.start) / this.flight.duration)
       if (this.flight.progress === 1) this.flight = null
@@ -185,7 +203,7 @@ class Mallet {
     if (!held && !this.carry && this.lift < .001 && Math.abs(wrapAngle(this.angle - rest.angle)) < .001) {
       this.angle = rest.angle
       this.lift = this.rise = this.speed = this.wrist = this.turn = 0
-      this.gap = this.outward = this.recoil = this.kick = this.shown = 0
+      this.gap = this.outward = this.recoil = this.kick = 0
       this.moving = false
     }
   }

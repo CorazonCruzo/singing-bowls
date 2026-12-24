@@ -69,6 +69,7 @@ function draw(t){
     else u.settle()
   }
   terrace.paint(t)
+  if(units[0]?.pose.traveller?.arc)wake()
 }
 class Unit{
   constructor(i){
@@ -225,6 +226,8 @@ class Unit{
       const angle = wrapAngle(hand.angle)
       const g = this.grasp = new HandleDrag(p,handle,angle,table,hand.gap,this.geom.view.seat)
       hand.carry = gripPoint(this.geom,g)
+      const travel = units[0]?.pose?.traveller
+      if (travel?.index === this.i) travel.arc = null
       if (table) hand.pickup = hand.lift
       const free = table || hand.gap > .06
       this.path.begin(g.sample(p,0,0),free,!free)
@@ -258,7 +261,7 @@ class Unit{
   }
   moveHandle(p,step) {
     const hand = this.pose, g = this.grasp
-    if (step.gap && (!hand.carry || hand.carry.start != null)) {
+    if (step.gap && this.geom.rod && (!hand.carry || hand.carry.start != null)) {
       hand.carry = gripPoint(this.geom,g)
     }
     if (hand.carry && hand.carry.start == null) {
@@ -518,6 +521,7 @@ class Unit{
       hand.aim(angle,t)
       hand.awaited=true
     }
+    hand.due=t+wait
     wake()
   }
   // A planned rub is heard now.
@@ -525,6 +529,7 @@ class Unit{
     const angle=this.bearingOf(entry)
     this.rubbed={at:entry.at,angle}
     this.pose.awaited=false
+    this.pose.due=-Infinity
     studio?.event(this,1,v,s,entry.auto!==false,entry.at,angle)
     wake()
   }

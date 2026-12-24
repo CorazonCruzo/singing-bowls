@@ -2,7 +2,7 @@
 const clip=(x,a=0,b=1)=>Math.max(a,Math.min(b,x))
 const mix=(a,b,t)=>a+(b-a)*t
 const radians=Math.PI/180
-const seated=30
+const seated=21
 const panLimit=75*radians, cinemaPan=.055
 const lookUp=-38, lookDown=78, overhead=86
 const maxPitch=seat=>Math.min(89,Math.max(lookDown,seat+3))
@@ -285,14 +285,15 @@ function meshData(position,uv,indices,normal){
   return {attributes:{position:attr(position,3),uv:attr(uv,2),normal:attr(normal||position.length,3)},
     index:{array:new Uint16Array(indices),count:indices.length}}
 }
+const chortenSpan=1.85, chortenStart=.19
 function votiveFlags(){
   const pos=[],uv=[],indices=[],hinges=[]
-  const radius=173,scale=2.02*radius/2172
+  const radius=173,scale=chortenSpan*radius/2172
   let id=0
   function anchor(s,y){
-    const a=-.41-(1-s/2172)*2.02
+    const a=-chortenStart-(1-s/2172)*chortenSpan
     // Inverse of the hillside cylinder in materials.js.
-    const h=3-.26*radius+(.638*724-y)*scale
+    const h=3+(.638*724-y)*scale
     pos.push(radius*Math.sin(a),h,-radius*Math.cos(a))
   }
   for(const {count,drop,knots,end} of prayerLines){
@@ -356,6 +357,7 @@ function prayerFlags(panelCount){
   return mesh
 }
 function breezeAt(t){
+  t*=.47
   return .51+.235*Math.sin(.81*t)+.157*Math.sin(1.33*t+2.27)+.072*Math.cos(.37*t)
 }
 // Fixed-step Verlet integration. The eye, frame rate and current level
@@ -397,9 +399,9 @@ class Cloth {
     const air=breezeAt(t)
     const g=31/(60*60)
     for(let first=this.start;first<p.length/3;first+=this.panelSize){
-      const x=p[first*3],wave=t-.146*x-1.08
+      const x=p[first*3],wave=.42*t-.146*x-1.08
       const pulse=Math.sin(1.71*wave)+.42*Math.sin(2.84*wave-.89)
-      const pressure=.077+air*(.517+.306*pulse)+.059*pulse
+      const pressure=.027+air*(.18+.107*pulse)+.021*pulse
       const crosswind=.217+.088*Math.sin(wave*1.76)
       const weight=1+.087*Math.sin(6*x)
       for(let y=1;y<=this.rows;y++){
@@ -410,10 +412,10 @@ class Cloth {
           const i=(first+y*this.stride+u)*3
           const corner=2*u/(this.stride-1)-1
           const eddy=Math.sin(13.41*a+corner*3.72+x*2.86)
-          const push=weight*pressure*(1+roll+corner*twist+eddy*v*.26)
-          const dx=(p[i]-last[i])*.925+g*(push*crosswind+.042*twist)
-          const dy=(p[i+1]-last[i+1])*.925-g*(1-.18*push)
-          const dz=(p[i+2]-last[i+2])*.925-g*push
+          const push=weight*pressure*(1+roll+corner*twist+eddy*v*.16)
+          const dx=(p[i]-last[i])*.815+g*(push*crosswind+.042*twist)
+          const dy=(p[i+1]-last[i+1])*.815-g*(1-.18*push)
+          const dz=(p[i+2]-last[i+2])*.815-g*push
           last[i]=p[i];last[i+1]=p[i+1];last[i+2]=p[i+2]
           p[i]+=dx;p[i+1]+=dy;p[i+2]+=dz
         }
@@ -938,9 +940,9 @@ class BowlGL {
 const vec=(...v)=>new THREE.Vector3(...v)
 const matrix=()=>new THREE.Matrix4()
 const distance=6.35
-// Keep the horizontal cone just under 60° even on an ultrawide display.
-const sceneLens=(w,h,r)=>Math.max(5.35,.90*w/r,.90*h/r)
-const shiftAt=seat=>4*radians*(1-smoothstep(30,70,seat/radians))
+// Keep the horizontal cone near 70° even on an ultrawide display.
+const sceneLens=(w,h,r)=>Math.max(4.6,.73*Math.max(w,h)/r)
+const shiftAt=seat=>10*radians*(1-smoothstep(30,70,seat/radians))
 function turnView(camera,tilt,yaw,x,y,toX,toY){
   const gain=.96/camera.focal
   return [tilt+(y-toY)*gain,yaw+(toX-x)*gain]
@@ -1026,24 +1028,55 @@ function headCamera(w,h,cx,aimY,radius,seat,tilt,yaw,zoom=1,lens=distance,offset
 
 const finishes=[[1.,.727,.46],[1.12,.546,.348],[.86,.85,.84]]
 const ease=x=>x*x*(3-2*x)
-// The pad is a rounded cylinder. Project its axis on the radial section of
-// the bowl and find the closest permissible pivot for this particular lean.
-function wallClearance(height, outward, up) {
-  let distance = 1.1
-  if (up < .42) return distance
-  const pad = .111
-  const across2 = Math.max(0, 1 - outward * outward - up * up)
-  const offset = pad * outward / Math.hypot(outward, up)
-  for (let i = 1; i <= 18; i++) {
-    const [r, y] = vessel[i]
-    const along = clip((y - height - offset) / up, .04 - pivot, .62 - pivot)
-    const dy = y - height - up * along
-    if (Math.abs(dy) < pad) {
-      const radius = r + Math.sqrt(pad * pad - dy * dy)
-      distance = Math.max(distance, Math.sqrt(radius * radius - across2 * along * along) - outward * along)
-    }
+// Support planes of the solid bounded by the outer wall and the closed
+// mouth. A separating plane clears the entire stick, including its ends.
+// Enclose pad and handle with two coaxial cylinders in the same frame.
+const sections=Array.from({length:33},(_,i)=>{
+  const angle=i*Math.PI/64,c=Math.cos(angle),s=Math.sin(angle)
+  const wall=Math.max(...vessel.slice(0,19).map(([r,y])=>c*r+s*y))
+  return {c,s,wall}
+})
+function woodSupport(dot){
+  const side=Math.sqrt(Math.max(0,1-dot*dot))
+  return Math.min(Math.min(0,.655*dot)-.111*side,
+    (dot<0?1.598:.655)*dot-.089*side)
+}
+function wallClearance(height,outward,up,size){
+  if(up<.42)return 1.1
+  let reach=Infinity
+  for(const {c,s,wall} of sections){
+    const dot=c*outward+s*up
+    const edge=wall+.001-height*s-size*(woodSupport(dot)-pivot*dot)
+    if(c>.001)reach=Math.min(reach,edge/c)
   }
-  return distance
+  return Math.max(1.04,reach)
+}
+// Required vertical translation of the rod in its owner's coordinates.
+// Every neighbour supplies a lower bound, so one pass clears them all.
+function clearance(position,shaft,size,seats){
+  let lift=0
+  for(const [x,z,r] of seats){
+    const ax=position.x-x,az=position.z-z
+    const along=clip(-(ax*shaft.x+az*shaft.z)/(shaft.x**2+shaft.z**2||1),0,1.598*size)
+    if(Math.hypot(ax,az)>1.006*r+1.71*size)continue
+    // The pivot normal is exact at contact. A low, almost horizontal
+    // handle can come closer to the vessel than the pivot does.
+    let rise=Infinity
+    for(const at of [pivot*size,along]){
+      const dx=ax+shaft.x*at,dz=az+shaft.z*at
+      const radius=Math.hypot(dx,dz)
+      const outward=(dx*shaft.x+dz*shaft.z)/(radius||1)
+      for(const {c,s,wall} of sections){
+        const dot=c*outward+s*shaft.y
+        const separation=(radius-at*outward)*c+position.y*s+size*woodSupport(dot)-r*(wall+.001)
+        if(separation>=-1e-9){rise=0;break}
+        if(s>0)rise=Math.min(rise,-separation/s)
+      }
+      if(!rise)break
+    }
+    lift=Math.max(lift,rise)
+  }
+  return lift
 }
 // The mallet is placed on every frame. These are the intermediate steps of
 // that sum, they mean nothing between two calls.
@@ -1054,7 +1087,7 @@ const newPose = () => ({position:vec(), q:new THREE.Quaternion()})
 const departure = newPose()
 // A rod in the hand of one player. Whoever keeps it can fill it again.
 const newRod = () => ({...newPose(), matrix:matrix(), tip:vec(), end:vec()})
-function stickPose(p, s, compact, {position, q}) {
+function stickPose(p, s, compact, {position, q},size=1) {
   const {rest, lift, angle, wrist, gap, recoil} = p
   const radial = scratch.radial.set(Math.cos(angle), 0, Math.sin(angle))
   const tangent = scratch.tangent.set(-radial.z, 0, radial.x)
@@ -1087,14 +1120,14 @@ function stickPose(p, s, compact, {position, q}) {
   q.setFromUnitVectors(up, scratch.shaft.set(rest.dx, 0, rest.dz))
   q.slerp(scratch.q.setFromUnitVectors(up, grip), lift + .46 * lift * (1 - lift))
   const shaft = scratch.shaft.copy(up).applyQuaternion(q)
-  const height = .111 + pivot * shaft.y + .556 * ease(lift) +
+  const height = size*(.111 + pivot * shaft.y) + (.87-size*.213) * ease(lift) +
     lift * (.011 * radial.z + .021 * wrist * radial.x + gap * .18 + recoil * .48)
-  const wall = wallClearance(height, shaft.dot(radial), shaft.y)
+  const wall = wallClearance(height, shaft.dot(radial), shaft.y,size)
   const blend = ease(lift)
   const reach = mix(rest.radius, wall + gap + recoil, blend) + .16 * lift * (1 - lift)
   position.copy(radial).multiplyScalar(Math.max(wall, reach))
   position.y = height
-  position.addScaledVector(shaft, -pivot)
+  position.addScaledVector(shaft, -pivot*size)
   const roll = lift * (.19 * radial.x + .24 * wrist)
   q.multiply(scratch.roll.setFromAxisAngle(up, roll))
 }
@@ -1109,11 +1142,11 @@ function gripPoint({rod,view,r}, drag) {
   const [x,y] = view.point(point)
   drag.anchor ??= [x-r*drag.baseX,y-r*drag.baseY]
   // The rod itself moves on, the hold keeps its first direction.
-  return {point, view, along:.103+1.407*drag.wood, q:rod.q.clone(),
+  return {point, view, along:(.103+1.407*drag.wood)*rod.size, q:rod.q.clone(),
     baseX:(x-drag.anchor[0])/r, baseY:(y-drag.anchor[1])/r,
     dx:0, dy:0, trailX:0, trailY:0, blend:0}
 }
-function holdRod(position,q,grip) {
+function holdRod(position,q,grip,size,seats) {
   const {view,point,along,dx,dy,blend} = grip
   const lift = ease(clip(Math.hypot(dx,dy)/.65))
   // Let the wrist tip the wood up a little on pickup. The fingers stay
@@ -1129,22 +1162,37 @@ function holdRod(position,q,grip) {
   const at = scratch.at.copy(point).add(view.slide(dx,dy,point))
   // Drawing down towards the player would push the pad through the mat.
   // Come closer on the same viewing ray, preserving the screen position.
-  const floor = .111 + lean.y*along + .075*lift
+  const floor = .111*size + lean.y*along + .075*lift
   const eye = scratch.eye.fromArray(view.eye)
   if (at.y < floor && eye.y > floor) at.lerp(eye,(floor-at.y)/(eye.y-at.y))
   at.addScaledVector(lean,-along)
+  // Slide the fingers towards the eye on the same ray until the entire
+  // rod clears bronze. The grabbed material point stays under the cursor.
+  if(clearance(at,lean,size,seats)>0){
+    const ray=eye.sub(at).addScaledVector(lean,-along)
+    const probe=scratch.grip
+    let low=0,high=1
+    for(let i=0;i<18;i++){
+      const k=(low+high)/2
+      probe.copy(at).addScaledVector(ray,k)
+      if(clearance(probe,lean,size,seats)>0)low=k
+      else high=k
+    }
+    at.addScaledVector(ray,high)
+  }
   position.lerp(at,1-blend)
   q.slerp(rotation,1-blend)
 }
-function striker(p, s, compact, rod = newRod()) {
+const soloSeat=[[0,0,1]]
+function striker(p, s, compact, rod = newRod(),size=1,seats=soloSeat,arc=null) {
   const {position, q, matrix:model} = rod
-  stickPose(p, s, compact, rod)
-  if (p.flight) {
+  stickPose(p, s, compact, rod,size)
+  if (p.flight && !arc) {
     const {from, progress} = p.flight
     // Continue a pickup into a reach across the opening when the pointer
     // moves on. Avoid changing the arc's direction at the angle seam.
     const crossing = Math.max(p.flight.crossing, ease(clip((Math.abs(wrapAngle(p.angle-from.angle))-.72)/.9)))
-    stickPose(from, s, compact, departure)
+    stickPose(from, s, compact, departure,size)
     const fraction = ease(progress)
     const over = ease(clip((progress - .285) / .495))
     const height = mix(departure.position.y, position.y, fraction)
@@ -1152,22 +1200,74 @@ function striker(p, s, compact, rod = newRod()) {
     // bearing, lift clear of the lip before moving across the opening.
     const a = Math.atan2(departure.position.z, departure.position.x)
     const b = Math.atan2(position.z, position.x)
-    const arc = a + wrapAngle(b - a) * fraction
+    const bearing = a + wrapAngle(b - a) * fraction
     const reach = mix(Math.hypot(departure.position.x, departure.position.z), Math.hypot(position.x, position.z), fraction)
       + .124 * Math.sin(progress * Math.PI)
-    position.x = mix(Math.cos(arc) * reach, mix(departure.position.x, position.x, over), crossing)
-    position.z = mix(Math.sin(arc) * reach, mix(departure.position.z, position.z, over), crossing)
+    position.x = mix(Math.cos(bearing) * reach, mix(departure.position.x, position.x, over), crossing)
+    position.z = mix(Math.sin(bearing) * reach, mix(departure.position.z, position.z, over), crossing)
     const arcHeight = Math.sin(progress*Math.PI)
     position.y = height + arcHeight*(.11 + 1.01*crossing)
     position.x += .072 * arcHeight*arcHeight * crossing
     q.slerp(departure.q, 1 - fraction)
   }
-  if (p.carry) holdRod(position,q,p.carry)
+  if (p.carry) holdRod(position,q,p.carry,size,seats)
+  if(arc){
+    // Rise before crossing the first wall, settle after the last one.
+    const u=arc.progress,across=ease(clip((u-.19)/.62))
+    const from=arc.from
+    position.x=mix(from.x,position.x,across)
+    position.z=mix(from.z,position.z,across)
+    const high=arc.height+.26*size*Math.sin(Math.PI*u)**2
+    const lift=ease(clip(u/.35)),land=ease(clip((u-.65)/.35))
+    position.y=mix(mix(from.y,high,lift),position.y,land)
+    q.slerp(arc.q,1-ease(u))
+  }
   const shaft = scratch.shaft.copy(up).applyQuaternion(q)
-  model.compose(position, q, scratch.size)
-  rod.tip.copy(position).addScaledVector(shaft, .103)
-  rod.end.copy(position).addScaledVector(shaft, 1.51)
+  position.y+=clearance(position,shaft,size,seats)
+  rod.size=size
+  model.compose(position, q, scratch.size.set(size,size,size))
+  rod.tip.copy(position).addScaledVector(shaft, .103*size)
+  rod.end.copy(position).addScaledVector(shaft, 1.51*size)
   return rod
+}
+// World-space history belongs to the instrument, never the reusable Frame.
+// A new destination, even in mid-flight, starts at the last rendered pose.
+function placeMallet(units,t,s,compact,frame){
+  const owner=leadingHand(units,t),p=owner.pose
+  const [x,z,r]=owner.geom.place
+  const rod=frame.rod
+  if(units.length===1){
+    striker(p,s,compact,rod)
+    return owner
+  }
+  const size=units.at(-1).geom.place[2]/r
+  const seats=units.map(({geom:{place:[a,b,k]}})=>[(a-x)/r,(b-z)/r,k/r])
+  const travel=units[0].pose.traveller??={...newPose(),index:owner.i}
+  if(travel.index!==owner.i){
+    const from=travel.position.clone().sub(vec(x,0,z)).multiplyScalar(1/r)
+    const span=Math.hypot(from.x,from.z)
+    const duration=clip(148+span*24,175,335)
+    travel.arc={from,q:travel.q.clone(),start:t,duration,progress:0,
+      height:Math.max(...seats.map(a=>a[2]))*1.006+.19*size}
+    travel.index=owner.i
+  }
+  if(travel.arc){
+    const a=travel.arc
+    // A real downswing can shorten the remaining travel. Rescale only
+    // the part ahead of us so a new deadline cannot jump the wood.
+    const due=p.swing?.end??p.due
+    if(due-t>=60 && due<a.start+a.duration-1){
+      const left=due-t
+      a.duration=left/(1-a.progress)
+      a.start=t-a.progress*a.duration
+    }
+    a.progress=clip((t-a.start)/a.duration)
+    if(a.progress===1)travel.arc=null
+  }
+  striker(p,s,compact,rod,size,seats,travel.arc)
+  travel.position.copy(rod.position).multiplyScalar(r).add(vec(x,0,z))
+  travel.q.copy(rod.q)
+  return owner
 }
 // A narrow portrait crop must still leave both ends of the resting mallet
 // on screen in the initial view.
@@ -1185,7 +1285,7 @@ function veranda(deck,camera,out=matrix()){
   const y=1+camera.lens*Math.sin(seated*radians),z=camera.lens*Math.cos(seated*radians)
   const scale=(z+deck.rear)/15.4
   deck.side=15.4*scale
-  return out.makeScale(scale,scale,scale).setPosition(0,y-8.9*scale,z-4.4*scale).elements
+  return out.makeScale(scale,scale,scale).setPosition(0,y-2.86*scale,z-4.4*scale).elements
 }
 // Everything one frame hands to the shaders. Each list inherits from a wider
 // one: what all of the scene shares, then a bowl, then one part of the bowl.
@@ -1195,11 +1295,12 @@ const under=(base,own)=>Object.assign(Object.create(base),own)
 class Frame{
   constructor(){
     const id=matrix().elements,weave=5,layer=8
-    const common=this.common={jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,
+    const common=this.common={chortenSpan,chortenStart,jet:0,wood:1,hammer:0,craft:4,cedar:3,rug:6,sky:2,gompa:15,chorten:9,ridge:10,weather:11,
       spurs:12,bark:13,ficus:14,lamps:7,vista:16,forest:17,pond:21,fans:22,sunDir:[0,0,0]}
     this.deck=under(common,{layer,model:id,view:id,size:[0,0],matSize:[0,0],optics:[0,0,0,0],
       seats:Array(12).fill(0),starts:Array(12).fill(0),ends:Array(12).fill(0)})
     const structure=this.structure=under(common)
+    this.rod=newRod()
     this.cord=matrix()
     this.trees=under(structure,{layer,model:this.cord.elements})
     this.flags=under(structure,{weave,model:this.cord.elements})
@@ -1211,14 +1312,14 @@ class Frame{
   set(j){
     if(this.sets[j])return this.sets[j]
     const place=()=>{const m=matrix();return [m,m.elements]}
-    const [level,surface]=place(),[foot,jet]=place(),rod=newRod()
+    const [level,surface]=place(),[foot,jet]=place()
     const all=under(this.common,{model:matrix().elements,tint:finishes[j],tip:[0,0,0],handle:[0,0,0],
       pourPoint:[-.28,-.1],spray:null,fling:null,sway:[0,0,0]})
-    return this.sets[j]={all,rod,level,foot,stick:[[0,0],[0,0]],queue:[],
+    return this.sets[j]={all,level,foot,stick:[[0,0],[0,0]],queue:[],
       wave:{swing:null,ripe:0,fill:0,flow:0,water:0,wet:0,pour:all.pourPoint},
       fabric:['fabric',all],metal:['metal',all],liquid:['liquid',under(all,{model:surface,place:j,surface:null,lace:null})],
       stream:['drops',under(all,{jet:1,model:jet}),'stream'],drops:['drops',all,'drops',0],
-      mallet:['mallet',under(all,{model:rod.matrix.elements,shown:1})]}
+      mallet:['mallet',under(all,{model:this.rod.matrix.elements,shown:1})]}
   }
 }
 function sceneFrame(units,t,s,w,h,frame=new Frame()){
@@ -1228,18 +1329,20 @@ function sceneFrame(units,t,s,w,h,frame=new Frame()){
   Object.assign(common,{wind:s.wind??0,air:s.air??.5,day,light,twilight,studioLight:+dark,
     optics:s.camera.optics,valley:+(s.place===1),pixelCone,time,quality:s.quality,tool:s.tool})
   skySource(s.place,day,common.sunDir)
-  Object.assign(deck,s.camera.uniforms,{lod:Math.max(0,Math.log2(1080*pixelCone)),rear:4.25})
+  Object.assign(deck,s.camera.uniforms,{lod:Math.max(0,Math.log2(1080*pixelCone)),rear:11.2})
   deck.size[0]=w;deck.size[1]=h
   for(const list of [deck.seats,deck.starts,deck.ends])list.fill(0)
   bowls.length=0
+  const compact=w<h*1.13
+  for(const u of units)if(!u.pose.rest)u.pose.advance(t,s.multi?ensembleRest:compact?narrowRest:wideRest)
+  const owner=placeMallet(units,t,s,compact,frame)
+  const rod=frame.rod,[ox,oz,ownerScale]=owner.geom.place
   for(const u of units){
     const {view,place}=u.geom
-    const compact=w<h*1.13
-    const j=u.i,i=j*4,set=frame.set(j),{all,rod,wave,queue}=set
-    if(!u.pose.rest)u.pose.advance(t,s.multi?ensembleRest:compact?narrowRest:wideRest)
-    const shown=s.multi?u.pose.shown:1
-    u.geom.rod=striker(u.pose,s,compact,rod)
-    const visible=shown>.3&&view.depth(rod.tip)>0&&view.depth(rod.end)>0
+    const j=u.i,i=j*4,set=frame.set(j),{all,wave,queue}=set
+    const active=u===owner
+    u.geom.rod=active?rod:null
+    const visible=active&&view.depth(rod.tip)>0&&view.depth(rod.end)>0
     if(visible){view.point(rod.tip,set.stick[0]);view.point(rod.end,set.stick[1])}
     u.geom.stick=visible?set.stick:null
     const [cx,cz,scale]=place
@@ -1247,8 +1350,12 @@ function sceneFrame(units,t,s,w,h,frame=new Frame()){
     deck.rear=Math.max(deck.rear,1.38*scale-cz)
     for(let end=0;end<2;end++){
       const point=end?rod.end:rod.tip,list=end?deck.ends:deck.starts
-      list[i]=cx+point.x*scale;list[i+1]=cz+point.z*scale;list[i+2]=point.y;list[i+3]=shown
-      point.toArray(end?all.handle:all.tip)
+      const x=ox+point.x*ownerScale,z=oz+point.z*ownerScale
+      if(active){
+        list[i]=x;list[i+1]=z;list[i+2]=point.y;list[i+3]=1
+      }
+      const local=end?all.handle:all.tip
+      local[0]=(x-cx)/scale;local[1]=point.y*ownerScale/scale;local[2]=(z-cz)/scale
     }
     // The bowl is asked once for the whole state of its wave.
     const heard=u.sound?.(t)
@@ -1277,17 +1384,14 @@ function sceneFrame(units,t,s,w,h,frame=new Frame()){
       }
       if(airborne)queue.push(set.drops)
     }
-    if(shown>0){
-      set.mallet[1].shown=shown
-      queue.push(set.mallet)
-    }
+    if(active)queue.push(set.mallet)
     bowls.push(queue)
   }
   const span=deck.matSize
   span[0]=2.56;span[1]=1.71
   if(s.multi)for(let i=0;i<4*units.length;i+=4){
     const x=deck.seats[i],z=deck.seats[i+1],r=deck.seats[i+2]
-    span[0]=Math.max(span[0],Math.abs(x)+1.32*r)
+    span[0]=Math.max(span[0],Math.abs(x)+(i===4*(units.length-1)?2.12:1.32)*r)
     span[1]=Math.max(span[1],Math.abs(z+.17)*1.36+1.6*r)
   }
   deck.rear=Math.max(deck.rear,span[1]+1.9)

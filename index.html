@@ -64,7 +64,7 @@
   <span class="flickHint">Теперь можно без клика. Отведите пестик от края и быстро верните к чаше.</span>
 </div>
 <div class="actions">
-<button id="placeButton" aria-label="Пространство и угол обзора" aria-controls="placePanel" aria-expanded="false" title="Пространство"><svg><use href="#land"/></svg><span>Пространство</span><small id="angleHint">30°</small></button><button id="endless" aria-label="Непрерывная игра" hidden aria-pressed="false" title="Чаши продолжат вашу фразу без остановки"><svg><use href="#loop"/></svg><span>Непрерывно</span></button>
+<button id="placeButton" aria-label="Пространство и угол обзора" aria-controls="placePanel" aria-expanded="false" title="Пространство"><svg><use href="#land"/></svg><span>Пространство</span><small id="angleHint">21°</small></button><button id="endless" aria-label="Непрерывная игра" hidden aria-pressed="false" title="Чаши продолжат вашу фразу без остановки"><svg><use href="#loop"/></svg><span>Непрерывно</span></button>
 <button id="hush" title="Остановить звук" aria-label="Тишина"><svg><use href="#hand"/></svg><span>Тишина</span></button></div>
 
 <div id="transport" hidden>
@@ -80,7 +80,7 @@
 </aside>
 <aside class="drawer" id="placePanel" role="region" aria-label="Пространство" hidden>
   <div class="drawerTitle"><h2>Пространство</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
-  <label id="heightControl"><span>Угол обзора <output id="angleValue" for="seatHeight">30°</output></span><input type="range" id="seatHeight" min="16" max="86" step="0.5" value="30"></label>
+  <label id="heightControl"><span>Угол обзора <output id="angleValue" for="seatHeight">21°</output></span><input type="range" id="seatHeight" min="16" max="86" step="0.5" value="21"></label>
   <div class="row camera"><button id="front">Сидя</button><button id="higherView">Выше</button><button id="above">Сверху</button></div>
   <div class="scenery" role="group" aria-label="Окружение">
     <button><i></i>Озеро Фева</button><button><i></i>Аннапурна</button><button><i></i>Темнота</button>
@@ -95,7 +95,7 @@
       <option value="night">Ночь</option>
     </select>
   </label>
-  <label class="tilt">Оглядеться<input type="range" id="tilt" min="-38" max="78" value="30"></label>
+  <label class="tilt">Оглядеться<input type="range" id="tilt" min="-38" max="78" value="21"></label>
   <label>Масштаб<input type="range" id="zoom" min="72" max="129" value="100"></label>
   <label class="tilt"><input type="checkbox" id="motion" checked>Ветер и волны</label>
   <label class="tilt"><input type="checkbox" id="cinema">Движение камеры в «Слушать»</label>

@@ -470,7 +470,7 @@ async function checkPanels(cdp, press) {
     await event('mousePressed',x,y,true)
     await event('mouseReleased',x,y)
   }
-  await cdp.eval(`count(1);hush();orbit(30);layout();forces.length=0
+  await cdp.eval(`count(1);hush();orbit(seated);layout();forces.length=0
     globalThis.moves=0
     for(const key of ['down','move','roll','sing']){
       const old=Unit.prototype[key]
@@ -490,7 +490,7 @@ async function checkPanels(cdp, press) {
     await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:640,y:500,deltaY:140,deltaX:0})
     await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:530,y:100,deltaY:100,deltaX:0})
     await press('1','Digit1',49,0,'1')
-    assert(await cdp.eval('settings.zoom===1&&settings.yaw===0&&settings.elevation===30'))
+    assert(await cdp.eval('settings.zoom===1&&settings.yaw===0&&settings.elevation===seated'))
     await quiet()
     await event('mousePressed',640,550,true)
     assert(await cdp.eval('!uiOpen()&&!contacts.size'))
@@ -540,8 +540,9 @@ async function checkPanels(cdp, press) {
     }
     $('seatHeight').dispatchEvent(new Event('change'))
     if(load('room',{}).height!==86)throw Error('angle not saved')
-    recallSpace({height:21.5});if(settings.seat!==21.5)throw Error('legacy angle')
-    orbit(30);rememberSpace()
+    recallSpace({height:20});if(settings.seat!==20)throw Error('legacy angle 20')
+    recallSpace({height:30});if(settings.seat!==30)throw Error('legacy angle 30')
+    orbit(seated);rememberSpace()
     return {points,error}
   })()`)
   assert(checked.error<1e-8)
@@ -863,6 +864,7 @@ async function run() {
       await touch('touchStart', rims[0])
       await touch('touchStart', rims[0], [...rims[1], 1])
       assert.equal(await cdp.eval('contacts.size'), 2)
+      assert.equal(await cdp.eval('leadingHand(units,performance.now()).i'),2)
       assert(await cdp.eval('!pinch&&settings.zoom===1'))
       await sleep(300)
       await touch('touchEnd', [...rims[1], 1])
@@ -1024,7 +1026,7 @@ async function run() {
             }
           }
           delete u.sound
-          orbit(30);layout()
+          orbit(seated);layout()
           return {changed,centre:p.travel[0]}
         }
         globalThis.rest = n => {
@@ -1166,7 +1168,25 @@ async function run() {
       // A context that never returns.
       await cdp.eval('terrace.losses=[];cut.loseContext()')
       await until('terrace.still&&terrace.ready&&document.body.dataset.renderer==="canvas"', 'the prepared views take over', 300)
-      await cdp.eval('layout();terrace.paint(performance.now())')
+      assert.deepEqual(await cdp.eval(`(()=>{
+        const painter=terrace.backend, draw=painter.mallet, counts=[]
+        let calls=0
+        painter.mallet=function(...args){calls++;return draw.apply(this,args)}
+        for(const n of [1,2,3]){
+          count(n);layout()
+          const t=performance.now()
+          units[0].steer(.4,t)
+          for(const dt of [0,120,420]){
+            calls=0
+            for(const u of units)u.pose.advance(t+dt,u.rest)
+            const a=terrace.state
+            painter.render(sceneFrame(units,t+dt,a,terrace.w,terrace.h,terrace.frame),units,t+dt,a,terrace.w,terrace.h)
+            counts.push(calls)
+          }
+        }
+        painter.mallet=draw
+        return counts
+      })()`),Array(9).fill(1),'one Canvas 2D mallet, even in transit')
       assert.deepEqual(tab.errors, [], 'slice 3 errors: ' + tab.errors.join('; '))
       console.log(`OK slice 3: the water of the model, a still mirror for one bowl and three, ${busy.all} calls for three bowls with ${busy.drops.join('+')} drops, ` +
         `passage ${passage.ms.toFixed(0)} ms, context lost and returned (difference ${back.difference.toFixed(3)} of 255), fallback`)

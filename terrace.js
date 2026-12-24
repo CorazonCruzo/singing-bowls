@@ -28,6 +28,7 @@ class StillView{
     const g=this.g
     g.setTransform(g.canvas.width/w,0,0,g.canvas.height/h,0,0)
     g.clearRect(0,0,w,h)
+    let front
     for(const u of units){
       const {x,y,r,view}=u.geom
       const a=frame.bowls[u.i][0][1]
@@ -40,7 +41,7 @@ class StillView{
       }
 
       const rod=frame.bowls[u.i].find(q=>q[0]==='mallet')
-      const back=rod&&Math.sin(u.pose.angle)<0
+      const back=rod&&a.tip[2]<0&&a.tip[1]<1.05
       g.save()
       onDisc(g,disc(view,1,0))
       const sh=g.createRadialGradient(0,0,.42,0,0,1.27)
@@ -81,8 +82,9 @@ class StillView{
         g.restore()
         this.drops(view,r,s,a,u.spray)
       }
-      if(rod&&!back)this.mallet(u,a,s,t)
+      if(rod&&!back)front=u
     }
+    if(front)this.mallet(front,frame.bowls[front.i][0][1],s,t)
   }
   surface(t,s,i,e,{sway:[,c,d]},ellipse){
     const id=s.place===2?'water2':s.elevation>68?'waterTop':
@@ -143,12 +145,11 @@ class StillView{
     const [x,y]=view.point(vec(...a.tip)),[ex,ey]=view.point(vec(...a.handle))
     const len=Math.hypot(ex-x,ey-y)
     g.save();g.translate(x,y);g.rotate(Math.atan2(ey-y,ex-x))
-    if(s.multi)g.globalAlpha=u.pose.shown
-    if(u.pose.lift<.99){
-      g.shadowColor='rgba(0,0,0,'+(1-u.pose.lift)+')'
+    if(a.tip[1]<.6){
+      g.shadowColor='rgba(0,0,0,'+(1-a.tip[1]/.6)+')'
       g.shadowBlur=r*.06;g.shadowOffsetY=r*.048;g.shadowOffsetX=r*.034
     }
-    g.drawImage(this.art['stick'+s.tool],-len*.103,-.133*r,len*1.2,r*.266)
+    g.drawImage(this.art['stick'+s.tool],-len*.103,-.133*r*u.geom.rod.size,len*1.2,r*.266*u.geom.rod.size)
     g.restore()
   }
 }
@@ -334,7 +335,8 @@ class Terrace {
       const row=stack&&u.i?1:0
       const cols=stack?(row?n-1:1):n
       const slot=(u.i-row+.5)/cols
-      const cx=w*(cols===3?mix(.5,slot,.925):slot)
+      // Reserve a strip of mat beyond the last instrument for the grip.
+      const cx=w*(cols===1?slot:cols===3?.456+.859*(slot-.5):.452+.95*(slot-.5))
       let rr,cy
       if(single){
         const top=smoothstep(30,overhead,angle)
@@ -345,15 +347,15 @@ class Terrace {
         const low=Math.min(w*widthLimit,(portrait?.17:.202)*h,fit)
         const high=Math.min(w*widthLimit,(portrait?.217:.262)*h,(playBottom-upper-24)/(yMin+yMax+.7))
         rr=Math.max(16,mix(low,high,top))
-        cy=mix(Math.min(h*(portrait?.562:.607),bottom-low*below),Math.min(h*.442,playBottom-high*yMax+8),top)
+        cy=mix(Math.min(h*(portrait?.562:.645),bottom-low*below),Math.min(h*.442,playBottom-high*yMax+8),top)
       }else{
-        rr=Math.max(28,Math.min(rowH/(yMin+yMax+.83),w/cols*.405))*(1-u.i*.064)
+        rr=Math.max(28,Math.min(rowH/(yMin+yMax+.83),w/cols*(cols===2?.358:.405)))*(1-u.i*.064)
         cy=upper+(row+.5)*rowH-(yMax-yMin)*rr*.5-12
         if(!stack){
           const top=smoothstep(30,overhead,angle)
-          const limit=n===3?w*.121:w*.18
+          const limit=n===3?w*.111:w*.164
           rr=mix(Math.min(rr,limit*(1-u.i*.046),Math.max(28,(playBottom-h*.521-28)/1.38)),rr,top)
-          cy=mix(Math.min(h*.573,playBottom-rr*1.37-28),cy,top)
+          cy=mix(Math.min(h*.576,playBottom-rr*1.37-36),cy,top)
         }
       }
       if(!camera){

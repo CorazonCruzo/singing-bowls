@@ -401,21 +401,26 @@ for (const wait of [1650, 1850, 1995, 2300]) {
   near(v.at, due, 1e-4, 'the sound is due when the pad lands, however late the frame is')
 }
 
-// In an ensemble a mallet fades in and out. It never blinks.
+// Overlapping preparations steer just one hand towards the nearest note.
 {
   const s = watched()
   s.run('startPiece(0)')
-  let last = [0,0,0], most = 0
+  const visited = new Set()
   for (let i = 0; i < 1800; i++) {
     s.advance(16)
-    const shown = [...s.run('units.map(u=>u.pose.shown)')]
-    shown.forEach((v, k) => most = Math.max(most, Math.abs(v - last[k])))
-    last = shown
+    const [owner, due, soonest] = s.run(`(()=>{
+      const t=performance.now(),u=leadingHand(units,t)
+      return [u.i,u.pose.due,Math.min(...units.map(v=>v.pose.due).filter(d=>d>=t))]
+    })()`)
+    if (Number.isFinite(soonest)) {
+      assert.equal(due, soonest)
+      visited.add(owner)
+    }
   }
-  assert(most < .16, 'a jump of ' + most)
+  assert(visited.size >= 2)
   s.run('pausePiece()')
   s.advance(3000)
-  assert(s.run('units.every(u=>u.pose.shown===0&&!u.pose.moving)'))
+  assert(s.run('units.every(u=>!u.pose.moving)&&leadingHand(units,performance.now())===units.at(-1)'))
 }
 
 // The system learns what is playing, where it cares to know.
@@ -437,4 +442,4 @@ for (const wait of [1650, 1850, 1995, 2300]) {
   assert.equal(mediaSession.playbackState + audioSession.type, 'noneauto')
   assert.equal(mediaSession.metadata, null)
 }
-console.log('OK: bowl model, old tapes, blocked thread, contact and sound, steady singing, freeze, pause, hidden tab, joining in, cancelled strike, ensemble mallets, system controls')
+console.log('OK: bowl model, old tapes, blocked thread, contact and sound, steady singing, freeze, pause, hidden tab, joining in, cancelled strike, one ensemble mallet, system controls')

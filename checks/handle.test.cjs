@@ -13,7 +13,7 @@ const window = {addEventListener() {}}
 const api = vm.runInNewContext(
   ['vendor/geometry.js','water.js','scene.js','terrace.js','gesture.js','mallet.js','modes.js','bowl.js'].map(read).join(';\n') +
   ';room={ctx:{state:"running"}};units=[1];wake=unlock=()=>{};\n' +
-  '({Unit,Mallet,RimPath,ScrollTurn,Motion,headCamera,sceneFrame,settings,terrace,seated})',
+  '({Unit,Mallet,RimPath,ScrollTurn,Motion,headCamera,sceneFrame,settings,terrace,seated,models,gripPoint,vessel,waterY,wetRadius,Frame,ensembleRest})',
   {performance:{now:()=>now},clearTimeout,document,window,matchMedia:()=>({matches:false})}
 )
 function take({portrait=false,angle=null,elevation=api.seated,yaw=0,wood=.69}={}) {
@@ -148,5 +148,82 @@ for (const reach of [true,false]) {
     frame(200)
     assert.equal(hits.length,2)
   }
+}
+// Measure the rendered lathe, independently of the motion solver.
+// Distance to the convex envelope of bronze with a closed mouth, and to
+// a full water cylinder. Negative values mean intrusion, in local radii.
+{
+  const {Mallet,headCamera,sceneFrame,settings,models,gripPoint,vessel,waterY,wetRadius}=api
+  const mesh=models().mallet.attributes.position.array
+  const water=waterY(1),wet=wetRadius(water)
+  const planes=[]
+  for(let i=1;i<=18;i++){
+    const [r,h]=vessel[i],[a,b]=vessel[i-1]
+    if(r>a)continue
+    const length=Math.hypot(r-a,h-b),c=(h-b)/length,s=(a-r)/length
+    planes.push([c,s,Math.max(...vessel.slice(0,19).map(([x,y])=>x*c+y*s))])
+  }
+  const seat=api.seated*Math.PI/180
+  const camera=headCamera(1280,820,640,480,145,seat,seat,0,1,7.1,10*Math.PI/180)
+  const state={...settings,camera,seat:api.seated,quality:1,flow:0,fill:1,multi:true}
+  const places=[[-2.98,0,1],[-.395,.041,.95],[2.2,-.034,.915]]
+  const team=places.map((place,i)=>({i,geom:camera.bowl(place),pose:new Mallet(),level:()=>0}))
+  const pool=new api.Frame()
+  const stats={}
+  let prev,step=0
+  function sample(t,label) {
+    for(const {pose} of team)pose.advance(t,api.ensembleRest)
+    const frame=sceneFrame(team,t,state,1280,820,pool)
+    const visible=team.filter(u=>u.geom.stick)
+    assert.equal(visible.length,1)
+    assert.equal(frame.bowls.flat().filter(([name])=>name==='mallet').length,1)
+    const {geom:{rod,place:[cx,cz,k]}}=visible[0]
+    const m=rod.matrix.elements
+    const pos=[cx+k*m[12],k*m[13],cz+k*m[14]]
+    if(prev)step=Math.max(step,Math.hypot(...pos.map((x,j)=>x-prev[j])))
+    prev=pos
+    const record=stats[label]??={wall:Infinity,water:Infinity}
+    for(const [ox,oz,scale] of places)for(let i=0;i<mesh.length;i+=3){
+      const a=mesh[i],b=mesh[i+1],c=mesh[i+2]
+      const x=(cx-ox+k*(a*m[0]+b*m[4]+c*m[8]+m[12]))/scale
+      const y=k*(a*m[1]+b*m[5]+c*m[9]+m[13])/scale
+      const z=(cz-oz+k*(a*m[2]+b*m[6]+c*m[10]+m[14]))/scale
+      const r=Math.hypot(x,z)
+      let gap=Math.max(y-1.006,r-1.005)
+      if(gap<record.wall)for(const [u,v,w] of planes)gap=Math.max(gap,u*r+v*y-w)
+      record.wall=Math.min(record.wall,gap)
+      record.water=Math.min(record.water,Math.max(y-water,r-wet))
+    }
+  }
+  sample(0,'rest')
+  for(let t=4;t<=1200;t+=4){
+    if(t===4)team[0].pose.guide(.4,t)
+    if(t===400)team[1].pose.guide(1.18,t)
+    if(t===800)team[2].pose.guide(2.55,t)
+    sample(t,'transfer')
+  }
+  assert(step<.34,'largest step in four milliseconds '+step)
+  const {pose,geom}=team[2]
+  pose.grip=true
+  pose.carry=gripPoint(geom,{handle:.74,baseX:0,baseY:0})
+  for(let i=0;i<=100;i++){
+    pose.carry.dx=1.05*i/100
+    pose.carry.dy=.25*i/100
+    sample(1200+4*i,'hold')
+  }
+  pose.drop(1600)
+  for(let t=1604;t<=2000;t+=4)sample(t,'release')
+  for(let t=2004;t<=2400;t+=4){
+    if(t===2004)pose.guide(-.58,t)
+    sample(t,'flight')
+  }
+  pose.grip=false
+  for(let t=2404;t<=4800;t+=4){
+    if(t%84===0)team[(t/84+1)%3].pose.guide(.2,t)
+    sample(t,'redirect')
+    assert(prev[1]<1.8,'rapid retargeting must not accumulate height')
+  }
+  console.log('Minimum gaps in bowl radii',stats)
+  for(const {water,wall} of Object.values(stats))assert(wall>.0009&&water>0)
 }
 console.log('OK: grip projection, long draws, return, repeated strikes, jitter, cancellation, hovering and re-gripping')

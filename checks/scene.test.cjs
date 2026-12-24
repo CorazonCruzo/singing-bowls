@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const src = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
 const api = vm.runInNewContext(
   ['vendor/geometry.js', 'gesture.js', 'water.js', 'scene.js', 'mallet.js', 'materials.js', 'modes.js', 'tape.js'].map(src).join(';\n') +
-    '\n;({Motion,RimPath,handPoint,tapForce,releaseForce,strikeGap,ScrollTurn,Mallet,wideRest,narrowRest,ensembleRest,striker,restHalfWidth,wrapAngle,headCamera,turnView,panLimit,lookUp,lookDown,vec,sceneFrame,waterY,wetRadius,models,validTape,settings,shaders,localLight,currentLight,sunlight,seated,prayerFlags,hillsideMap})'
+    '\n;({Motion,RimPath,handPoint,tapForce,releaseForce,strikeGap,ScrollTurn,Mallet,wideRest,narrowRest,ensembleRest,striker,restHalfWidth,wrapAngle,headCamera,turnView,panLimit,lookUp,lookDown,vec,sceneFrame,waterY,wetRadius,models,validTape,settings,shaders,localLight,currentLight,sunlight,seated,prayerFlags,hillsideMap,sceneLens,shiftAt})'
 )
 const { Motion, headCamera, vec, sceneFrame, waterY, wetRadius, models, validTape, settings } = api
 const near = (a,b,eps=1e-5) => assert(Math.abs(a-b)<eps, a+' != '+b)
@@ -192,6 +192,25 @@ for(let tick=1;tick<=120;tick++){
   }
 }
 assert(motion>.17)
+// Inclination of the segment between seam and hem centroids, at 60 Hz.
+{
+  const cloth=api.prayerFlags(11).cloth,p=cloth.points
+  let peak=0,sum=0,n=0,low=90
+  for(let k=1;k<=1800;k++){
+    cloth.advance(k/60)
+    for(let i=cloth.start;i<p.length/3;i+=cloth.panelSize){
+      let x=0,y=0,z=0
+      for(let j=0;j<cloth.stride;j++){
+        const a=3*(i+j),b=a+3*cloth.stride*cloth.rows
+        x+=p[b]-p[a];y+=p[b+1]-p[a+1];z+=p[b+2]-p[a+2]
+      }
+      const angle=Math.atan2(Math.hypot(x,z),-y)/rad
+      low=Math.min(low,angle);peak=Math.max(peak,angle);sum+=angle;n++
+    }
+  }
+  console.log('Flags (degrees)',{peak,mean:sum/n,low})
+  assert(peak<=22 && low<4 && sum/n>7 && sum/n<13)
+}
 assert(slow.normals.every(Number.isFinite))
 assert(geometry.canopy.attributes.joint.count===geometry.canopy.attributes.position.count)
 for(const mesh of Object.values(geometry)){
@@ -513,7 +532,19 @@ assert(hovering.needsFrame)
 const camera=headCamera(380,820,190,355,151,.74,.28,-.3)
 const unit={i:0,geom:camera.bowl([0,0,1]),
   level:()=>.89,pose:new Mallet()}
-assert.equal(api.seated,30)
+assert.equal(api.seated,21)
+near(api.shiftAt(api.seated*rad)/rad,10)
+const landscape=api.shaders.shade.split('vec3 landscape(vec3 direction')[1]
+assert.match(landscape,/float altitude=atan\(d.y,length\(d.xz\)\);/)
+assert.equal(landscape.match(/altitude\s*[-+*/]?=/g).length,1)
+for(const yaw of [-75,-55,0,55,75]){
+  const t=api.seated*rad
+  const cam=headCamera(1280,820,640,494,155,t,t,yaw*rad,1,api.sceneLens(1280,820,155))
+  const fov=2*Math.atan(640/cam.focal)/rad
+  assert(fov>64&&fov<71)
+  const {forward,down,camera:[,y,f]}=cam.uniforms
+  for(let x=0;x<=1280;x+=10)near(cam.ray(x,y-f*forward[1]/down[1]).y,0,1e-10)
+}
 assert.equal(settings.daytime,'auto')
 for(const [hour,mode] of [[0,'night'],[5,'dawn'],[7,'dawn'],[8,'day'],[16,'day'],[17,'sunset'],[19,'dusk'],[20,'night'],[23,'night']]){
   assert.equal(api.localLight(hour),mode)

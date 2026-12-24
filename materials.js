@@ -157,9 +157,9 @@ void main(){
   // The much smaller flags across the hillside have a pinned upper
   // edge. Angular motion about the line preserves each hanging length.
   float hem=normal.y,seed=normal.z;
-  float gust=wind-.052*seed-.21*hem;
-  float swing=.11+air*(.40+.21*sin(2.43*gust)+.095*sin(5.05*gust+.81*seed));
-  swing+=.124*hem*sin(8.4*gust+seed*.4+4.*fract(5.*uv.x));
+  float gust=.42*wind-.052*seed-.21*hem;
+  float swing=.037+air*(.152+.081*sin(2.43*gust)+.036*sin(5.05*gust+.81*seed));
+  swing+=.042*hem*sin(8.4*gust+seed*.4+4.*fract(5.*uv.x));
   vec3 away=normalize(vec3(L.x,0.,L.z));
   vec3 across=vec3(-away.z,0.,away.x);
   vec3 slope=vec3(0.,-cos(swing),0.)+(away-.34*across)*sin(swing);
@@ -168,7 +168,7 @@ void main(){
 #endif
 #ifdef FLIGHT
   float t=wind*.152-uv.y*.192-.91;
-  vec3 hub=vec3(1.+uv.y*23.,-94.+13.*sin(2.*t+uv.y),-548.-uv.y*76.);
+  vec3 hub=vec3(1.+uv.y*23.,72.+13.*sin(2.*t+uv.y),-548.-uv.y*76.);
   vec3 path=vec3(276.*sin(t),0.,152.*cos(t));
   vec3 ahead=normalize(vec3(276.*cos(t),26.*cos(2.*t+uv.y),-152.*sin(t)));
   float bank=.28+.32*cos(2.*t)+.074*sin(1.29*wind+uv.y);
@@ -185,18 +185,18 @@ void main(){
   // Every ring of bark bends about its centre. A sprig inherits the
   // displacement at its stem and pivots there instead of stretching.
   float flex=max(0.,length(normal)-1.);
-  float wave=wind-.106*joint.x+.07*joint.z-.19*flex;
+  float wave=.42*wind-.106*joint.x+.07*joint.z-.19*flex;
   float pulse=sin(1.71*wave)+.42*sin(2.84*wave-.14*joint.y);
-  float pressure=air*(.76+.53*pulse)+.137*pulse;
+  float pressure=.45*(air*(.76+.53*pulse)+.137*pulse);
   vec3 shift=vec3(.175,.032,-.253)*flex*pressure;
-  shift.y+=.043*flex*sin(wave*2.14+.29*joint.z);
+  shift.y+=.019*flex*sin(wave*2.14+.29*joint.z);
   vec3 point=L;
   foliage=step(0.,uv.y);
   if(foliage>.5){
     float curl=wave-.15*(1.-uv.y);
     float phase=dot(joint,vec3(1.32,2.455,.624));
     float tremor=sin(6.2*curl+phase)+.41*sin(9.48*curl+.6*phase);
-    float angle=.117*pressure+(.009+.043*air)*tremor;
+    float angle=.117*pressure+(.004+.019*air)*tremor;
     vec3 axis=normalize(vec3(.824,.38*sin(phase),.568));
     point=joint+bend(L-joint,axis,angle);
     N=mat3(model)*bend(normal,axis,angle);
@@ -541,19 +541,28 @@ vec3 stars(vec3 d,float altitude){
 // Two additional ridges with irregular alpha silhouettes. The near slopes
 // are on finite cylinders. Evaluate the intersection from the actual eye,
 // not from the neck or the optical axis.
+uniform float chortenSpan,chortenStart;
 vec3 hillside(vec3 col,vec3 d,float az,float bias){
-  if(abs(az)<.41 || d.y>.55)return col;
+  float start=az>0.?.41:chortenStart;
+  if(abs(az)<start || d.y>.55)return col;
   float radius=az>0.?410.:173.;
   vec2 dir=normalize(d.xz);
   float along=dot(eye.xz,dir);
   float t=sqrt(radius*radius-dot(eye.xz,eye.xz)+along*along)-along;
   vec3 p=eye+d*t/max(.0001,length(d.xz));
   float bearing=abs(atan(p.x,-p.z));
-  float u=(bearing-.41)/2.02;
-  float v=.638-((p.y-3.)/radius+.26)/(2.02/3.);
-  if(u<=0.||v<=0.||v>=1.)return col;
+  float span=az>0.?2.02:chortenSpan;
+  float u=(bearing-start)/span;
+  float v=.638-(p.y-3.)/(radius*(span/3.));
+  if(u<=0.||v<=0.)return col;
   vec2 uv=vec2(u,clamp(v,.001,.999));
   vec4 bank=az>0.?textureLod(gompa,uv,bias):textureLod(chorten,vec2(1.-uv.x,uv.y),bias);
+  // Beyond the foot of the photograph continue with the undergrowth.
+  // Never magnify the last scanline into vertical bands above the sill.
+  if(v>.975){
+    vec2 foliageUV=vec2(.04+.26*abs(fract(1.1*bearing)*2.-1.),.79+.205*abs(fract(2.6*v+.04*sin(bearing*9.))*2.-1.));
+    bank=mix(bank,textureLod(chorten,foliageUV,bias),smoothstep(.975,.998,v));
+  }
   vec3 base=pigment(bank),c=base;
   float brightness=luminance(c);
   float gold=1.-smoothstep(.09,.33,abs(day-.57));
@@ -573,7 +582,7 @@ vec3 hillside(vec3 col,vec3 d,float az,float bias){
       c+=heat*flame*(ember+soft*vec3(.121,.045,.013));
     }
   }
-  return mix(col,c,bank.a*smoothstep(0.,.034,u)*(1.-smoothstep(.88,1.,v)));
+  return mix(col,c,bank.a*smoothstep(0.,.034,u));
 }
 // The lake sits below the veranda. Derivatives of intersecting gravity
 // waves give a normal in world space. Suppress short wavelengths as the
@@ -604,9 +613,9 @@ vec3 lakeSurface(vec3 d,float az,float dep,float bias){
   vec2 mirror=vec2(.5+atan(reflected.x,-reflected.z)/1.54,.701-max(.0,reflected.y)*1.74);
   vec3 reflection=skyLight(clamp(mirror,.002,.998),bias+2.45);
   vec3 waterTint=mix(vec3(.037,.09,.175),vec3(.036,.29,.335),day);
-  vec3 lakeColor=mix(bed,waterTint,.19+.81*smoothstep(.065,.155,dep));
+  vec3 lakeColor=mix(bed,waterTint,mix(.19,1.,smoothstep(.14,.174,dep)));
   float fres=pow(1.-sat(dot(-d,normal)),5.);
-  lakeColor=mix(lakeColor,reflection,(.15+.29*fres)*nearWater*(1.-smoothstep(.12,.32,dep)));
+  lakeColor=mix(lakeColor,reflection,(.15+.29*fres)*nearWater);
   lakeColor*=1.+clamp(slope.y*10.+swell.y*.15,-.24,.32);
   float streak=exp(-sq((mirror.x-.361)/(.005+.104*dep)));
   float glitter=smoothstep(.003,.039,slope.y+.01*chop.x);
@@ -641,13 +650,7 @@ vec3 headland(vec3 col,float az,float alt,float bias){
 vec3 landscape(vec3 direction,float bias){
   vec3 d=normalize(direction);
   float az=atan(d.x,-d.z),angle=abs(az);
-  // The opposite ridge is below the terrace, on a distant cylinder.
   float altitude=atan(d.y,length(d.xz));
-  // A nearly straight shore, curving away into the two banks. Continue
-  // monotonically into the dome, even when looking straight up.
-  float bank=.315*max(.80,cos(az));
-  float ridge=1.48*(altitude+bank);
-  altitude=ridge<.32?ridge:.32+(ridge-.32)*1.2507963/(1.48*(1.5707963+bank)-.32);
   float gold=1.-smoothstep(.10,.33,abs(day-.57));
   vec4 distant=textureLod(vista,vistaUV(az,altitude),bias+log2(float(textureSize(vista,0).x)/6786.));
   // A blurred mirror has no points of light left.
@@ -656,14 +659,13 @@ vec3 landscape(vec3 direction,float bias){
     const float extent=1.54;
     vec2 uv=vec2(.5+az/extent,mix(.701,.552,valley)-altitude*(3./extent));
     vec3 middle=skyLight(clamp(uv,.003,.997),bias+.25);
+    if(valley>.5)middle=mix(middle,col,smoothstep(.92,.996,uv.y));
     float trim=valley*smoothstep(.31,.67,angle)*.344;
     middle=mix(col,middle,smoothstep(trim,trim+.102,uv.y));
     if(valley<.5 && altitude<-.006){
       vec3 lake=lakeSurface(d,az,-altitude,bias);
       middle=mix(middle,lake,smoothstep(.006,.027,-altitude));
     }
-    // Below the photographed valley the near woods lose detail.
-    if(valley>.5)middle=mix(middle,vec3(.08,.135,.136)*light,smoothstep(.86,1.,uv.y));
     float transition=mix(.645,.53,smoothstep(.02,.204,altitude));
     // The lake picture ends with a few tall pines on the right. Leave it
     // before them, or their tops would float above the wooded slope.
@@ -1013,7 +1015,9 @@ uniform vec2 matSize;
 uniform float rear,side;
 uniform sampler2D rug;
 float inset(vec2 p){
-  return min(p.y+rear,side-abs(p.x));
+  // Quarter-circle joins between the back and side rails.
+  vec2 q=vec2(abs(p.x)-side,-p.y-rear)+4.;
+  return 4.-length(max(q,0.))-min(0.,max(q.x,q.y));
 }
 // The board coordinates are in bowl radii. Use different strips of the
 // same cedar scan with local tangents, a soft bevel and recessed joints.
@@ -1108,7 +1112,9 @@ void main(){
         float face=smoothstep(.68-edgeAA,.68+edgeAA,edge);
         float v=sat((edge-.68)/max(.001,edge-floorEdge));
         vec2 hit=mix(sillP,floorP,v);
-        float along=rear+hit.y<side-abs(hit.x)?hit.x:hit.y;
+        vec2 corner=vec2(abs(hit.x)-side,-hit.y-rear)+4.;
+        float along=abs(hit.x);
+        if(corner.x>0.)along=side-4.+4.*atan(corner.x,max(0.,corner.y))-min(0.,corner.y);
         vec2 st=vec2(along*.167+.7,.38+.24*min(edge,.68)+v*.057);
         vec3 sill=textureLod(cedar,st,1.15).rgb;
         sill*=ambient*.76+light*(.14+sun*.21);
