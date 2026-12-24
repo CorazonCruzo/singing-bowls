@@ -525,8 +525,8 @@ class Spray{
     const {swing:[all,along,aside],ripe,fill,water,wet,pour}=wave,splash=i>=swarm/2,lean=Math.hypot(along,aside)
     // The swing at the best place of the wall, 1 for a full strike. Only grown
     // ripples throw drops.
-    const power=splash?flow>.12?flow:0:clip((Math.sqrt(.5*(all+lean))-.5)*2.2)*smoothstep(.55,.85,ripe)*(.4+.6*fill)
-    if(!power||wet<.3)return
+    const power=splash?flow>.12?flow:0:clip((Math.sqrt(.5*(all+lean))-.57)*2.8)*smoothstep(.55,.79,ripe)*(.4+.6*fill)
+    if(power<.035||wet<.3)return
     let angle,from,run,height
     if(splash){
       // A small crown. It never reaches the wall, even in a shallow bowl.
@@ -541,7 +541,10 @@ class Spray{
     const c=Math.cos(angle),s=Math.sin(angle)
     d.x=c*from+(splash?pour[0]:0);d.z=s*from+(splash?pour[1]:0);d.y=water
     d.size=.007+.0075*this.random()**2
-    this.leap(d,Math.sqrt(2*gravity*height),c*run,s*run)
+    const vy=Math.sqrt(2*gravity*height)
+    // A shallow jump cannot carry a drop across the bowl at arbitrary speed.
+    run=clip(run,-5*vy/gravity,5*vy/gravity)
+    this.leap(d,vy,c*run,s*run)
   }
   leap(d,vy,x,z){
     d.vy=vy;d.age=0;d.life=2*vy/gravity;d.vx=x/d.life;d.vz=z/d.life
@@ -563,7 +566,9 @@ class Spray{
             this.leap(d,.62*d.vy,.5*d.vx*d.life,.5*d.vz*d.life);d.age=late
           }else{d.size=0;d.wait=.02+.14*this.random()}
         }
-      }else if((d.wait-=dt)<=0&&(quality>.65||i%2===0))this.start(d,i,wave,flow)
+      }else if((i>=swarm/2?flow>.12:wave.ripe>.55)&&(d.wait-=dt)<=0&&(quality>.65||i%2===0)){
+        this.start(d,i,wave,flow)
+      }
       if(!d.size)continue
       const k=4*this.count,n=3*this.count++
       this.drops[k]=d.x+d.vx*d.age
@@ -683,7 +688,7 @@ class BowlGL {
     const {around,rows}=charts[pond.detail],fresh=own.pond!==pond||own.version!==pond.version
     for(const [unit,name,kind,format,width,height,data] of [
       [21,'high',gl.RGBA16F,gl.RGBA,around,rows,pond.chart[pond.detail]],
-      [22,'fans',gl.R16F,gl.RED,fanChart.sector,fanChart.rows*starSizes.length,pond.fans]]){
+      [22,'fans',gl.R16F,gl.RED,fanChart.sector,2*fanChart.rows*orders.length,pond.envelopes]]){
       gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,own[name])
       if(!fresh)continue
       const size=name+'Size'

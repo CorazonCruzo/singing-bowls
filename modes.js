@@ -431,17 +431,20 @@ class BowlState{
   //   peak     all envelopes added up, without beats, 1 is a full strike
   //   level    the fundamental with its real beats, 1 is a full strike
   //   contact  how firmly the mallet feeds the metal right now
+  //   exciter  bearing at the pad, to seed a standing wave once
   //   waves    the shapes of the rim with n=2…6. Each has its pitch `hz` and its
   //            swing along the rim: the mean square of the motion at the bearing
   //            θ is ½(a+b·cos 2nθ+c·sin 2nθ), `power` is [a,b,c] and a=1 is the
   //            fundamental of a full strike. The hum of a pair does not beat in
-  //            it, only the place of the crests moves.
+  //            it, only the place of the crests moves. Coupling converts this
+  //            acoustic amplitude to an estimated wall displacement for water.
   //   blows    the strikes of the last second, for the slow swell of the water
   //   quietAt  when the bowl falls silent if nobody touches it again
   read(t){
-    let peak=0,x=0,y=0,contact=0
+    let peak=0,x=0,y=0,contact=0,exciter=null
     // The motion of a shape is the sum of cos nθ and sin nθ, both swing with a
     // phase of their own. Strikes add up with their phases, singing with its power.
+    const strokes=Array(shapes).fill(0),loads=Array(shapes).fill(0)
     const swings=Array.from({length:shapes},()=>[0,0,0,0]),powers=swings.map(()=>[0,0,0]),blows=[]
     for(const v of this.voices){
       if(t<v.at||t>=v.end)continue
@@ -458,8 +461,19 @@ class BowlState{
         turn[p.side>0?1:0]=phase
         if(!p.side)turn[1]=phase
       }
+      // An acoustic amplitude is not a displacement gauge. Estimate the coupling
+      // to water separately, weighting concurrent contacts by their modal energy.
+      // The contact-time filter and the gesture scale are model choices (art.md).
+      const span=v.parts[0].attack
+      const impulse=v.song?1:v.force**.65*(.006/span)**.62
+      for(let j=0;j<shapes;j++){
+        const energy=sizes[j]**2
+        strokes[j]+=energy
+        loads[j]+=energy*impulse**2/(v.song?1:1+(.20*span*this.f*(this.ratios[j]-1))**2)
+      }
       if(v.song){
         const last=current(v.touches,t),lean=last&&leanAt(v,last,t)
+        if(last)exciter??=last.angle
         if(lean)sizes.forEach((size,j)=>{
           const e=size*size
           powers[j][0]+=e;powers[j][1]+=e*lean[j][0];powers[j][2]+=e*lean[j][1]
@@ -477,8 +491,9 @@ class BowlState{
     const {pair,all}=this.full
     const waves=swings.map(([a,b,c,d],j)=>{
       const one=a*a+b*b,two=c*c+d*d,[e,f,g]=powers[j]
-      return {hz:this.f*this.ratios[j]*tuned(this,j),power:[one+two+e,one-two+f,2*(a*c+b*d)+g].map(v=>v/(pair*pair))}
+      return {hz:this.f*this.ratios[j]*tuned(this,j),coupling:strokes[j]?Math.sqrt(loads[j]/strokes[j]):1,
+        power:[one+two+e,one-two+f,2*(a*c+b*d)+g].map(v=>v/(pair*pair))}
     })
-    return {peak:peak/all,level:Math.hypot(x,y)/pair,contact,waves,blows,quietAt:this.quietAt}
+    return {peak:peak/all,level:Math.hypot(x,y)/pair,contact,exciter,waves,blows,quietAt:this.quietAt}
   }
 }

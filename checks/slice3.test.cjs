@@ -165,6 +165,17 @@ const airborne = spray => spray.flights.filter(d => d.size)
     return top
   }
   const swing = size => ({swing:[size ** 2,size ** 2 * Math.cos(1.6),size ** 2 * Math.sin(1.6)]})
+  assert.equal(highest(swing(.55)), 0, 'a medium strike cannot spray the bowl')
+  // A vanishing flight time used to stretch a drop across the entire view.
+  // Walk through onset from below, including nearly flat ballistic arcs.
+  const onset = new m.Spray()
+  let thrown = 0
+  for (let frame = 0; frame <= 160; frame++) {
+    thrown += onset.step(frame*16, wave(swing(.55+frame*.001)), 0, 1)
+    for (let i = 0; i < onset.count; i++)
+      assert(Math.hypot(onset.fling[3*i],onset.fling[3*i+2]) <= .017501, 'unbounded horizontal streak')
+  }
+  assert(thrown > 0)
   assert.equal(highest(swing(.5)), 0, 'a quiet bowl keeps its water')
   assert.equal(highest({ripe:.5}), 0, 'no drops before the ripples')
   assert(highest(swing(.7)) < .5 * highest({}) && highest({fill:.2}) < .7 * highest({}))

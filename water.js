@@ -1,8 +1,7 @@
 // The water of a bowl on two scales of time, without a page or a graphics card.
 // Swells up to 16 Hz are followed wave by wave: the eye sees them run, meet the
-// wall and come back. The ripples that the ringing wall raises swing 30 to 500
-// times a second. The eye sees only where they stand and how strong they are, so
-// only their strength is followed here and the shader draws the rest.
+// wall and come back. Faster waves travel at the wall frequency, or stand at
+// half of it. Follow their envelopes here and resolve the carrier in the shader.
 // This file is loaded before the shaders, they take the sizes of its tables.
 
 // Metres and seconds: the radius of the bowl, surface tension over density,
@@ -119,25 +118,21 @@ function fourier(re,im,n){
 // the smallest whole number for which every note can still be seen on a screen.
 // All times and thresholds use the true length.
 const closeUp=3
-// Where they stand: a star of plane waves around the middle, all of one length,
-// [cos β, sin β, side]. Two squares for n=2, two honeycombs for n=3. Near the wall
-// each of the two takes the sectors where it lies along the wall, `side` tells
-// which one. Higher shapes have one plain star. Nothing here knows the time, the
-// mallet or the place of a strike. Squares and stars of eight are known from
-// experiments, the other symmetries follow the shape of the rim by choice.
-const starSizes=[4,6,4,5,6]
-const stars=starSizes.map((size,j)=>Array.from({length:size},(_,i)=>
-  [Math.cos(Math.PI*i/size),Math.sin(Math.PI*i/size),j<2?1-i%2*2:0]))
-// How strongly full strikes of the shapes shake the water, in thresholds. The
-// drops of a boiling bowl begin about 12 to 20 thresholds up, so a full strike of
-// the fundamental lies there. The rest is chosen by eye: the mean slope of grown
-// ripples and the share of the plain ripples that every wall makes, however quiet.
-const drive=16,steepness=[.42,.34,.27,.21,.17],murmur=.05
-// The strength of the ripples of one shape has 2n equal sectors, one is enough.
+const orders=[2,3,4,5,6]
+const drive=9.6,steepness=[.45,.41,.36,.30,.24]
 const fanChart={sector:24,rows:24}
-// Heights of the swells: metres a second of the whole bowl under a hard blow, its
-// bend in metres, the height that ripples can lift the water, in bowl radii.
-const recoil=.02,bending=.0005,loftiest=.006
+const bearings=Array.from({length:fanChart.sector},(_,s)=>{
+  const b=2*Math.PI*s/fanChart.sector
+  return [Math.cos(b),Math.sin(b)]
+})
+// dω/dk, including gravity and the floor even for a thin film.
+function groupSpeed(k,w,h){
+  const th=Math.tanh(k*h)
+  return ((earth+3*tension*k*k)*th+(earth*k+tension*k**3)*h*(1-th*th))/(2*w)
+}
+// Velocity of the bowl on the pad (m/s), time to reverse it (s), deformation
+// of the wall (m), and the bound on mean lift in bowl radii. Model parameters.
+const recoil=.01,returnTime=.006,bending=.00115,loftiest=.006
 
 // How the shaking of the wall reaches into the bowl, for n waves around the rim,
 // 1 at the wall. Water cannot be squeezed, so it moves at once everywhere but less
@@ -166,33 +161,29 @@ function reachOf(n,h,radius,rows,out,at=0){
 const moments=(a=Math.cos(Math.PI/8),b=Math.sin(Math.PI/8))=>[[a,b,-b,-a],[b,-a,a,-b],[a,-a,-b,b],[b,-b,-a,a],[-b,-a,a,b]]
 // Between two moments the light sweeps over the floor, `sweep` is how far. The
 // lens of a crest cannot be sharper than `sharp`.
-const sharp=.1,sweep=.3
-// No light is lost or made on its way down. The mean of the sum in the shader over
-// a wide lattice, for 32 powers of the lens: power/(1+power)=i/32. Four waves with
-// two squares alike, halfway and with one square alone, then all other stars. The
-// shader divides by it. checks/cymatics.test.cjs measures it once more.
-const evenness=[
-  [.995,.995,.995,.995],[.995,.995,.995,.995],[.997,.997,.997,.997],[1,1,1,1],
-  [1.004,1.004,1.004,1.004],[1.01,1.01,1.01,1.01],[1.019,1.019,1.019,1.019],[1.03,1.03,1.03,1.03],
-  [1.045,1.044,1.044,1.044],[1.063,1.063,1.063,1.062],[1.085,1.085,1.085,1.085],[1.111,1.111,1.112,1.113],
-  [1.142,1.142,1.142,1.146],[1.178,1.179,1.178,1.184],[1.218,1.225,1.222,1.228],[1.264,1.29,1.287,1.282],
-  [1.319,1.377,1.42,1.31],[1.37,1.457,1.626,1.317],[1.364,1.443,1.494,1.315],[1.319,1.372,1.347,1.308],
-  [1.251,1.273,1.222,1.264],[1.169,1.165,1.125,1.2],[1.088,1.082,1.067,1.101],[1.022,1.041,1.124,.998],
-  [.958,.985,1.032,.9],[.851,.837,.804,.796],[.707,.655,.609,.696],[.544,.479,.447,.54],
-  [.388,.33,.31,.36],[.248,.206,.196,.215],[.131,.104,.103,.107],[.044,.032,.034,.034]]
+const sharp=.04,sweep=.3
+// Local normalisation of the lens uses eight equally spaced offsets of the
+// carrier. The same rotation is applied to all orders before taking the determinant.
+const offsets=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)])
 
 // The water of one bowl. Heights are in bowl radii.
 class Pond{
   constructor(){
-    const n=swells().length,{sector,rows}=fanChart,sizes=starSizes.length
+    const n=swells().length,{sector,rows}=fanChart,sizes=orders.length
     // Every swell: its cos mθ and sin mθ, heights and speeds.
     this.high=new Float64Array(2*n);this.fast=new Float64Array(2*n)
     // Its wave number per metre, pace, calming, and what a slope of pressure does.
     this.k=new Float64Array(n);this.pace=new Float64Array(n);this.calms=new Float64Array(n);this.yields=new Float64Array(n)
     this.push=new Float64Array(2*n);this.pull=new Float64Array(2*n)
     // The strength of the ripples, 0…1: shape, distance, bearing within a sector.
-    this.fans=new Float32Array(sizes*rows*sector);this.reach=new Float64Array(sizes*rows)
-    this.tones=Array.from({length:sizes},()=>({hz:0,k:0,calm:0,lift:0,shake:0,grown:false,fades:new Float64Array(rows)}))
+    const cells=sizes*rows*sector
+    this.envelopes=new Float32Array(2*cells)
+    this.fans=this.envelopes.subarray(0,cells);this.travel=this.envelopes.subarray(cells)
+    this.reach=new Float64Array(sizes*rows)
+    this.returns=[];this.origin=null
+    this.tones=Array.from({length:sizes},()=>({hz:0,k:0,calm:0,lift:0,shake:0,grown:false,
+      delay:new Float64Array(rows),attenuation:new Float64Array(rows),pump:new Float64Array(rows),
+      history:[],turn:0}))
     this.shown=new Float32Array(4*sizes)
     this.swing=[0,0,0];this.glow=0;this.ripe=0
     this.chart=charts.map(({around,rows})=>new Float32Array(4*around*rows));this.detail=0
@@ -212,17 +203,17 @@ class Pond{
       this.k[i]=k;this.yields[i]=k*Math.tanh(k*h)
       this.calms[i]=Math.min(.9*w,calmingOf(k,w,h)+clinging);this.pace[i]=Math.sqrt(w*w-this.calms[i]**2)
     })
-    for(let j=0;j<starSizes.length;j++){reachOf(j+2,h,radius,rows,this.reach,j*rows);this.tones[j].hz=0}
+    for(let j=0;j<orders.length;j++){reachOf(j+2,h,radius,rows,this.reach,j*rows);this.tones[j].hz=0}
     // What a pressure along the wall gives to every swell, see `lift` and `kick`.
     this.lifts=this.project((j,r)=>this.reach[j*rows+r]**2,j=>[0,2*(j+2)])
     this.bends=this.project((j,r)=>this.reach[j*rows+r],j=>[j+2])
     this.stepOf=null
   }
   // The shares of the swells in a function of the distance times cos mθ.
-  project(f,orders){
+  project(f,select){
     const {rows}=fanChart,list=[]
-    for(let j=0;j<starSizes.length;j++)swells().forEach(({m,a,share},i)=>{
-      if(!orders(j).includes(m))return
+    for(let j=0;j<orders.length;j++)swells().forEach(({m,a,share},i)=>{
+      if(!select(j).includes(m))return
       let sum=0
       for(let r=1;r<rows;r++)sum+=f(j,r)*this.shape(i,r)*r/(rows-1)*(r<rows-1?1:.5)
       list.push([j,i,sum/(rows-1)*Math.PI*(m?1:2)/share])
@@ -261,18 +252,28 @@ class Pond{
       this.nudge(i,v*cos,v*sin,age)
     })
   }
-  // A blow moves the bowl on its cushion and bends the wall for the few
-  // milliseconds of contact. The longer the contact, the less the short swells get.
-  // Water never sees the mallet itself: it knocks on the bronze from outside.
+  // The cushion first stops and then returns the bowl. Three impulses +1,-2,+1
+  // cancel both net velocity and displacement. Split the step at each impulse
+  // analytically, including frames that contain the complete return.
+  recoilAt(impulse,age){
+    for(const [i,x,z] of impulse)this.nudge(i,x,z,age)
+  }
   kick({force,angle,inside=0,soft=.008},age){
-    const gentle=i=>Math.exp(-((this.pace[i]*soft*.6)**2))
+    this.origin??=angle
+    const gentle=i=>Math.exp(-((this.pace[i]*soft*.6)**2)),impulse=[]
     swells().forEach(({m,a,share},i)=>{
       if(m>1)return
-      const j=besselAt(a,2)
-      // x=r·cos θ in the swells with m=1, a round heap in the middle for m=0.
-      if(m)this.nudge(i,...[Math.cos(angle),Math.sin(angle)].map(v=>-v*recoil*force*this.yields[i]*this.wet*Math.PI*j[2]/a/share*gentle(i)),age)
-      else if(inside)this.nudge(i,-inside*force*2.2e-3*this.yields[i]*basin*Math.exp(-((a*.16)**2)/2)/share/this.wet**2,0,age)
+      if(m){
+        const v=-recoil*force*this.yields[i]*this.wet*Math.PI*besselAt(a,2)[2]/a/share*gentle(i)
+        impulse.push([i,v*Math.cos(angle),v*Math.sin(angle)])
+      }else if(inside)this.nudge(i,-inside*force*2.2e-3*this.yields[i]*basin*Math.exp(-((a*.16)**2)/2)/share/this.wet**2,0,age)
     })
+    for(let k=0;k<3;k++){
+      const part=k===1?impulse.map(([i,x,z])=>[i,-2*x,-2*z]):impulse
+      const late=age-k*returnTime
+      if(late>=0)this.recoilAt(part,late)
+      else this.returns.push({part,left:-late})
+    }
     // A thin ring under a load in one place bends like Σ cos nθ/(n²-1)².
     for(const [j,i,share] of this.bends){
       const n=j+2,size=9*bending/basin*force*share/((n*n-1)**2)*gentle(i)
@@ -300,45 +301,79 @@ class Pond{
     }
     if(!this.still&&!flow&&this.flat())this.hush()
   }
+  tune(tone,j,hz,base){
+    const {rows}=fanChart,h=this.depth,R=basin*this.wet,w=Math.PI*hz
+    const k=waveNumber(hz,h),wall=waveNumber(2*hz,h)
+    const calm=calmingOf(k,w,h),loss=calmingOf(wall,2*w,h)
+    const range=groupSpeed(k,w,h)/calm,speed=groupSpeed(wall,2*w,h)
+    // Threshold acceleration ~ γω/k. For a fixed displacement the acceleration
+    // grows as ω². Calibrate one full fundamental in threshold units, not dB.
+    const shake=j?drive*(w*k/calm)/(Math.PI*base.hz*base.k/base.calm):drive
+    Object.assign(tone,{hz,k,wall,calm,shake,range,speed,loss,base:j?base.hz:hz})
+    tone.lift=(shake*2*calm/k)**2/(4*earth*basin)
+    for(let r=0;r<rows;r++){
+      const u=r/(rows-1),distance=R*(1-u)
+      tone.delay[r]=distance/speed
+      tone.attenuation[r]=Math.exp(-loss*tone.delay[r])/Math.sqrt(Math.max(.32,u))*Math.min(1,wall*R*u/(j+2))**2
+      // Local excitation by the wall field, with viscous loss along the ray.
+      tone.pump[r]=Math.sqrt(this.reach[j*rows+r]/Math.max(.32,u))*Math.exp(-distance/range)
+    }
+  }
+  // The incoming train at r left the wall distance/c_g ago. Interpolate the
+  // three Stokes components before projecting, so nodes can pass through zero.
+  incoming(tone,j,d,all,along,aside,scale){
+    const {history,delay,attenuation}=tone,{rows,sector}=fanChart
+    const t=(history.at(-1)?.[0]??0)+d
+    history.push([t,all*scale,along*scale,aside*scale])
+    while(history.length>2&&history[1][0]<t-delay[0])history.shift()
+    let l=0
+    for(let r=1;r<rows;r++){
+      const when=t-delay[r]
+      while(l+2<history.length&&history[l+1][0]<when)l++
+      const a=history[l],b=history[l+1]??a,f=a===b?0:(when-a[0])/(b[0]-a[0])
+      const x=a[1]+f*(b[1]-a[1]),y=a[2]+f*(b[2]-a[2]),z=a[3]+f*(b[3]-a[3])
+      const offset=(j*rows+r)*sector,fade=when<a[0]?0:attenuation[r]
+      for(let s=0;s<sector;s++){
+        const pair=bearings[s],v=.5*(x+y*pair[0]+z*pair[1])
+        this.travel[offset+s]=v>0?fade*Math.sqrt(v):0
+      }
+    }
+  }
   follow(d,heard,flow,pour){
-    const {fans,reach,tones}=this,{sector,rows}=fanChart,waves=heard?.waves
+    const {fans,tones}=this,{sector,rows}=fanChart,waves=heard?.waves
     const power=waves?.[0].power??[0,0,0],ease=1-Math.exp(-d/.05)
     this.glow+=ease*(Math.min(1,heard?.level??0)-this.glow)
     for(let i=0;i<3;i++)this.swing[i]+=ease*(power[i]-this.swing[i])
-    // The pressure at the end of this step. It was `push` at its start.
-    this.pull.fill(0)
+    this.origin??=heard?.exciter??null
+    this.pull.fill(0);this.ripe=0
     for(let j=0;j<tones.length;j++){
-      const tone=tones[j],[all,along,aside]=waves?.[j]?.power??[0,0,0],hz=waves?.[j]?.hz
-      if(hz&&hz!==tone.hz){
-        const k=waveNumber(hz,this.depth),w=Math.PI*hz
-        // The threshold is a shake of 2γ/ωk metres. The wall lifts the water by the
-        // square of its speed over 4g, as a steady wind of sound would.
-        Object.assign(tone,{hz,k,calm:calmingOf(k,w,this.depth)})
-        // The ripples that run from the wall lose 1/e on the way γ needs for it.
-        for(let r=0,fade=basin*this.wet*tone.calm*k/(1.5*w);r<rows;r++)tone.fades[r]=Math.exp((r/(rows-1)-1)*fade)
-        tone.shake=drive*(tone.hz/waves[0].hz)**-.5
-        tone.lift=(tone.shake*2*viscosity*k/w*2*w)**2/(4*earth*basin)
-      }
-      // Far below the threshold not even the edge of the water answers.
-      if(!tone.grown&&tone.shake*Math.sqrt(all)<.05)continue
+      const tone=tones[j],wave=waves?.[j],hz=wave?.hz
+      const [all,along,aside]=wave?.power??[0,0,0],coupling=wave?.coupling??1
+      if(hz&&(hz!==tone.hz||tone.base!==tones[0].hz))this.tune(tone,j,hz,tones[0])
+      if(!tone.k||(!tone.grown&&all<1e-8&&!tone.history.length))continue
       this.still=false;tone.grown=false
-      const {calm,shake}=tone,soon=murmur*(1-Math.exp(-calm*d))
+      const {calm,pump}=tone,shake=tone.shake*coupling
+      tone.turn=(tone.turn+tone.hz*d)%1
+      // Saturate the slope of breaking harmonic waves, not their frequency.
+      const slope=.285/(1+.9*j),gain=3.1*Math.sqrt(coupling)
+      this.incoming(tone,j,d,all,along,aside,(slope*gain)**2/(1+all*gain*gain))
+      if(all<1e-8&&tone.history.every(v=>v[1]<1e-8))tone.history.length=0
       for(let s=0;s<sector;s++){
-        const b=2*Math.PI*s/sector,swing=shake*Math.sqrt(Math.max(0,.5*(all+along*Math.cos(b)+aside*Math.sin(b))))
-        for(let r=1;r<rows;r++){
-          const i=(j*rows+r)*sector+s,push=swing*reach[j*rows+r],grow=calm*(push-1),limit=calm*Math.min(3*push,push+2)
-          // da/dt=γ[(Γ-1)a-(Γ+2)a³] exactly, and a little that every wall gives. Below
-          // the threshold the limit is 3Γ, so they calm down as plain waves do.
-          // Nothing can grow out of still water where the wall does not reach.
-          if(!fans[i]&&push<.05)continue
-          const a2=fans[i]*fans[i],more=Math.exp(Math.min(60,2*grow*d)),way=Math.abs(grow*d)<1e-6?2*d:(more-1)/grow
-          const next=(a2?Math.sqrt(a2*more/(1+limit*a2*way)):0)+soon*Math.min(1,push)*tone.fades[r]
+        const pair=bearings[s],swing=shake*Math.sqrt(Math.max(0,.5*(all+along*pair[0]+aside*pair[1])))
+        for(let r=rows-1;r>0;r--){
+          const i=(j*rows+r)*sector+s,push=swing*pump[r]
+          if(!fans[i]&&push<=1)continue
+          // A small seed only at onset. Below threshold no forced subharmonic.
+          const grow=calm*(push-1),limit=calm*Math.min(3*push,push+2)
+          const a=fans[i]||.065,a2=a*a,more=Math.exp(Math.min(60,2*grow*d))
+          const way=Math.abs(grow*d)<1e-6?2*d:(more-1)/grow
+          const next=Math.sqrt(a2*more/(1+limit*a2*way))
           fans[i]=next<2e-4?0:next
           if(fans[i])tone.grown=true
+          if(!j&&r===rows-2&&next>this.ripe)this.ripe=next
         }
       }
-      if(!j)this.ripe=Math.max(...fans.subarray((rows-4)*sector,(rows-3)*sector))
-      const lift=.5*Math.min(tone.lift*all,loftiest)/Math.max(all,1e-9)
+      const lift=.5*Math.min(tone.lift*all*coupling**2,loftiest)/Math.max(all,1e-9)
       for(const [n,i,share] of this.lifts)if(n===j){
         const size=lift*share*earth*this.yields[i]
         if(swells()[i].m){this.pull[2*i]+=size*along;this.pull[2*i+1]+=size*aside}
@@ -381,6 +416,14 @@ class Pond{
         fast[k]=drift+v*(c-g*s)-x*w2*s
       }
     }
+    for(let i=this.returns.length-1;i>=0;i--){
+      const event=this.returns[i]
+      event.left-=d
+      if(event.left<=0){
+        this.recoilAt(event.part,-event.left)
+        this.returns.splice(i,1)
+      }
+    }
   }
   // Nobody can see less than this: slopes of a third of a thousandth.
   flat(){
@@ -388,12 +431,13 @@ class Pond{
       const k=this.k[i]*basin,w=this.pace[i]
       for(const n of [2*i,2*i+1])if(Math.abs(this.high[n])*k>3e-4||Math.abs(this.fast[n])*k>3e-4*w||this.push[n])return false
     }
-    return this.fans.every(a=>a<.004)
+    return !this.returns.length&&this.envelopes.every(a=>a<.0004)
   }
   hush(){
-    if(this.still)return
-    for(const list of [this.high,this.fast,this.push,this.pull,this.fans])list.fill(0)
-    for(const tone of this.tones)tone.grown=false
+    if(this.still&&this.origin==null)return
+    for(const list of [this.high,this.fast,this.push,this.pull,this.envelopes])list.fill(0)
+    for(const tone of this.tones){tone.grown=false;tone.history.length=0;tone.turn=0}
+    this.returns.length=0;this.origin=null
     this.ripe=0
     this.still=true;this.version++;this.blank=false
   }
@@ -433,10 +477,13 @@ class Pond{
     }
     return out
   }
-  // What the shader needs besides the charts: for every shape the length of its
-  // ripples as shown, in bowl radii, and their slope when they are fully grown.
+  // Both displayed wave numbers, the incoming phase and the first contact.
+  // Once a standing wave is born, moving the exciter cannot spin its carrier.
   lace(){
-    this.tones.forEach(({k},j)=>{this.shown[4*j]=k*basin/closeUp;this.shown[4*j+1]=k?steepness[j]:0})
+    this.tones.forEach(({k,wall,turn},j)=>{
+      this.shown[4*j]=k*basin/closeUp;this.shown[4*j+1]=(wall||0)*basin/closeUp
+      this.shown[4*j+2]=turn*2*Math.PI;this.shown[4*j+3]=this.origin??0
+    })
     return this.shown
   }
 }

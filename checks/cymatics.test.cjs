@@ -1,6 +1,6 @@
 // Run with node checks/cymatics.test.cjs. The water of water.js against the laws
 // it is made of: pace and calming of every swell, the smooth middle, the same water
-// on every display, the threshold of the ripples, their still lattice, the light
+// on every display, the threshold of the ripples, the incoming train and circular carriers, the light
 // that is neither lost nor made, and the price of a frame.
 'use strict'
 const assert = require('node:assert/strict')
@@ -9,7 +9,7 @@ const {performance} = require('node:perf_hooks')
 const {read} = require('./instrument.cjs')
 const near = (a, b, eps, what = '') => assert(Math.abs(a - b) <= eps, `${what} ${a} != ${b}`)
 const m = vm.runInNewContext(['water.js','materials.js','modes.js'].map(read).join(';\n') +
-  `;({Pond,swells,stars,starSizes,fanChart,charts,moments,evenness,sharp,sweep,steepness,drive,closeUp,basin,tension,earth,viscosity,film,clinging,
+  `;({Pond,swells,offsets,orders,fanChart,charts,moments,sharp,sweep,steepness,drive,closeUp,basin,tension,earth,viscosity,film,clinging,
     besselAt,eigenvalues,waveNumber,swingOf,calmingOf,depthOf,shaders,BowlState,planHit,planSong,planRub,shapes})`)
 const full = {water:.225 + .69 * .76, wet:.955}, h = m.depthOf(full.water), radius = m.basin * full.wet
 const silent = {level:0,blows:[]}
@@ -92,7 +92,8 @@ for (const [i, {m:order, a}] of m.swells().entries()) {
     for (let j = 0; j < around; j++) for (let q = 0; q < 4; q++) near(at(0, j, q), at(0, 0, q), 1e-7, 'the middle has one value')
     for (let r = 0; r < rows; r++) for (let j = 0; j < around; j++) {
       const a = 2 * Math.PI * j / around, R = r * dr
-      volume += at(r, j, 0) * R; high += Math.abs(at(r, j, 0)) * R
+      const area = R * (r === rows - 1 ? .5 : 1)
+      volume += at(r, j, 0) * area; high += Math.abs(at(r, j, 0)) * area
       if (r < 1 || r > rows - 2) continue
       // Through the middle: the row -1 is the row 1 on the other side.
       const inner = r === 1 ? at(0, 0, 0) : at(r - 1, j, 0)
@@ -125,13 +126,13 @@ for (const [i, {m:order, a}] of m.swells().entries()) {
 // The ripples. Below the threshold there is only what every wall makes at its foot,
 // above it they grow e-fold after e-fold, first at the wall. Without the sound they
 // calm down as the law says.
-const ring = (f, size, angle = 0, shape = 0) => () => ({...silent,level:size,waves:m.starSizes.map((_, j) => ({hz:f * [1,2.7,5,8,11][j],
+const ring = (f, size, angle = 0, shape = 0) => () => ({...silent,level:size,waves:m.orders.map((_, j) => ({hz:f * [1,2.7,5,8,11][j],
   power:j === shape ? [size ** 2,size ** 2 * Math.cos(2 * (j + 2) * angle),size ** 2 * Math.sin(2 * (j + 2) * angle)] : [0,0,0]}))})
 const {sector, rows} = m.fanChart, fan = (pond, j, r, s) => pond.fans[(j * rows + r) * sector + s]
 {
   const run = (size, ms, f = 146.83, pond = new m.Pond(), from = 0) => { for (let t = from; t <= from + ms; t += 16) pond.step(t, ring(f, size), full); return pond }
   const quiet = run(.5 / m.drive, 3000), loud = run(1, 3000)
-  assert(Math.max(...quiet.fans) < .12, 'under the threshold ' + Math.max(...quiet.fans))
+  assert(Math.max(...quiet.fans) === 0, 'under the threshold ' + Math.max(...quiet.fans))
   near(fan(loud, 0, rows - 1, 0), Math.sqrt((m.drive - 1) / (m.drive + 2)), .02, 'grown')
   assert(fan(loud, 0, 3, 0) < .05, 'the middle over the lotus stays calm')
   // Between two crests of the rim nothing moves and nothing grows.
@@ -141,6 +142,112 @@ const {sector, rows} = m.fanChart, fan = (pond, j, r, s) => pond.fans[(j * rows 
   const k = m.waveNumber(146.83, h), calm = m.calmingOf(k, Math.PI * 146.83, h), start = fan(loud, 0, rows - 1, 0)
   for (let t = 3016; t <= 3016 + 160; t += 16) loud.step(t, () => silent, full)
   near(fan(loud, 0, rows - 1, 0) / start / Math.exp(-calm * .184), 1, .02, 'the ripples calm down by themselves')
+}
+
+// Parseval on the disc, integrated for two seconds. Include the return itself
+// (2 ms samples) and all the radial roots of m=1, including their interference.
+{
+  const list = m.swells(), atWall = list.map(({a,m:n}) => n === 1 ? m.besselAt(a, 1)[1] : 0)
+  for (const soft of [.002,.006,.0112]) {
+    const p = new m.Pond()
+    p.settle(full.water, full.wet)
+    p.kick({force:1, angle:.4, soft}, 0)
+    let total = 0, slosh = 0, peak = 0
+    for (let frame = 0; frame <= 1000; frame++) {
+      let x = 0, z = 0
+      for (let i = 0; i < list.length; i++) {
+        const c = p.high[2*i], s = p.high[2*i+1], variance = list[i].share*(c*c+s*s)
+        total += variance
+        if (list[i].m === 1) { slosh += variance; x += c*atWall[i]; z += s*atWall[i] }
+      }
+      peak = Math.max(peak, 1000*m.basin*Math.hypot(x,z))
+      p.swells(.002)
+    }
+    assert(slosh/total < .15 && peak < .25, 'excessive slosh')
+    console.log('m=1', soft, (100*slosh/total).toFixed(4)+'%', peak.toFixed(4)+' mm')
+  }
+}
+
+const strike = (force, tool, angle = .36, f = 146.83, pulse = 1, end = .22) => {
+  const b = new m.BowlState(f<200?0:f<400?1:2, f, {count:1,model:2,tool,amount:.76,pulse})
+  b.add(m.planHit(b, 0, {force, angle, r:1}))
+  const p = new m.Pond(), hear = t => b.read(t/1000)
+  for (let i = 0; i < end*60; i++) p.step(i*1000/60, hear, full)
+  p.step(end*1000, hear, full)
+  return p
+}
+const highest = (p,j) => Math.max(...p.fans.subarray(j*rows*sector,(j+1)*rows*sector))
+const variance = p => m.orders.map((_,j) => {
+  let sum = 0
+  for (let r = 1; r < rows; r++) for (let s = 0; s < sector; s++)
+    sum += r*(m.steepness[j]*fan(p,j,r,s))**2
+  return sum
+})
+{
+  for (const f of [108,146.83,288,528]) {
+    for (const tool of [0,1,2]) {
+      const quiet = strike(.2,tool,.36,f)
+      assert(quiet.fans.every(v => v === 0) && Math.max(...quiet.travel) > .02)
+    }
+    const wood = strike(1,1,.36,f,1,.05)
+    for (const j of [1,2,3]) assert(highest(wood,j) > .1, 'missing overtone '+(j+2)+' at '+f)
+    const medium = strike(.55,0,.36,f), strong = strike(1,0,.36,f)
+    assert(highest(medium,0) > .2 && highest(medium,0) < .7 && highest(strong,0) > .75)
+    assert(variance(strong)[0] > 3*variance(medium)[0])
+    const {wall,speed,loss,attenuation,delay} = strong.tones[0]
+    near(m.swingOf(wall,h), 2*Math.PI*f, 1e-7, 'wall frequency')
+    near(speed, (m.swingOf(wall+.01,h)-m.swingOf(wall-.01,h))/.02, 1e-7, 'group velocity')
+    near(attenuation[16]*Math.sqrt(16/23), Math.exp(-loss*radius*(7/23)/speed), 1e-7)
+    const packet = strike(.2,0,.36,f,1,delay[12]*.75)
+    assert(packet.travel[12*sector] === 0 && packet.travel[23*sector] > 0, 'causal front')
+  }
+  // As the depth rises, the wall drives a wider band even at fixed radius.
+  const pumpAt = water => {
+    const p = new m.Pond()
+    for (let i = 0; i <= 40; i++) p.step(16*i,ring(146.83,1),{water,wet:full.wet})
+    return fan(p,0,14,0)
+  }
+  assert(pumpAt(.27) < .01 && pumpAt(.915) > .5)
+  assert(strike(1,0,0,108).tones[0].range > 3*strike(1,0,0,528).tones[0].range)
+  for (const t of [.15,.22,.35,.5]) {
+    const tools = [2,0,1].map(tool => strike(1,tool,.36,146.83,1,t))
+    const upper = tools.map(p => {
+      const [base,...rest] = variance(p), sum = rest.reduce((a,b) => a+b,0)
+      return sum/(base+sum)
+    })
+    console.log('upper slope variance', t, upper.map(v => v.toFixed(4)))
+    assert(upper[0] < .05 && upper[1] > upper[0]+.025 && upper[2] > upper[1]+.09)
+    if (t <= .22) for (const j of [1,2,3]) assert(highest(tools[2],j) > .3)
+    assert(highest(tools[0],2) === 0 && highest(tools[0],3) === 0)
+  }
+  assert(highest(strike(1,1,.36,146.83,1,1.2),3) < .01, 'attack subsides')
+}
+
+// With an unsplit doublet a rotation is a circular shift of BOTH sampled
+// envelopes and a rotation of the Cartesian gradient. Test the shader input
+// including the azimuthal carrier at every radius and every angular bin.
+{
+  const first = strike(1,1,0,146.83,0), chart = first.paint(), {around} = m.charts[0]
+  for (const step of [1,2,3]) {
+    const angle = step*Math.PI/8, p = strike(1,1,angle,146.83,0), moved = p.paint()
+    for (let i = 0; i < chart.length; i+=4) {
+      const j = i-i%(4*around)+(i+4*step*around/16)%(4*around)
+      near(moved[j],chart[i],1e-7)
+      near(moved[j+1],chart[i+1]*Math.cos(angle)-chart[i+2]*Math.sin(angle),1e-6)
+      near(moved[j+2],chart[i+2]*Math.cos(angle)+chart[i+1]*Math.sin(angle),1e-6)
+    }
+    const lace = p.lace()
+    for (const [j,n] of m.orders.entries()) {
+      const order = n*Math.max(1,Math.round(.6*full.wet*lace[4*j]/n))
+      for (let r = 0; r < rows; r++) for (let s = 0; s < sector; s++) {
+        const a = s*Math.PI/(sector*n), b = a+angle-lace[4*j+3]
+        near(Math.cos(order*b),Math.cos(order*a),1e-5,'curved carrier')
+        const i = (j*rows+r)*sector, k = (s+step*sector*n/8)%sector
+        near(fan(p,j,r,k),fan(first,j,r,s),1e-6,'standing wave')
+        near(p.travel[i+k],first.travel[i+s],1e-6,'incoming wave')
+      }
+    }
+  }
 }
 
 // Two strikes make one figure of the fundamental, four fans and never eight. Their
@@ -156,15 +263,16 @@ const {sector, rows} = m.fanChart, fan = (pond, j, r, s) => pond.fans[(j * rows 
       const row = Array.from({length:sector}, (_, s) => fan(pond, 0, rows - 2, s)), top = Math.max(...row)
       const tops = row.filter((v, s) => v > row[(s + 1) % sector] && v >= row[(s + sector - 1) % sector])
       assert(tops.length <= 1 || Math.max(...row) - Math.min(...row) < .02 * top, 'one crest in every quarter')
-      crests.add(row.indexOf(top)); looks.add(JSON.stringify([...pond.lace()].map(v => +v.toFixed(5))))
+      crests.add(row.indexOf(top)); looks.add(JSON.stringify([...pond.lace()].filter((v,i) => i%4 < 2)))
+      near(pond.origin, one, 1e-8)
     }
   }
   assert(crests.size > 2, 'the fans follow the metal')
   assert.equal(looks.size, 1, 'the lattice does not')
-  // In the shader a ripple knows its place and the pitch, nothing else.
+  // Only the incoming train knows the advancing carrier angle.
   const {liquid} = m.shaders, lattice = liquid.slice(liquid.indexOf('void wave('), liquid.indexOf('float lens('))
   assert(lattice.length > 2000 && !/\b(time|phase|wind|tip|handle|contact|sway|energy)\b/.test(lattice))
-  assert.equal(lattice.match(/ wave\(vec2\(/g).length, m.stars.flat().length)
+  assert(lattice.includes('m*(a-spec.w)') && lattice.includes('action(kr,m)') && !/dot\(e,p\)|normalize\(now.full/.test(liquid))
   assert(!/\b(time|phase)\b/.test(liquid.slice(liquid.indexOf('void main'))), 'water at rest is a mirror, it does not tremble')
 }
 // A singing rim has its crests a quarter of a wave beside the pad. The fans go round
@@ -173,10 +281,12 @@ const {sector, rows} = m.fanChart, fan = (pond, j, r, s) => pond.fans[(j * rows 
   const bowl = new m.BowlState(0, 288, {count:1,model:2,tool:1,amount:.76}), pond = new m.Pond(), turn = 1.6
   bowl.add(m.planSong(bowl, 0))
   for (let i = 0; i < 100; i++) bowl.rub(m.planRub(bowl, bowl.song, i * .05, {force:.8,speed:.6,angle:turn * i * .05}))
-  let way = 0, last
+  let way = 0, last, origin
   for (let t = 0; t < 4900; t += 16) {
     pond.step(t, t => bowl.read(t / 1000), full)
     if (t < 1000) continue
+    origin ??= pond.lace()[3]
+    near(pond.lace()[3], origin, 1e-7, 'the carrier does not rotate with the hand')
     let x = 0, y = 0
     for (let s = 0; s < sector; s++) { const v = fan(pond, 0, rows - 4, s); x += v * Math.cos(2 * Math.PI * s / sector); y += v * Math.sin(2 * Math.PI * s / sector) }
     const crest = Math.atan2(y, x)
@@ -201,18 +311,18 @@ const {sector, rows} = m.fanChart, fan = (pond, j, r, s) => pond.fans[(j * rows 
   assert(end > 2000 && end < 15000, 'at rest after ' + end)
   const {version} = (pond.paint(0), pond)
   for (let i = 0; i < 20; i++) { pond.step(end += 16, () => silent, full); assert(pond.paint(0).every(v => v === 0)) }
-  assert(pond.version === version && pond.fans.every(v => v === 0), 'nothing to send to the card')
+  assert(pond.version === version && pond.envelopes.every(v => v === 0), 'nothing to send to the card')
   // No water at all, and water that comes and goes.
   for (const state of [{water:.225,wet:0},{water:.23,wet:.34},{water:.915,wet:.96},full]) {
     for (let i = 0; i < 30; i++) pond.step(end += 16, ring(528, 1), {...state,flow:.7,pour:[-.28,-.1]})
-    assert([...pond.paint(0),...pond.fans].every(Number.isFinite))
+    assert([...pond.paint(0),...pond.envelopes].every(Number.isFinite))
   }
   for (const t of [end,end - 50,end + 9e6]) pond.step(t, ring(528, 1), full)
   assert([...pond.paint(0)].every(Number.isFinite), 'a clock that jumps')
 }
 
-// The light on the floor, the same sum as `lens` in the shader. Its mean is what the
-// table says, so after the division every figure costs as much light as it gives.
+// The light on the floor, the same sum as `lens` in the shader. Average over a wide
+// area for several angles of incidence, amplitudes and mixtures.
 {
   const c = m.moments()
   for (const row of c) {
@@ -220,47 +330,66 @@ const {sector, rows} = m.fanChart, fan = (pond, j, r, s) => pond.fans[(j * rows 
     near(mean(1), 0, 1e-12);near(mean(2), .5, 1e-12);near(mean(3), 0, 1e-12);near(mean(4), .375, 1e-12);near(mean(6), .3125, 1e-12)
   }
   for (let i = 0; i < 5; i++) for (let j = 0; j < i; j++) near(c[i].reduce((s, v, k) => s + v * c[j][k], 0) / 2, 0, i < 3 ? .36 : .71, 'mixed moments')
-  // `powers` holds the root mean square bend of every shape, `side` the place between two crests.
-  const light = (powers, side, x, z) => {
-    let speed = 0
-    const bends = powers.map((power, j) => {
-      const b = [0,0,0], shares = m.stars[j].map(w => 1 + side * w[2]), total = shares.reduce((s, w) => s + w * w, 0)
-      m.stars[j].forEach(([u, v], i) => {
-        const s = -power * Math.sqrt(2 / total) * shares[i] * Math.cos((1 + 1.7 * j) * (u * x + v * z))
-        b[0] += s * u * u; b[1] += s * v * v; b[2] += s * u * v
-      })
-      speed += (b[0] + b[1]) ** 2
-      return b
-    })
-    let sum = 0
-    for (let i = 0; i < 4; i++) {
-      let xx = 1, zz = 1, xz = 0
-      bends.forEach((b, j) => { xx += b[0] * c[j][i]; zz += b[1] * c[j][i]; xz += b[2] * c[j][i] })
-      sum += .25 / Math.sqrt((xx * zz - xz * xz) ** 2 + m.sharp ** 2 + m.sweep ** 2 * speed)
+  // Local ray directions near the wall. Two oppositely oblique waves with
+  // the radial family, plus a travelling train at the wall frequency.
+  // Sample independent positions over many wavelengths, not just the eight
+  // normalisation points. The spread of flux matters as much as the mean.
+  const light = (powers, across, wall = 0) => {
+    let mean = 0, top = 0, low = Infinity
+    const count = 8192, H = new Float64Array(24), radial = Math.sqrt(1-across**2)
+    const add = (amp, x, z, turn, pace, shift) => {
+      const a = -amp*Math.cos(turn), b = amp*Math.sin(turn)
+      for (let i = 0; i < 4; i++) {
+        const h = a*pace[i]+b*(shift?.[i]||0), q = b*pace[i]-a*(shift?.[i]||0)
+        H[i] += h*x*x; H[i+4] += h*z*z; H[i+8] += h*x*z
+        H[i+12] += q*x*x; H[i+16] += q*z*z; H[i+20] += q*x*z
+      }
     }
-    const all = Math.hypot(...powers), at = Math.min(30.99, 32 * all / (1 + all)), i = Math.floor(at)
-    const mean = m.evenness[i].map((v, n) => v + (m.evenness[i + 1][n] - v) * (at - i)), four = powers.map((p, j) => m.stars[j].length === 4 ? p * p : 0)
-    const share = four.reduce((s, p) => s + p, 0) / (all * all || 1), pure = 2 * four[0] * side / (four.reduce((s, p) => s + p, 0) || 1)
-    const [low, high, part] = pure < 1 ? [mean[0],mean[1],pure] : [mean[1],mean[2],pure - 1]
-    return sum / (mean[3] + (low + (high - low) * part - mean[3]) * share)
-  }
-  const look = (powers, side) => {
-    let mean = 0, top = 0, low = 9
-    const count = 40000
     for (let n = 0; n < count; n++) {
-      const v = light(powers, side, n * .754877666 % 1 * 600, n * .569840291 % 1 * 600)
-      mean += v / count; top = Math.max(top, v); low = Math.min(low, v)
+      H.fill(0)
+      const r = (n*.754877666%1)*2400, arc = (n*.569840291%1)*2400
+      for (let j = 0; j < powers.length; j++) {
+        if (!powers[j]) continue
+        const k = (1+1.7*j)**(2/3), p = powers[j]
+        add(p*Math.sqrt(.3),-1,0,-k*r,c[j])
+        for (const side of [-1,1]) add(p*Math.sqrt(.85),radial,side*across,k*(radial*r+side*across*arc),c[j])
+      }
+      if (wall) add(wall,-1,0,-r*1.59,[1,.55,-1,-.55],[0,.835165,0,-.835165])
+      let total = 0, here = 0
+      for (let j = 0; j < m.offsets.length; j++) {
+        const [u,v] = m.offsets[j]
+        let flux = 0
+        for (let i = 0; i < 4; i++) {
+          const x = u*H[i]+v*H[i+12], z = u*H[i+4]+v*H[i+16], y = u*H[i+8]+v*H[i+20]
+          flux += .25/Math.sqrt(((1+x)*(1+z)-y*y)**2+m.sharp**2+(m.sweep*(x+z))**2)
+        }
+        if (!j) here = flux
+        total += flux
+      }
+      const value = 8*here/total/Math.sqrt(1+m.sharp**2)
+      mean += value/count; top = Math.max(top,value); low = Math.min(low,value)
     }
     return {mean,top,low}
   }
-  near(look([0,0,0,0,0], 0).mean, 1, .01, 'still water')
-  for (const power of [.2,.5,.8,1.1,1.5,2,3,5]) for (const side of [0,.3,.5,.8,1]) near(look([power], side).mean, 1, .03, `power ${power}, side ${side}`)
-  for (const j of [1,2,3,4]) for (const power of [.4,.9,1.4]) near(look(Array.from({length:j + 1}, (_, i) => i === j ? power : 0), .5).mean, 1, .05, `shape ${j}, power ${power}`)
-  for (const mixed of [[.8,.5,.2],[1,.8,.4,.2,.1],[.4,.4,.4,.4,.4]]) near(look(mixed, .4).mean, 1, .05, 'all shapes at once')
-  // Weak ripples only shade the floor, grown ones draw thin bright lines on it.
-  const weak = look([.4], 1), {top, low} = look([1.6], 1)
-  assert(weak.top < 1.2 && weak.low > .85, `soft shades ${weak.top} ${weak.low}`)
-  assert(top > 3 && low < .55, `bright lines and dark fields ${top} ${low}`)
+  let min = 1, max = 0
+  const check = (...args) => {
+    const v = light(...args)
+    min = Math.min(min,v.mean); max = Math.max(max,v.mean)
+    near(v.mean,1,.03,'light '+args)
+    return v
+  }
+  near(check([0],0).mean,1,.01,'still')
+  for (const power of [.2,.5,.8,1.1,1.5,2,3,5]) for (const across of [.55,.6,.7,.8,.9]) check([power],across)
+  for (const j of [1,2,3,4]) for (const power of [.4,.9,1.4])
+    check(Array.from({length:j+1},(_,i) => i===j?power:0),.65)
+  for (const mixed of [[.8,.5,.2],[1,.8,.4,.2,.1],[.4,.4,.4,.4,.4]]) {
+    check(mixed,.72); check(mixed,.72,.6)
+  }
+  check([0],0,1)
+  const weak = check([.4],.7), {top,low} = check([1.6],.7)
+  console.log('lens',min,max,weak,top,low)
+  assert(weak.top < 1.2 && weak.low > .85, 'soft shades')
+  assert(top > 3 && low < .55, 'bright lines and dark fields')
 }
 
 // The price. One bowl with the fine chart and three with the plain one, everything
@@ -280,5 +409,5 @@ const cost = (count, detail) => {
   return spent / 300
 }
 const [one, three] = [cost(1, 0), cost(3, 1)]
-assert(one < 8 && three < 16, `ms for a frame: ${one}, ${three}`)
-console.log(`OK: waves by their laws, every display, a smooth middle, threshold, still lattice, fans, rest, even light; ${one.toFixed(2)} ms for one bowl, ${three.toFixed(2)} ms for three`)
+assert(one < 4 && three < 8, `ms for a frame: ${one}, ${three}`)
+console.log(`OK: waves by their laws, every display, a smooth middle, contact spectrum, travelling and standing waves, rotation, rest, even light; ${one.toFixed(2)} ms for one bowl, ${three.toFixed(2)} ms for three`)
