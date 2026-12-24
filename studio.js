@@ -146,13 +146,6 @@ $('menuButton').onclick=()=>{
   menu.showModal()
 }
 menu.addEventListener('click',e=>{if(e.target.closest('button'))menu.close()},true)
-for(const d of document.querySelectorAll('dialog')){
-  d.addEventListener('click',e=>{
-    if(e.target!==d)return
-    const b=d.getBoundingClientRect()
-    if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)d.close()
-  })
-}
 function setLock(locked){
   $('tunings').hidden=locked
   $('stopRecord').hidden=!recording
@@ -283,9 +276,7 @@ function showTunings(n){
     for(const [name,notes,info] of chords){
       if(notes.length!==n)continue
       const item=choice(name,notes.map(hzText).join(' · ')+' Гц',info,()=>{
-        dialog.close();solo=null;unlock();setNotes(notes)
-        const start=soundTime()+rising/1000
-        units.forEach((u,i)=>announce({at:start+i*1.8,chime:true,begins:true,line:[0,i,0,null,.35,.7-i*.13,u.bearing]}))
+        dialog.close();solo=null;setNotes(notes)
       },list)
       if(current&&notes.every((f,i)=>f===values[i]))item.setAttribute('aria-current','true')
     }

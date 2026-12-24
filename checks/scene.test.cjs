@@ -46,7 +46,7 @@ function neutral(x,y,r,tilt,w,h){
 assert(api.panLimit>=70*rad && api.lookUp<=-30 && api.lookDown>=70)
 for(const [w,h] of [[1609,1039],[3440,1440],[390,844],[844,390]]){
   const cx=w/2, cy=h*.508, r=Math.min(w*.365,h*.262)
-  for(const seat of [16*rad,api.seated*rad,21*rad,35*rad,86*rad]){
+  for(const seat of [16*rad,api.seated*rad,21*rad,35*rad,48*rad,60*rad,68*rad,85*rad,86*rad]){
     const make=(tilt,yaw,zoom)=>headCamera(w,h,cx,cy,r,seat,tilt,yaw,zoom)
     const rest=make(seat,0,1)
     const places=[[cx,cy,r],[w*.22,h*.55,r*.64],[w*.76,h*.67,r*.55]]
@@ -513,7 +513,7 @@ assert(hovering.needsFrame)
 const camera=headCamera(380,820,190,355,151,.74,.28,-.3)
 const unit={i:0,geom:camera.bowl([0,0,1]),
   level:()=>.89,pose:new Mallet()}
-assert.equal(api.seated,20)
+assert.equal(api.seated,30)
 assert.equal(settings.daytime,'auto')
 for(const [hour,mode] of [[0,'night'],[5,'dawn'],[7,'dawn'],[8,'day'],[16,'day'],[17,'sunset'],[19,'dusk'],[20,'night'],[23,'night']]){
   assert.equal(api.localLight(hour),mode)

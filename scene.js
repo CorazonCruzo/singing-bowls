@@ -2,10 +2,10 @@
 const clip=(x,a=0,b=1)=>Math.max(a,Math.min(b,x))
 const mix=(a,b,t)=>a+(b-a)*t
 const radians=Math.PI/180
-const seated=20
+const seated=30
 const panLimit=75*radians, cinemaPan=.055
 const lookUp=-38, lookDown=78, overhead=86
-const maxPitch=seat=>seat===overhead?89:lookDown
+const maxPitch=seat=>Math.min(89,Math.max(lookDown,seat+3))
 const settings={place:0,amount:.76,tool:0,seat:seated,height:seated,elevation:seated,yaw:0,zoom:1,cinema:false,motion:true,daytime:'auto'}
 // Local civil time only. The two places keep their own skyline and acoustics.
 const sunlight={
@@ -56,7 +56,7 @@ function skySource(place,day,out=[0,0,0]){
 }
 // As in the shaders.
 const smoothstep=(a,b,x)=>ease(clip((x-a)/(b-a)))
-const tableEdge=(tilt,single,portrait)=>tilt===overhead?0:single?.54:portrait?.225:.38
+const tableEdge=(tilt,single,portrait)=>(single?.42:portrait?.225:.33)*(1-smoothstep(25,58,tilt))
 const waterY=amount=>.225+.69*amount
 const vessel=[
   [.001,.155],[.32,.155],[.41,.167],[.50,.189],[.59,.228],[.68,.272],
@@ -291,7 +291,8 @@ function votiveFlags(){
   let id=0
   function anchor(s,y){
     const a=-.41-(1-s/2172)*2.02
-    const h=3+(.638*724-y)*scale
+    // Inverse of the hillside cylinder in materials.js.
+    const h=3-.26*radius+(.638*724-y)*scale
     pos.push(radius*Math.sin(a),h,-radius*Math.cos(a))
   }
   for(const {count,drop,knots,end} of prayerLines){
@@ -511,63 +512,95 @@ function models(){
 // centimetre takes a tenth of a second. Many hop again a few times before the
 // water takes them back. Where one lands it knocks on the water, see Pond.tap.
 // The first half of the swarm belongs to the wall, the rest to the stream.
-const swarm=24,gravity=earth/basin
+const gravity=earth/basin
 class Spray{
-  constructor(){
-    // Place and size, and how far a drop flies while the eye takes one look.
+  constructor(seed=917){
     this.drops=new Float32Array(4*swarm);this.fling=new Float32Array(3*swarm)
-    this.count=0;this.last=null;this.seed=917
+    this.count=0;this.last=null;this.seed=seed
     this.flights=Array.from({length:swarm},()=>
-      ({size:0,age:0,life:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,wait:.24*this.random()}))
+      ({size:0,age:0,life:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,hops:0}))
+    this.wait=[this.pause(),this.pause()]
   }
   random(){return (this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0)/4294967296}
-  start(d,i,wave,flow){
-    const {swing:[all,along,aside],ripe,fill,water,wet,pour}=wave,splash=i>=swarm/2,lean=Math.hypot(along,aside)
-    // The swing at the best place of the wall, 1 for a full strike. Only grown
-    // ripples throw drops.
-    const power=splash?flow>.12?flow:0:clip((Math.sqrt(.5*(all+lean))-.57)*2.8)*smoothstep(.55,.79,ripe)*(.4+.6*fill)
-    if(power<.035||wet<.3)return
-    let angle,from,run,height
-    if(splash){
-      // A small crown. It never reaches the wall, even in a shallow bowl.
-      angle=i*2.4+.9*this.random();from=.05
-      run=Math.min(.07+.12*this.random(),wet*.94-from-Math.hypot(pour[0],pour[1]))
-      height=(.03+.10*this.random())*power
-    }else{
-      angle=Math.atan2(aside,along)/4+i%4*Math.PI/2+(this.random()-this.random())*mix(.6,.2,lean/(all+.001))
-      from=wet*(.95-.1*this.random());run=-wet*(.02+.1*this.random())
-      height=(.012+.15*this.random()**2)*power
+  pause(){return -Math.log(1-this.random())}
+  // Rejection sampling on the actual wall. The chart repeats every
+  // quarter turn for n=2. Local breakage favours high wave energy.
+  source({fans,swing:[all,along,aside],ripe}){
+    const {sector,rows}=fanChart,peak=all+Math.hypot(along,aside)
+    for(let tries=0;tries<48;tries++){
+      const a=2*Math.PI*this.random(),r=.68+.29*Math.sqrt(this.random())
+      const power=(all+along*Math.cos(4*a)+aside*Math.sin(4*a))/peak
+      const i=Math.round(r*(rows-1))*sector+Math.round(2*a*sector/Math.PI)%sector
+      const fan=fans?clip(fans[i]/ripe):1
+      if(this.random()<power**4*fan**2)return [a,r]
     }
-    const c=Math.cos(angle),s=Math.sin(angle)
-    d.x=c*from+(splash?pour[0]:0);d.z=s*from+(splash?pour[1]:0);d.y=water
-    d.size=.007+.0075*this.random()**2
-    const vy=Math.sqrt(2*gravity*height)
-    // A shallow jump cannot carry a drop across the bowl at arbitrary speed.
-    run=clip(run,-5*vy/gravity,5*vy/gravity)
-    this.leap(d,vy,c*run,s*run)
   }
-  leap(d,vy,x,z){
-    d.vy=vy;d.age=0;d.life=2*vy/gravity;d.vx=x/d.life;d.vz=z/d.life
+  // A flight is a chord of the wet disc. Bound the landing point,
+  // then keep the horizontal velocity constant all the way there.
+  leap(d,vy,vx,vz,wet){
+    d.vy=vy;d.age=0;d.life=2*vy/gravity
+    const x=d.x+vx*d.life,z=d.z+vz*d.life
+    const scale=Math.min(1,(wet-d.size)/Math.hypot(x,z))
+    const dx=x*scale-d.x,dz=z*scale-d.z
+    const span=Math.max(d.life,Math.hypot(dx,dz)/2.5)
+    d.vx=dx/span;d.vz=dz/span
   }
-  // `quality` below .65 keeps every other drop on the ground. `land` hears where
-  // a drop came down, with its momentum and how long ago that was.
+  burst(wave,power,crown,capacity,delay){
+    const source=crown?[this.random()*2*Math.PI,0]:this.source(wave)
+    if(!source)return
+    const {wet,water,pour}=wave,start=crown?swarm/2:0
+    let left=1+Math.floor(4*this.random()**1.5)
+    for(let i=start;i<start+capacity&&left;i++){
+      const d=this.flights[i]
+      if(d.size)continue
+      const a=source[0]+(this.random()-.5)*(crown?3:.13)
+      const c=Math.cos(a),s=Math.sin(a)
+      const r=crown?.045:wet*(source[1]+.04*(this.random()-.5))
+      d.x=c*r+(crown?pour[0]:0);d.z=s*r+(crown?pour[1]:0);d.y=water
+      d.hops=0;d.size=.004+.014*this.random()**2
+      const height=power*(crown?.025+.1*this.random():.009+.212*this.random()**3)
+      const run=crown?.65+1.35*this.random():.25-2.1*this.random()**1.5
+      const side=crown?0:1.75*(this.random()-this.random())
+      this.leap(d,Math.sqrt(2*gravity*height),c*run-s*side,s*run+c*side,wet)
+      d.age=-delay
+      left--
+    }
+  }
   step(t,wave,flow,quality,land){
     const dt=this.last==null?0:clip((t-this.last)/1000,0,.07)
     this.last=t;this.count=0
+    const {swing:[all,along,aside],ripe,fill,water,wet}=wave
+    const peak=Math.sqrt(.5*(all+Math.hypot(along,aside)))
+    const power=clip((peak-.57)*2.8)*smoothstep(.55,.79,ripe)*(.4+.6*fill)
+    // Two independent Poisson processes in integrated intensity. A
+    // breaking crest can release several neighbouring beads together.
+    const capacity=quality>.65?swarm/2:swarm/4
+    for(const j of [0,1]){
+      const strength=j?flow:power
+      if(wet<.3||strength<(j?.12:.035))continue
+      const rate=(j?31:54)*strength*(quality>.65?1:.5)
+      this.wait[j]-=dt*rate
+      while(this.wait[j]<=0){
+        this.burst(wave,strength,j,capacity,dt+this.wait[j]/rate)
+        this.wait[j]+=this.pause()
+      }
+    }
     for(const [i,d] of this.flights.entries()){
-      if(d.size){
-        d.age+=dt
-        while(d.size&&d.age>=d.life){
-          const late=d.age-d.life
-          d.x+=d.vx*d.life;d.z+=d.vz*d.life
-          land?.(d.x,d.z,4.2*d.size**3*d.vy,late)
-          // Water that shakes throws a small drop up again, still water swallows it.
-          if(i<swarm/2&&d.vy>1&&this.random()<.55){
-            this.leap(d,.62*d.vy,.5*d.vx*d.life,.5*d.vz*d.life);d.age=late
-          }else{d.size=0;d.wait=.02+.14*this.random()}
-        }
-      }else if((i>=swarm/2?flow>.12:wave.ripe>.55)&&(d.wait-=dt)<=0&&(quality>.65||i%2===0)){
-        this.start(d,i,wave,flow)
+      if(!d.size)continue
+      if(Math.hypot(d.x,d.z)>=wet){d.size=0;continue}
+      d.age+=dt
+      while(d.size&&d.age>=d.life){
+        const late=d.age-d.life
+        d.x+=d.vx*d.life;d.z+=d.vz*d.life
+        if(Math.hypot(d.x,d.z)>=wet){d.size=0;break}
+        land?.(d.x,d.z,4.2*d.size**3*d.vy,late)
+        if(i<swarm/2&&d.vy>1&&this.random()<.76*ripe){
+          const restitution=.38+.36*this.random(),drag=.42+.42*this.random()
+          const kick=()=>.85*(this.random()-.5)*ripe
+          d.y=water;d.hops++
+          this.leap(d,restitution*d.vy,drag*d.vx+kick(),drag*d.vz+kick(),wet)
+          d.age=late
+        }else d.size=0
       }
       if(!d.size)continue
       const k=4*this.count,n=3*this.count++
@@ -904,12 +937,15 @@ class BowlGL {
 // give the same change of angle for a stroke anywhere on the trackpad.
 const vec=(...v)=>new THREE.Vector3(...v)
 const matrix=()=>new THREE.Matrix4()
-const distance=3.92
+const distance=6.35
+// Keep the horizontal cone just under 60° even on an ultrawide display.
+const sceneLens=(w,h,r)=>Math.max(5.35,.90*w/r,.90*h/r)
+const shiftAt=seat=>4*radians*(1-smoothstep(30,70,seat/radians))
 function turnView(camera,tilt,yaw,x,y,toX,toY){
   const gain=.96/camera.focal
   return [tilt+(y-toY)*gain,yaw+(toX-x)*gain]
 }
-function headCamera(w,h,cx,aimY,radius,seat,tilt,yaw,zoom=1,lens=distance,offset=seat>1?0:10*radians){
+function headCamera(w,h,cx,aimY,radius,seat,tilt,yaw,zoom=1,lens=distance,offset=shiftAt(seat)){
   const pitch=tilt-offset,neutral=seat-offset
   const s=Math.sin(pitch), c=Math.cos(pitch), a=Math.sin(yaw), b=Math.cos(yaw)
   const home=vec(0,1+lens*Math.sin(seat),lens*Math.cos(seat))
@@ -980,7 +1016,7 @@ function headCamera(w,h,cx,aimY,radius,seat,tilt,yaw,zoom=1,lens=distance,offset
       const [sx,sy]=point(p)
       return ray(sx+dx*r,sy+dy*r).multiplyScalar(depth(p)).add(localEye).sub(p)
     }
-    const view={point,eye:localEye.toArray(),view:mat.elements,locate,depth,slide,lens,seat}
+    const view={point,eye:localEye.toArray(),view:mat.elements,locate,depth,slide,lens,seat,focal}
     return {x,y,r,view,place}
   }
   const uniforms={camera:[cx,cy,focal],eye:eye.toArray(),right:right.toArray(),
@@ -1149,7 +1185,7 @@ function veranda(deck,camera,out=matrix()){
   const y=1+camera.lens*Math.sin(seated*radians),z=camera.lens*Math.cos(seated*radians)
   const scale=(z+deck.rear)/15.4
   deck.side=15.4*scale
-  return out.makeScale(scale,scale,scale).setPosition(0,y-2.86*scale,z-4.4*scale).elements
+  return out.makeScale(scale,scale,scale).setPosition(0,y-8.9*scale,z-4.4*scale).elements
 }
 // Everything one frame hands to the shaders. Each list inherits from a wider
 // one: what all of the scene shares, then a bowl, then one part of the bowl.
@@ -1192,7 +1228,7 @@ function sceneFrame(units,t,s,w,h,frame=new Frame()){
   Object.assign(common,{wind:s.wind??0,air:s.air??.5,day,light,twilight,studioLight:+dark,
     optics:s.camera.optics,valley:+(s.place===1),pixelCone,time,quality:s.quality,tool:s.tool})
   skySource(s.place,day,common.sunDir)
-  Object.assign(deck,s.camera.uniforms,{lod:Math.max(0,Math.log2(1080*pixelCone)),rear:11.2})
+  Object.assign(deck,s.camera.uniforms,{lod:Math.max(0,Math.log2(1080*pixelCone)),rear:4.25})
   deck.size[0]=w;deck.size[1]=h
   for(const list of [deck.seats,deck.starts,deck.ends])list.fill(0)
   bowls.length=0
@@ -1219,9 +1255,9 @@ function sceneFrame(units,t,s,w,h,frame=new Frame()){
     const energy=heard?clip(heard.level):u.level(t)
     const water=wave.water=waterY(s.fill),wet=wave.wet=wetRadius(water)
     wave.fill=s.fill;wave.flow=s.fill>.002?s.flow:0
-    const pond=u.pond??=new Pond(),spray=u.spray??=new Spray()
+    const pond=u.pond??=new Pond(),spray=u.spray??=new Spray(u.spraySeed)
     pond.step(t,u.sound&&(at=>at===t?heard:u.sound(at)),wave)
-    wave.swing=pond.swing;wave.ripe=pond.ripe
+    wave.fans=pond.fans;wave.swing=pond.swing;wave.ripe=pond.ripe
     const airborne=set.drops[3]=spray.step(t,wave,wave.flow,s.quality,(x,z,push,late)=>pond.tap(x,z,.04,3*push,late))
     pond.paint(s.multi?1:0)
     // Shares of the swing: the crests of the rim stay as clear when they fade.

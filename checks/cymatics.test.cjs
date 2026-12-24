@@ -198,6 +198,13 @@ const variance = p => m.orders.map((_,j) => {
     near(m.swingOf(wall,h), 2*Math.PI*f, 1e-7, 'wall frequency')
     near(speed, (m.swingOf(wall+.01,h)-m.swingOf(wall-.01,h))/.02, 1e-7, 'group velocity')
     near(attenuation[16]*Math.sqrt(16/23), Math.exp(-loss*radius*(7/23)/speed), 1e-7)
+    const centre = strong.travel.slice(0,sector)
+    assert(centre[0]>0 && centre.every(x=>x===centre[0]))
+    near(attenuation[0]*Math.sqrt(.10), Math.exp(-loss*delay[0]), 1e-8)
+    const fixed = new Set()
+    for(let frame=0;frame<12;frame++)fixed.add(JSON.stringify([...strike(1,0,.36,f,1,(12+frame)/60).lace()]))
+    assert.equal(fixed.size,1,'no carrier drift at 60 Hz')
+    console.log('centre',f,centre[0],delay[0],fixed.size)
     const packet = strike(.2,0,.36,f,1,delay[12]*.75)
     assert(packet.travel[12*sector] === 0 && packet.travel[23*sector] > 0, 'causal front')
   }
@@ -238,7 +245,8 @@ const variance = p => m.orders.map((_,j) => {
     }
     const lace = p.lace()
     for (const [j,n] of m.orders.entries()) {
-      const order = n*Math.max(1,Math.round(.6*full.wet*lace[4*j]/n))
+      const order = n*Math.max(1,Math.round(.36*full.wet*lace[4*j]/n))
+      assert.equal(lace[4*j+2],order)
       for (let r = 0; r < rows; r++) for (let s = 0; s < sector; s++) {
         const a = s*Math.PI/(sector*n), b = a+angle-lace[4*j+3]
         near(Math.cos(order*b),Math.cos(order*a),1e-5,'curved carrier')
@@ -269,7 +277,7 @@ const variance = p => m.orders.map((_,j) => {
   }
   assert(crests.size > 2, 'the fans follow the metal')
   assert.equal(looks.size, 1, 'the lattice does not')
-  // Only the incoming train knows the advancing carrier angle.
+  // No carrier follows the rendering clock.
   const {liquid} = m.shaders, lattice = liquid.slice(liquid.indexOf('void wave('), liquid.indexOf('float lens('))
   assert(lattice.length > 2000 && !/\b(time|phase|wind|tip|handle|contact|sway|energy)\b/.test(lattice))
   assert(lattice.includes('m*(a-spec.w)') && lattice.includes('action(kr,m)') && !/dot\(e,p\)|normalize\(now.full/.test(liquid))
@@ -354,7 +362,7 @@ const variance = p => m.orders.map((_,j) => {
         add(p*Math.sqrt(.3),-1,0,-k*r,c[j])
         for (const side of [-1,1]) add(p*Math.sqrt(.85),radial,side*across,k*(radial*r+side*across*arc),c[j])
       }
-      if (wall) add(wall,-1,0,-r*1.59,[1,.55,-1,-.55],[0,.835165,0,-.835165])
+      if (wall) add(wall,-1,0,-r*1.59,[1,0,-1,0],[0,1,0,-1])
       let total = 0, here = 0
       for (let j = 0; j < m.offsets.length; j++) {
         const [u,v] = m.offsets[j]
@@ -379,7 +387,7 @@ const variance = p => m.orders.map((_,j) => {
     return v
   }
   near(check([0],0).mean,1,.01,'still')
-  for (const power of [.2,.5,.8,1.1,1.5,2,3,5]) for (const across of [.55,.6,.7,.8,.9]) check([power],across)
+  for (const power of [.2,.5,.8,1.1,1.5,2,3,5]) for (const across of [.36,.55,.6,.7,.8,.9]) check([power],across)
   for (const j of [1,2,3,4]) for (const power of [.4,.9,1.4])
     check(Array.from({length:j+1},(_,i) => i===j?power:0),.65)
   for (const mixed of [[.8,.5,.2],[1,.8,.4,.2,.1],[.4,.4,.4,.4,.4]]) {

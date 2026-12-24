@@ -25,6 +25,7 @@ const contacts=new Map()
 // Strikes without a hand's own force: with Shift and without it. And how long
 // a press in the middle of a ringing bowl waits before it becomes a palm, ms.
 const softly=.32,plainly=.75,palmAfter=220
+const uiOpen=()=>!!document.querySelector('dialog[open],.drawer:not([hidden])')
 let lookDrag=null
 function volume(){
   const v=+$('volume').value
@@ -72,6 +73,7 @@ function draw(t){
 class Unit{
   constructor(i){
     this.i=i;this.pose=new Mallet();this.key=0;this.keyForce=.8;this.palm=null
+    this.spraySeed=Math.floor(Math.random()*4294967296)
     this.motion=new Motion()
     this.path=new RimPath()
     this.scroll=new ScrollTurn()
@@ -101,7 +103,7 @@ class Unit{
     btn.addEventListener('pointerdown',()=>btn.classList.remove('keyFocus'))
     btn.oncontextmenu=e=>e.preventDefault()
     btn.ondragstart=e=>e.preventDefault()
-    btn.onclick=e=>{if(e.detail===0&&!e.pointerType)this.hit(.7,e.shiftKey?softly:plainly)}
+    btn.onclick=e=>{if(e.detail===0&&!e.pointerType&&!uiOpen())this.hit(.7,e.shiftKey?softly:plainly)}
   }
   locate(e) {
     const {x, y, r, view} = this.geom
@@ -251,7 +253,7 @@ class Unit{
     this.path.clear()
     this.scroll = new ScrollTurn()
     this.pose.hover = false
-    this.pose.seen = performance.now()
+    this.pose.seen = -Infinity
     wake()
   }
   moveHandle(p,step) {
@@ -389,6 +391,7 @@ class Unit{
     else this.path.clear()
     this.scroll = new ScrollTurn()
     this.motion = new Motion()
+    this.motion.prev = null
     wake()
   }
   // A palm in the middle of a ringing bowl. The high modes go first. The
@@ -448,7 +451,7 @@ class Unit{
   knock(r,strength,voice,touch=false,auto=false){
     const t=performance.now(),angle=voice?.angle??this.pose.target
     if(touch&&!reduce)navigator.vibrate?.(7)
-    this.pose.strike(strength)
+    if(!auto||!uiOpen())this.pose.strike(strength)
     studio?.event(this,0,r,strength,auto,voice?.at,angle)
     wake()
   }
@@ -544,7 +547,6 @@ function layout(){
   terrace.compose(performance.now())
   wake()
 }
-// A chord introduces itself after it is chosen, until the player joins in.
 const cancelChimes=()=>withdraw(e=>e.chime)
 stage.addEventListener('pointerdown',cancelChimes)
 stage.addEventListener('click',cancelChimes)

@@ -53,18 +53,28 @@ void wave(vec2 e,float k,float size,float turn,vec4 foot,vec4 pace,vec4 shift,in
 float action(float kr,float m){
   return sqrt(max(0.,kr*kr-m*m))-m*acos(min(1.,m/max(.001,kr)));
 }
-void train(vec4 spec,float order,float a,float r,vec2 radial,vec4 foot,
+void train(vec4 spec,float a,float r,vec2 radial,vec4 foot,
            float size,float incoming,vec4 pace,inout Ripples w){
   float k=spec.x,depth=(1.-r)*wetRadius;
   if(incoming>.00025){
-    // Moving towards the centre, sampled in two opposed pairs. The packet
-    // moves at the true group speed even with the magnified carrier.
-    wave(-radial,spec.y,incoming,spec.y*depth-spec.z,foot,
-      vec4(1.,.55,-1.,-.55),vec4(0.,.835165,0.,-.835165),w);
+    // Four equidistant exposures of the wall wave. Only its envelope
+    // travels between frames. At the focus continue with three crossing
+    // wave trains in the frame of the initial excitation, regular even at r=0.
+    vec4 co=vec4(1.,0.,-1.,0.),si=vec4(0.,1.,0.,-1.);
+    float radialPart=smoothstep(.10,.57,r);
+    if(radialPart>0.)wave(-radial,spec.y,incoming*radialPart,spec.y*depth,foot,co,si,w);
+    if(radialPart<1.){
+      float sizeAt=.57735*incoming*sqrt(1.-radialPart*radialPart);
+      for(int i=0;i<3;i++){
+        float bearing=spec.w+float(i)*2.0943951;
+        vec2 dir=vec2(cos(bearing),sin(bearing));
+        float path=wetRadius*r*dot(dir,radial);
+        wave(dir,spec.y,sizeAt,spec.y*path+float(i)*1.4,foot,co,si,w);
+      }
+    }
   }
   if(size<.00025)return;
-  float wall=k*wetRadius,kr=wall*r;
-  float m=order*max(1.,floor(.60*wall/order+.5));
+  float wall=k*wetRadius,kr=wall*r,m=spec.z;
   float across=m/max(.001,kr),inward=sqrt(max(0.,1.-across*across));
   float crossShare=smoothstep(m,m+3.,kr);
   // The two incident directions and their reflected partners stand together.
@@ -86,7 +96,7 @@ Ripples ripplesAt(vec2 p,vec4 foot){
   vec2 radial=p/max(.00001,rho);
   vec2 uv;
 ${orders.map((n,j)=>`  uv=vec2(${num(n/Math.PI)}*a+${num(.5/fanChart.sector)},(${num(j*fanChart.rows+.5)}+r*${num(fanChart.rows-1)})/${num(2*fanChart.rows*orders.length)});
-  train(lace[${j}],${num(n)},a,r,radial,foot,${num(steepness[j])}*textureLod(fans,uv,0.).r,
+  train(lace[${j}],a,r,radial,foot,${num(steepness[j])}*textureLod(fans,uv,0.).r,
     textureLod(fans,uv+vec2(0.,.5),0.).r,${nums(moments()[j])},w);`).join('\n')}
   return w;
 }
@@ -119,8 +129,8 @@ uniform mat4 view, model;
 uniform vec4 optics;
 #ifdef PARTICLES
 uniform float time, jet;
-uniform vec4 spray[24];
-uniform vec3 fling[24];
+uniform vec4 spray[${swarm}];
+uniform vec3 fling[${swarm}];
 #endif
 #ifdef SURFACE
 uniform float wetRadius;
@@ -158,7 +168,7 @@ void main(){
 #endif
 #ifdef FLIGHT
   float t=wind*.152-uv.y*.192-.91;
-  vec3 hub=vec3(1.+uv.y*23.,72.+13.*sin(2.*t+uv.y),-548.-uv.y*76.);
+  vec3 hub=vec3(1.+uv.y*23.,-94.+13.*sin(2.*t+uv.y),-548.-uv.y*76.);
   vec3 path=vec3(276.*sin(t),0.,152.*cos(t));
   vec3 ahead=normalize(vec3(276.*cos(t),26.*cos(2.*t+uv.y),-152.*sin(t)));
   float bank=.28+.32*cos(2.*t)+.074*sin(1.29*wind+uv.y);
@@ -540,8 +550,8 @@ vec3 hillside(vec3 col,vec3 d,float az,float bias){
   vec3 p=eye+d*t/max(.0001,length(d.xz));
   float bearing=abs(atan(p.x,-p.z));
   float u=(bearing-.41)/2.02;
-  float v=.638-(p.y-3.)/(radius*(2.02/3.));
-  if(u<=0.||v<=0.)return col;
+  float v=.638-((p.y-3.)/radius+.26)/(2.02/3.);
+  if(u<=0.||v<=0.||v>=1.)return col;
   vec2 uv=vec2(u,clamp(v,.001,.999));
   vec4 bank=az>0.?textureLod(gompa,uv,bias):textureLod(chorten,vec2(1.-uv.x,uv.y),bias);
   vec3 base=pigment(bank),c=base;
@@ -563,7 +573,7 @@ vec3 hillside(vec3 col,vec3 d,float az,float bias){
       c+=heat*flame*(ember+soft*vec3(.121,.045,.013));
     }
   }
-  return mix(col,c,bank.a*smoothstep(0.,.034,u));
+  return mix(col,c,bank.a*smoothstep(0.,.034,u)*(1.-smoothstep(.88,1.,v)));
 }
 // The lake sits below the veranda. Derivatives of intersecting gravity
 // waves give a normal in world space. Suppress short wavelengths as the
@@ -594,9 +604,9 @@ vec3 lakeSurface(vec3 d,float az,float dep,float bias){
   vec2 mirror=vec2(.5+atan(reflected.x,-reflected.z)/1.54,.701-max(.0,reflected.y)*1.74);
   vec3 reflection=skyLight(clamp(mirror,.002,.998),bias+2.45);
   vec3 waterTint=mix(vec3(.037,.09,.175),vec3(.036,.29,.335),day);
-  vec3 lakeColor=mix(bed,waterTint,.19);
+  vec3 lakeColor=mix(bed,waterTint,.19+.81*smoothstep(.065,.155,dep));
   float fres=pow(1.-sat(dot(-d,normal)),5.);
-  lakeColor=mix(lakeColor,reflection,(.15+.29*fres)*nearWater);
+  lakeColor=mix(lakeColor,reflection,(.15+.29*fres)*nearWater*(1.-smoothstep(.12,.32,dep)));
   lakeColor*=1.+clamp(slope.y*10.+swell.y*.15,-.24,.32);
   float streak=exp(-sq((mirror.x-.361)/(.005+.104*dep)));
   float glitter=smoothstep(.003,.039,slope.y+.01*chop.x);
@@ -631,7 +641,13 @@ vec3 headland(vec3 col,float az,float alt,float bias){
 vec3 landscape(vec3 direction,float bias){
   vec3 d=normalize(direction);
   float az=atan(d.x,-d.z),angle=abs(az);
+  // The opposite ridge is below the terrace, on a distant cylinder.
   float altitude=atan(d.y,length(d.xz));
+  // A nearly straight shore, curving away into the two banks. Continue
+  // monotonically into the dome, even when looking straight up.
+  float bank=.315*max(.80,cos(az));
+  float ridge=1.48*(altitude+bank);
+  altitude=ridge<.32?ridge:.32+(ridge-.32)*1.2507963/(1.48*(1.5707963+bank)-.32);
   float gold=1.-smoothstep(.10,.33,abs(day-.57));
   vec4 distant=textureLod(vista,vistaUV(az,altitude),bias+log2(float(textureSize(vista,0).x)/6786.));
   // A blurred mirror has no points of light left.
@@ -646,6 +662,8 @@ vec3 landscape(vec3 direction,float bias){
       vec3 lake=lakeSurface(d,az,-altitude,bias);
       middle=mix(middle,lake,smoothstep(.006,.027,-altitude));
     }
+    // Below the photographed valley the near woods lose detail.
+    if(valley>.5)middle=mix(middle,vec3(.08,.135,.136)*light,smoothstep(.86,1.,uv.y));
     float transition=mix(.645,.53,smoothstep(.02,.204,altitude));
     // The lake picture ends with a few tall pines on the right. Leave it
     // before them, or their tops would float above the wooded slope.

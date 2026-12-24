@@ -8,8 +8,18 @@ const mostPixels=4500000
 // How long the light takes to follow a choice in the menu, in ms, and how long
 // to wait for a lost WebGL context while somebody is looking.
 const lightTurn=1200,patience=4000
-// Static views use the same models rendered from two camera positions. A
-// projected clip keeps the water behind the lip even when the level is low.
+// Project a horizontal circle as an ellipse sheared towards the vanishing
+// point. Front and rear are the exact extrema in screen y, even off axis.
+function disc(view,radius,height){
+  const front=vec(0,height,radius),rear=vec(0,height,-radius)
+  const [x1,y1]=view.point(front),[x0,y0]=view.point(rear)
+  const width=view.focal*radius/Math.sqrt(view.depth(front)*view.depth(rear))
+  return [(x1+x0)/2,(y1+y0)/2,width,(y1-y0)/2,(x1-x0)/2]
+}
+function onDisc(g,[x,y,w,h,skew]){
+  g.transform(w,0,skew,h,x,y)
+}
+
 class StillView{
   constructor(canvas,art){
     this.g=canvas.getContext('2d');this.art=art
@@ -21,63 +31,72 @@ class StillView{
     for(const u of units){
       const {x,y,r,view}=u.geom
       const a=frame.bowls[u.i][0][1]
-      if(frame.flags&&s.elevation<68){
+      if(frame.flags&&s.edge>.15){
         g.save()
         if(a.day<.5)g.filter='brightness(.66) saturate(.8)'
-        g.drawImage(this.art.garland,x-4.8*r,y-4*r,4.8*r,3.75*r)
+        const width=Math.min(w*.43,h*s.edge*1.85)
+        g.drawImage(this.art.garland,0,-width*.49,width,width*.78)
         g.restore()
       }
-      const [sx,sy]=view.point(vec(0,0,0))
+
       const rod=frame.bowls[u.i].find(q=>q[0]==='mallet')
       const back=rod&&Math.sin(u.pose.angle)<0
       g.save()
-      g.translate(sx,sy);g.scale(r,r*Math.sin(s.tilt))
+      onDisc(g,disc(view,1,0))
       const sh=g.createRadialGradient(0,0,.42,0,0,1.27)
       sh.addColorStop(0,'#000f');sh.addColorStop(.34,'#000a');sh.addColorStop(1,'#0000')
       g.fillStyle=sh;g.fillRect(-1.3,-1.3,2.6,2.6);g.restore()
       if(back)this.mallet(u,a,s,t)
-      const top=s.elevation>68
+      const rim=disc(view,1,1)
       g.save()
       if(u.i===1)g.filter='hue-rotate(-17deg) saturate(1.36)'
       if(u.i===2)g.filter='saturate(.16) brightness(1.33)'
       if(a.day<.45)g.filter=(g.filter==='none'?'':g.filter+' ')+'brightness(.85) saturate(.8)'
-      const size=r*1024/480
-      g.drawImage(top?this.art.top:this.art.bronze,x-size*.5,y-r*(top?1.05:.50),size,size)
+      // The two baked views supply the material. Fit the side below
+      // the equator and the opening separately, so the lip follows the ray.
+      const [cx,cy,rx,ry]=rim
+      const base=disc(view,.68,.02)
+      const bottom=base[1]+base[3]
+      if(bottom>cy+ry){
+        g.save()
+        g.transform(rx,0,base[0]-cx,bottom-cy,cx,cy)
+        g.drawImage(this.art.bronze,0,286,1024,550,-1.04,0,2.08,1)
+        g.restore()
+      }
+      g.save()
+      onDisc(g,rim)
+      g.drawImage(this.art.top,-1.075,-1.075,2.15,2.15)
       g.restore()
-      this.interior(u,t,s,a)
+      g.restore()
+      if(s.fill>.002){
+        g.save()
+        g.beginPath()
+        g.save()
+        onDisc(g,disc(view,.962,.992))
+        g.arc(0,0,1,0,2*Math.PI)
+        g.restore()
+        g.clip()
+        const energy=clip(a.glow+s.flow*.7)
+        this.surface(t,s,u.i,energy,a,disc(view,a.wetRadius,a.water))
+        g.restore()
+        this.drops(view,r,s,a,u.spray)
+      }
       if(rod&&!back)this.mallet(u,a,s,t)
     }
   }
-  interior(u,t,s,a){
-    const {view,x,r}=u.geom,g=this.g
-    // Project the full conic. The ellipse centre moves towards the player
-    // as the camera approaches the plane of the rim.
-    function ellipse(radius,height){
-      const front=view.point(vec(0,height,radius))[1]
-      const rear=view.point(vec(0,height,-radius))[1]
-      const depth=1+(1-height)*Math.sin(s.tilt)/view.lens
-      const lean=radius*Math.cos(s.tilt)/view.lens
-      return [x,(front+rear)*.5,r*radius/Math.sqrt(depth*depth-lean*lean),(front-rear)*.5]
-    }
-    g.save();g.beginPath();g.ellipse(...ellipse(.962,.992),0,0,2*Math.PI);g.clip()
-    const energy=clip(a.glow+s.flow*.7)
-    if(s.fill>.002)this.surface(t,s,u.i,energy,a,ellipse(a.wetRadius,a.water))
-    g.restore()
-    if(s.fill>.002)this.drops(view,r,t,s,a,energy)
-  }
-  surface(t,s,i,e,{sway:[,c,d]},[x,cy,R,ry]){
+  surface(t,s,i,e,{sway:[,c,d]},ellipse){
     const id=s.place===2?'water2':s.elevation>68?'waterTop':
       s.lightMode==='night'||s.lightMode==='dusk'?'water0':s.lightMode==='day'?'waterDay':'water1'
     const g=this.g,water=this.art[id]||this.art.water1
     g.save()
-    g.translate(x,cy);g.scale(R,ry)
+    onDisc(g,ellipse)
     g.beginPath();g.arc(0,0,1,0,2*Math.PI);g.clip()
     g.globalAlpha=clip(.55+s.fill,.51,1)
     if(i===1)g.scale(-1,1)
     if(i===2)g.scale(1,-1)
     g.drawImage(water,-1,-1,2,2)
     if(e>=.015){
-      const rows=Math.min(220,Math.round(ry))
+      const rows=Math.min(220,Math.round(ellipse[3]))
       for(let j=0;j<rows;j++){
         const z=j/rows*2-1,wave=Math.sin(z*48-t*.007)*e
         const delta=wave*(.02+.026*Math.cos(z*25+t*.002))
@@ -97,16 +116,14 @@ class StillView{
     }
     g.restore()
   }
-  drops(view,r,t,s,a,e){
+  drops(view,r,s,a,spray){
     const g=this.g
-    if(e>.55){
+    if(spray.count){
       g.save()
-      for(let k=0;k<9;k++){
-        const f=(t*(.00188+k*.00009)+k*.412)%1
-        const angle=k*1.62
-        const [x1,y1]=view.point(vec(Math.cos(angle)*a.wetRadius*(.9-f*.19),
-          a.water+4*f*(1-f)*.23*(e-.55)*2.,Math.sin(angle)*a.wetRadius*(.9-f*.19)))
-        const d=r*.011*clip((e-.55)*2)
+      for(let k=0;k<4*spray.count;k+=4){
+        const point=vec(a.spray[k],a.spray[k+1],a.spray[k+2])
+        const [x1,y1]=view.point(point)
+        const d=a.spray[k+3]*view.focal/view.depth(point)
         g.fillStyle='#192338bc';g.beginPath();g.arc(x1,y1,d,0,Math.PI*2);g.fill()
         g.fillStyle='#fff7d7aa';g.beginPath();g.arc(x1-d*.35,y1-d*.35,d*.41,0,Math.PI*2);g.fill()
       }
@@ -283,9 +300,7 @@ class Terrace {
     const cinematic=!this.still&&settings.cinema&&document.body.dataset.mode==='sessions'&&!reduce
     const yaw=clip(settings.yaw+(cinematic?cinemaPan*Math.sin(t*.000157):0),-panLimit,panLimit)
     const elevation=clip(settings.elevation+(cinematic?3*Math.sin(t*.000216):0),lookUp,maxPitch(settings.seat))
-    // The original 2D sprite was photographed at 21 degrees. Preserve
-    // that angle for its water mask and the handle in the fallback.
-    const angle=this.still&&settings.seat!==overhead?21:settings.seat
+    const angle=settings.seat
     const seat=angle*radians,tilt=this.still?seat:elevation*radians
     const edge=settings.place===2?0:tableEdge(settings.seat,single,stack)
     const daylight=this.daylight(t)
@@ -322,40 +337,31 @@ class Terrace {
       const cx=w*(cols===3?mix(.5,slot,.925):slot)
       let rr,cy
       if(single){
-        const top=+(settings.seat===overhead)
+        const top=smoothstep(30,overhead,angle)
         const widthLimit=portrait?Math.min(.365,.5/restHalfWidth(narrowRest,seat,lens)):.204
-        if(top){
-          rr=Math.max(16,Math.min(w*widthLimit,(portrait?.217:.262)*h,(playBottom-upper-24)/(yMin+yMax+.7)))
-          cy=Math.min(h*.442,playBottom-rr*yMax+8)
-        }else{
-          // Leave space for the cushion and for the mallet lying in
-          // front on a phone. The guide must not change the view on fade.
-          const below=portrait?1.92:1.31
-          const bottom=playBottom-(h<540?2:portrait?12:6)
-          const fit=Math.max(h*.155,(bottom-h*.583)/below)
-          rr=Math.max(16,Math.min(w*widthLimit,(portrait?.17:.202)*h,fit))
-          cy=Math.min(h*(portrait?.562:.607),bottom-rr*below)
-        }
+        const below=portrait?1.92:1.31
+        const bottom=playBottom-(h<540?2:portrait?12:6)
+        const fit=Math.max(h*.155,(bottom-h*.583)/below)
+        const low=Math.min(w*widthLimit,(portrait?.17:.202)*h,fit)
+        const high=Math.min(w*widthLimit,(portrait?.217:.262)*h,(playBottom-upper-24)/(yMin+yMax+.7))
+        rr=Math.max(16,mix(low,high,top))
+        cy=mix(Math.min(h*(portrait?.562:.607),bottom-low*below),Math.min(h*.442,playBottom-high*yMax+8),top)
       }else{
         rr=Math.max(28,Math.min(rowH/(yMin+yMax+.83),w/cols*.405))*(1-u.i*.064)
         cy=upper+(row+.5)*rowH-(yMax-yMin)*rr*.5-12
-        if(!stack&&settings.seat!==overhead){
+        if(!stack){
+          const top=smoothstep(30,overhead,angle)
           const limit=n===3?w*.121:w*.18
-          rr=Math.min(rr,limit*(1-u.i*.046),Math.max(28,(playBottom-h*.521-28)/1.38))
-          cy=Math.min(h*.573,playBottom-rr*1.37-28)
+          rr=mix(Math.min(rr,limit*(1-u.i*.046),Math.max(28,(playBottom-h*.521-28)/1.38)),rr,top)
+          cy=mix(Math.min(h*.573,playBottom-rr*1.37-28),cy,top)
         }
       }
       if(!camera){
-        const film=!single&&!stack?
-          Math.max(lens,Math.min(w*.589,h*.959)/rr,h*.742/rr):
-          settings.seat===overhead ? Math.max(lens,w*.51/rr) :
-          Math.max(4.28,Math.min(w*.562,h*.93)/rr,h*.77/rr)
+        const film=sceneLens(w,h,rr)
         camera=headCamera(w,h,w/2,cy,rr,seat,tilt,yaw,settings.zoom,film)
         this.state.camera=camera
       }
-      // Canvas uses two pre-rendered poses, each with its own central crop.
-      const lensView=this.still?headCamera(w,h,cx,cy,rr,seat,seat,0,settings.zoom,lens,0):camera
-      const {x,y,r}=u.geom=lensView.bowl(lensView.seatAt(cx,cy,rr))
+      const {x,y,r}=u.geom=camera.bowl(camera.seatAt(cx,cy,rr))
       u.btn.hidden=x+1.4*r<0||x-1.4*r>w||y+1.6*r<0||y-1.4*r>h
       const round=v=>Math.round(v*100)*.01+'px'
       const style=u.el.style
@@ -369,8 +375,8 @@ class Terrace {
     }
     if(this.still){
       const plane=$('table').style
-      const {r,y}=units[0].geom
-      const radius=single?r:Math.min(h*.285,w*.37)
+      const {uniforms:{eye,forward,down,camera:[,y,focal]}}=camera
+      const radius=focal/camera.lens
       plane.setProperty('--origin',y-parseFloat(plane.top)+'px')
       plane.setProperty('--r',radius+'px')
       // Project the boards on the same plane as the mat. Bound the backing
@@ -378,8 +384,11 @@ class Terrace {
       const scale=Math.max(1,radius/96)
       plane.setProperty('--scale',scale)
       plane.setProperty('--tile',5.26*radius/scale+'px')
-      plane.setProperty('--surface','translate(-50%,-50%) perspective('+lens*radius+'px) '+
-        'translate3d(0,'+radius*cosine+'px,'+(-radius*sine)+'px) rotateX('+(90-angle)+'deg)')
+      const depth=-eye[1]*forward[1]-eye[2]*forward[2]
+      const shift=-eye[1]*down[1]-eye[2]*down[2]
+      const matrix=[1,0,0,0, 0,down[2],0,forward[2]/focal, 0,0,1,0,
+        0,shift*radius,0,depth/camera.lens]
+      plane.setProperty('--surface','translate(-50%,-50%) matrix3d('+matrix.join(',')+')')
     }
     this.w=w;this.h=h
   }

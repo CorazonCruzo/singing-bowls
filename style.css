@@ -55,7 +55,8 @@ body:is([data-light=dawn],[data-light=day],[data-light=sunset]){--idle:#fbfcfc}
 body:is([data-light=dawn],[data-light=day]){--shade:#030814b8}
 header,footer{text-shadow:0 1px 5px #050810b8}
 header,footer,.tune,.toneLabel{transition:opacity .55s}
-body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-within):not(:hover):not(.metal.keyFocus:focus ~ *){opacity:.12}
+body.immersed:not(.recording,:has(dialog[open],.drawer:not([hidden]))) :is(header,footer,.toneLabel,.tune):not(:focus-within):not(:hover):not(.metal.keyFocus:focus ~ *){opacity:.12}
+#angleHint{font-size:13px;color:var(--gold);font-variant-numeric:tabular-nums}
 header svg,footer svg{filter:drop-shadow(0 1px 3px #0508107a)}
 body:after{z-index:5;opacity:var(--veil,0);background:#040707;transition:opacity .45s}
 body.dim:after{opacity:.82;transition-duration:9s}
@@ -160,7 +161,7 @@ input[type=range]:focus-visible{outline-offset:0}
   footer{display:flex;justify-content:space-between}
   .options{gap:0}
   .options button,.actions button{font-size:0;gap:0;min-width:40px;padding:0 7px}
-  #waterButton span,.actions span,.pitch small{display:none}
+  #waterButton span,.actions span,#angleHint,.pitch small{display:none}
   .pitch{gap:6px;padding:0 5px}
   .many .pitch small,.many .tune:has(.lock[aria-pressed=true]) .pitch small{display:block}
   .many .pitch{flex-direction:column;gap:0;min-width:65px}
@@ -202,7 +203,7 @@ input[type=range]:focus-visible{outline-offset:0}
   body[data-mode=play]:not(.touched) main:not(.many) .lock{display:none}
   body[data-mode=play]:not(.touched) :is(#waterButton,#toolButton,#placeButton,#hush) span{display:inline}
   #placeButton span{font-size:0}
-  #placeButton span:before{content:"Место";font-size:12px}
+  #placeButton span:before{content:"Угол";font-size:12px}
 }
 @media(max-height:580px) and (max-width:539px){
   #tools button{min-width:32px}

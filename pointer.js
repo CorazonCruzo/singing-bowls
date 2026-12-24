@@ -12,10 +12,31 @@ function spread(){
   const [a,b]=pinch.fingers.values()
   return Math.max(20,Math.hypot(a.x-b.x,a.y-b.y))
 }
-const overControls=e=>e.target.closest('dialog,header,footer,.drawer,.tune')||document.querySelector('dialog[open]')
+const overControls=e=>uiOpen()||e.target.closest('dialog,header,footer,.drawer,.tune')
+let hoverAfter=-Infinity,withdrawn=true
+function parkInstrument(){
+  for(const id of [...contacts.keys(),lookDrag?.id,...(pinch?.fingers.keys()??[])]){
+    if(id!=null&&stage.hasPointerCapture(id))stage.releasePointerCapture(id)
+  }
+  contacts.clear()
+  lookDrag=pinch=null
+  lastPan=-Infinity
+  cancelChimes()
+  for(const u of units){
+    u.up(true)
+    u.leaveRim()
+    u.key=0
+    if(!u.locked)u.unhum()
+    u.pose=new Mallet()
+  }
+  body.classList.remove('immersed')
+  withdrawn=false
+  hoverAfter=performance.now()+450
+}
 // A trackpad can reverse between animation frames. Preserve the peak of
 // that backswing on browsers that group multiple samples in one event.
 function moveMallet(u,e){
+  if(uiOpen())return
   const samples=e.getCoalescedEvents?.()
   if(samples?.length>1){
     for(const sample of samples)u.move(sample)
@@ -23,6 +44,8 @@ function moveMallet(u,e){
 }
 stage.addEventListener('pointerdown',e=>{
   if(e.button!==0||overControls(e)||pinch||lookDrag&&e.pointerType!=='touch')return
+  withdrawn=true
+  hoverAfter=-Infinity
   const u=units.find(u=>u.handleAt(e)>=0)||closestBowl(e)
   if(e.isTrusted)stage.setPointerCapture(e.pointerId)
   const p=u.locate(e)
@@ -43,6 +66,7 @@ stage.addEventListener('pointerdown',e=>{
   u.down(e)
 })
 document.addEventListener('pointermove',e=>{
+  if(uiOpen())return
   if(pinch){
     if(!pinch.fingers.has(e.pointerId))return
     pinch.fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
@@ -63,7 +87,13 @@ document.addEventListener('pointermove',e=>{
   const active=contacts.get(e.pointerId)
   if(active){moveMallet(active,e);return}
   if(e.pointerType==='touch')return
+  // A slow frame can outlast any deadline. A mouse left over a new
+  // bowl must actually leave the pickup zone and come back, or press.
   const u=e.buttons||overControls(e)?null:closestBowl(e)
+  if(!withdrawn||performance.now()<hoverAfter){
+    withdrawn=!e.buttons&&(!u||u.locate(e).screen>1.34)
+    return
+  }
   for(const other of units)if(other!==u)other.leaveRim()
   if(u&&!u.pose.grip)moveMallet(u,e)
 })
@@ -172,7 +202,7 @@ $('listen').onclick=()=>{
 }
 $('tone').onsubmit=e=>{
   e.preventDefault()
-  editing.tune(frequency())
+  editing.tune(frequency(),false)
   $('tuner').close()
 }
 $('tuner').onclose=()=>{preview?.stop();preview=null}
@@ -183,7 +213,7 @@ const bowlOf=e=>units[(/^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1]??e.key)-1]
 const glances={ArrowLeft:[0,6],ArrowRight:[0,-6],ArrowUp:[-5,0],ArrowDown:[5,0]}
 const scales={'+':1.06,'=':1.06,'-':1/1.06}
 document.onkeydown=e=>{
-  if(document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey)return
+  if(uiOpen()||e.ctrlKey||e.altKey||e.metaKey)return
   if(e.code==='Space'){
     if(e.target.matches('button:not(.metal),input,select')&&e.target.matches(':focus-visible'))return
     e.preventDefault()

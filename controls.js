@@ -18,6 +18,7 @@ function closeDrawer(back=false){
   opened.hidden=true
   button.setAttribute('aria-expanded','false')
   opened=null
+  parkInstrument()
   if(!back)return
   button.focus()
   if(document.activeElement!==button)$('menuButton').focus()
@@ -26,16 +27,54 @@ function openDrawer(button){
   const el=$(button.getAttribute('aria-controls')),already=opened===el
   closeDrawer(already)
   if(already)return
+  parkInstrument()
+  returning=gaze=null
   el.hidden=false;opened=el;button.setAttribute('aria-expanded','true')
-  const first=el.querySelector('[aria-pressed=true]')||el.querySelector('input')
+  el.scrollTop=0
+  const first=el.querySelector('#seatHeight')||el.querySelector('[aria-pressed=true]')||el.querySelector('input')
   first.focus({preventScroll:true})
 }
 for(const b of document.querySelectorAll('footer [aria-controls]'))b.onclick=()=>openDrawer(b)
 for(const b of document.querySelectorAll('.drawer .close'))b.onclick=()=>closeDrawer(true)
 $('placeMenu').onclick=()=>openDrawer($('placeButton'))
+// beforetoggle runs synchronously even for a form submission or native Escape.
+// Older engines notify via the open attribute before the next input event.
+for(const d of document.querySelectorAll('dialog')){
+  const park=()=>{
+    closeDrawer()
+    returning=gaze=null
+    parkInstrument()
+  }
+  if('onbeforetoggle' in d)d.addEventListener('beforetoggle',park)
+  else new MutationObserver(park).observe(d,{attributes:true,attributeFilter:['open']})
+}
+// The outside press owns the whole sequence, including a retargeted click.
+const dismissing=new Set()
+function absorb(e){
+  e.preventDefault()
+  e.stopImmediatePropagation()
+}
 document.addEventListener('pointerdown',e=>{
-  if(e.target.closest('header,footer,dialog,.tune')&&!e.target.closest('[aria-controls]'))closeDrawer()
+  dismissing.delete(e.pointerId)
+  const dialog=document.querySelector('dialog[open]')
+  if(dialog){
+    if(e.target!==dialog)return
+    const b=dialog.getBoundingClientRect()
+    if(e.clientX>=b.left&&e.clientX<=b.right&&e.clientY>=b.top&&e.clientY<=b.bottom)return
+  }else if(!opened||opened.contains(e.target))return
+  dismissing.add(e.pointerId)
+  absorb(e)
+  if(dialog)dialog.close()
+  else closeDrawer()
 },true)
+for(const name of ['pointerup','pointercancel','click']){
+  document.addEventListener(name,e=>{
+    if(!dismissing.has(e.pointerId))return
+    if(name!=='pointerup')dismissing.delete(e.pointerId)
+    else setTimeout(()=>dismissing.delete(e.pointerId),500)
+    absorb(e)
+  },true)
+}
 // Only the first gesture gets a follow-up hint. Turning the camera should
 // leave the playing instructions available until the player tries the bowl.
 stage.addEventListener('pointerdown',e=>{
@@ -61,7 +100,7 @@ function reveal(e){
   body.classList.remove('immersed')
   clearTimeout(hideInterface)
   hideInterface=setTimeout(()=>{
-    if(!opened&&!reduce&&!document.querySelector('dialog[open]')&&
+    if(!reduce&&!uiOpen()&&
       (contacts.size||units.some(u=>u.locked)||practice||playing))body.classList.add('immersed')
   },3100)
 }
@@ -93,10 +132,13 @@ $('daytime').onchange=e=>{
 setInterval(()=>{if(!document.hidden&&settings.daytime==='auto')syncLighting()},10000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncLighting()})
 function markView(){
-  pressed($('front'),settings.seat!==overhead)
-  $('heightControl').hidden=settings.seat===overhead
-  $('seatHeight').value=settings.height
-  pressed($('above'),settings.seat===overhead)
+  const angle=settings.seat
+  pressed($('front'),angle===seated)
+  pressed($('higherView'),angle===50)
+  pressed($('above'),angle===overhead)
+  $('seatHeight').value=angle
+  $('angleValue').value=$('angleHint').textContent=angle+'°'
+  $('placeButton').title='Пространство · Угол обзора '+angle+'°'
   const home=Math.abs(settings.yaw)<.001 && Math.abs(settings.elevation-settings.seat)<.05
   $('recenter').hidden=Math.abs(settings.zoom-1)<.001 && home
   body.classList.toggle('looking',!home)
@@ -186,8 +228,8 @@ function recallSpace(options){
   if(typeof options.motion==='boolean'&&!reduce)settings.motion=options.motion
   $('motion').checked=settings.motion
   if(Number.isFinite(options.height)){
-    settings.height=clip(options.height,16,35)
-    if(settings.seat!==overhead)settings.elevation=settings.seat=settings.height
+    const angle=clip(options.height,16,overhead)
+    settings.height=settings.elevation=settings.seat=angle
   }
   if(typeof options.cinema==='boolean'&&!reduce)settings.cinema=options.cinema
   if(options.daytime==='auto'||Object.hasOwn(sunlight,options.daytime))settings.daytime=options.daytime
@@ -206,13 +248,16 @@ $('empty').onclick=()=>pourTo(0)
 $('pour').onclick=()=>pourTo(1)
 $('tilt').oninput=()=>changeView(+$('tilt').value,settings.yaw,settings.zoom)
 $('zoom').oninput=()=>changeView(settings.elevation,settings.yaw,+$('zoom').value/100)
-$('seatHeight').oninput=e=>{
-  const angle=settings.height=+e.target.value
-  changeView(angle+settings.elevation-settings.seat,settings.yaw,settings.zoom,angle)
+function orbit(angle){
+  settings.height=angle
+  changeView(angle,0,1,angle)
+  markView()
 }
+$('seatHeight').oninput=e=>orbit(+e.target.value)
 $('seatHeight').onchange=rememberSpace
-$('front').onclick=()=>changeView(settings.height,0,1,settings.height)
-$('above').onclick=()=>changeView(overhead,0,1,overhead)
+for(const [id,angle] of [['front',seated],['higherView',50],['above',overhead]]){
+  $(id).onclick=()=>{orbit(angle);rememberSpace()}
+}
 $('recenter').onclick=centerView
 $('motion').onchange=e=>{settings.motion=e.target.checked;rememberSpace();layout()}
 $('cinema').onchange=e=>{settings.cinema=e.target.checked;rememberSpace();layout()}

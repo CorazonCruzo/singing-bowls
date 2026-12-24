@@ -57,6 +57,7 @@ async function launchChromium(bin) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bowls-chrome-'))
   const proc = spawn(bin, [
     '--headless=new',
+    '--mute-audio',
     '--remote-debugging-port=0',
     '--no-sandbox',
     '--disable-gpu-sandbox',
@@ -458,6 +459,108 @@ async function finished(chrome, base) {
   }
 }
 
+// Actual mouse sequences, including the up and click retargeted after dismissal.
+async function checkPanels(cdp, press) {
+  const event = (type,x,y,held=false) => cdp.send('Input.dispatchMouseEvent',
+    {type,x,y,button:held || type!=='mouseMoved'?'left':'none',buttons:held?1:0,clickCount:1})
+  const click = async selector => {
+    const [x,y] = await cdp.eval(`(()=>{const e=document.querySelector('${selector}')
+      e.scrollIntoView({block:'nearest'});const b=e.getBoundingClientRect()
+      return [b.left+b.width/2,b.top+b.height/2]})()`)
+    await event('mousePressed',x,y,true)
+    await event('mouseReleased',x,y)
+  }
+  await cdp.eval(`count(1);hush();orbit(30);layout();forces.length=0
+    globalThis.moves=0
+    for(const key of ['down','move','roll','sing']){
+      const old=Unit.prototype[key]
+      Unit.prototype[key]=function(...args){moves++;return old.apply(this,args)}
+    }`)
+  const quiet = async () => {
+    const state = await cdp.eval(`[moves,forces.length,contacts.size,!!lookDrag,!!pinch,
+      plan.some(e=>e.chime),units.some(u=>u.pose.hover||u.pose.grip||u.impact||u.stroke||u.motion.prev||u.scroll.last!==-Infinity)]`)
+    assert.deepEqual(state,[0,0,0,false,false,false,false])
+  }
+  for(const id of ['water','place','tool']){
+    await click('#'+id+'Button')
+    assert(await cdp.eval(`uiOpen()&&!$('${id}Panel').hidden&&!body.classList.contains('immersed')`),id)
+    assert(await cdp.eval(`[...document.querySelectorAll('.drawer:not([hidden]) .close')].some(b=>b.offsetWidth>=44&&b.offsetHeight>=44)`),id)
+    await event('mouseMoved',540,500)
+    await event('mouseMoved',640,550)
+    await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:640,y:500,deltaY:140,deltaX:0})
+    await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:530,y:100,deltaY:100,deltaX:0})
+    await press('1','Digit1',49,0,'1')
+    assert(await cdp.eval('settings.zoom===1&&settings.yaw===0&&settings.elevation===30'))
+    await quiet()
+    await event('mousePressed',640,550,true)
+    assert(await cdp.eval('!uiOpen()&&!contacts.size'))
+    await event('mouseReleased',640,550)
+    await quiet()
+  }
+  await click('#waterButton')
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true})
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:640,y:550}]})
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false})
+  assert(await cdp.eval('!uiOpen()'))
+  await quiet()
+  await click('#tunings')
+  await click('#counts button:last-child')
+  await click('#chords .choice')
+  assert(await cdp.eval('!uiOpen()&&units.length===3'))
+  for(let x=540;x<750;x+=15)await event('mouseMoved',x,540)
+  await quiet()
+  for(const id of ['menu','bowls','tuner','info','panel']){
+    await cdp.eval(`$('${id}').showModal()`)
+    assert(await cdp.eval(`[...document.querySelectorAll('dialog[open] [aria-label="Закрыть"]')].some(b=>b.offsetWidth>=44&&b.offsetHeight>=44)`),id)
+    await event('mousePressed',32,460,true)
+    assert(await cdp.eval('!uiOpen()'),'backdrop down '+id)
+    await event('mouseMoved',37,460,true)
+    await event('mouseReleased',37,460)
+    await quiet()
+  }
+  await click('#placeButton')
+  const checked = await cdp.eval(`(()=>{
+    let points=0,error=0
+    for(const n of [1,2,3]){
+      count(n)
+      for(let a=16;a<=86;a+=.5){
+        const range=$('seatHeight')
+        range.value=a;range.dispatchEvent(new Event('input'));layout()
+        if(settings.elevation!==a||settings.seat!==a||settings.yaw||settings.zoom!==1)throw Error('orbit '+a)
+        for(const u of units)for(let j=0;j<32;j++){
+          const t=j*Math.PI/16,c=Math.cos(t),s=Math.sin(t),{view,x,y,r}=u.geom
+          const [px,py]=view.point(vec(c,1,s))
+          if(!(px>0&&px<innerWidth&&py>0&&py<innerHeight))throw Error('rim out of view '+[a,n,px,py])
+          const h=view.locate((px-x)/r,(py-y)/r)
+          error=Math.max(error,Math.abs(h.r-1),Math.abs(c-Math.cos(h.a)),Math.abs(s-Math.sin(h.a)))
+          points++
+        }
+      }
+    }
+    $('seatHeight').dispatchEvent(new Event('change'))
+    if(load('room',{}).height!==86)throw Error('angle not saved')
+    recallSpace({height:21.5});if(settings.seat!==21.5)throw Error('legacy angle')
+    orbit(30);rememberSpace()
+    return {points,error}
+  })()`)
+  assert(checked.error<1e-8)
+  await press('Escape','Escape',27)
+  assert(await cdp.eval('!uiOpen()'))
+  await click('#tunings')
+  await press('Escape','Escape',27)
+  assert(await cdp.eval('!uiOpen()'))
+  await quiet()
+  await event('mousePressed',640,470,true)
+  assert(await cdp.eval('contacts.size===1'))
+  await cdp.eval("$('info').showModal()")
+  await event('mouseReleased',640,470)
+  assert(await cdp.eval('!contacts.size&&!forces.length&&!units.some(u=>u.pose.grip||u.impact)'))
+  await click('#info button')
+  assert(await cdp.eval('!uiOpen()'))
+  console.log('OK panels: 3 drawers, wheels, chord, 5 backdrops, Escape, capture, saved angle, rim',checked)
+}
+
 async function run() {
   const bin = findChromium()
   if (!bin) {
@@ -801,6 +904,7 @@ async function run() {
       await sleep(600)
       assert.equal(await shade(), 0)
 
+      await checkPanels(cdp, press)
       assert.deepEqual(tab.errors, [], 'slice 2 errors: ' + tab.errors.join('; '))
       console.log('OK by hand: two strengths, glances, scale, pinch, both hands, palm, light')
       await tab.close()
@@ -899,6 +1003,30 @@ async function run() {
         }
         const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; return n }
         const ring = f => ({level: .9, peak: 1, contact: 0, blows: [], waves: [1, 2.7, 5, 8, 11].map((r, j) => ({hz: f * r, power: j ? [0, 0, 0] : [.8, .7, .3]}))})
+        // Isolate the incoming carrier. The wall keeps a constant low
+        // amplitude below onset, with neither slow motion nor splashing.
+        globalThis.exposure = () => {
+          orbit(86);layout()
+          const u=units[0], p=u.pond=new Pond()
+          u.pose=new Mallet()
+          u.sound=()=>({level:0,blows:[],exciter:.3,waves:[{hz:146.83,power:[.0064,.0064,0]}]})
+          p.swells=()=>{}
+          terrace.moved=true
+          let first, changed=0
+          for(let i=0;i<42;i++){
+            const t=1e5+i*1000/60
+            if(i<30)sceneFrame(units,t,terrace.state,terrace.w,terrace.h,terrace.frame)
+            else {
+              terrace.quality=1;terrace.moved=true;terrace.paint(t)
+              const next=px()
+              first??=next
+              changed+=differ(first,next)
+            }
+          }
+          delete u.sound
+          orbit(30);layout()
+          return {changed,centre:p.travel[0]}
+        }
         globalThis.rest = n => {
           count(n); terrace.wind = 7.3; terrace.quality = 1; terrace.fill = settings.amount; terrace.moved = true; layout()
           for (const u of units) { u.damp(); u.pose = new Mallet(); u.pond = u.spray = null }
@@ -918,6 +1046,10 @@ async function run() {
           return {still: [differ(first, later), differ(first, much)], loud: differ(first, loud), calm, again: differ(first, again), all: first.length / 4, error: terrace.backend.gl.getError()}
         }
       })()`)
+      await until('!terrace.turning','steady exposure')
+      const exposure=await cdp.eval('exposure()')
+      assert(exposure.centre>0 && exposure.changed===0, JSON.stringify(exposure))
+      console.log('OK carrier at 60 Hz, 12 frames',exposure)
       for (const n of [1, 3]) {
         const seen = await cdp.eval(`rest(${n})`)
         assert.equal(seen.error, 0)
@@ -939,20 +1071,27 @@ async function run() {
           gl[name] = function(...a) { seen.push(a[4] || 0); return f.apply(gl, a) }
         }
         let t = performance.now()
-        for (let i = 0; i < 60; i++) { t += 16; terrace.paint(t) }
-        seen.length = 0
-        terrace.paint(t + 16)
-        const drops = units.map(u => u.spray.count)
+        const samples = []
+        for (const u of units) u.spray = new Spray(917 + 104729 * u.i)
+        for (let i = 0; i < 80; i++) {
+          seen.length = 0
+          terrace.paint(t += 16)
+          samples.push({all: seen.length, copies: seen.filter(Boolean), drops: units.map(u => u.spray.count)})
+        }
         delete gl.drawElements; delete gl.drawElementsInstanced
         for (const u of units) delete u.sound
         const error = gl.getError()
         count(1)
-        return {all: seen.length, copies: seen.filter(Boolean), drops, error}
+        return {samples,error}
       })()`)
       assert.equal(calls.error, 0)
-      assert(calls.drops.every(n => n > 3), 'drops in the air: ' + calls.drops)
-      assert.deepEqual(calls.copies, calls.drops, 'one call for the drops of each bowl')
-      assert(calls.all <= 20, 'calls for three loud bowls: ' + calls.all)
+      for (const {copies,drops,all} of calls.samples) {
+        assert.deepEqual(copies, drops.filter(Boolean), 'one call per airborne swarm')
+        assert(all <= 20, 'calls for three loud bowls: ' + all)
+      }
+      const busy = calls.samples.find(({drops})=>drops.every(n=>n>3))
+      assert(busy, 'three simultaneous splashes')
+      assert(calls.samples.slice(30).some(({drops})=>drops.includes(0)), 'a pause between bursts')
 
       // The light follows a choice in the menu without a jump.
       await until('!terrace.turning', 'daylight')
@@ -1029,7 +1168,7 @@ async function run() {
       await until('terrace.still&&terrace.ready&&document.body.dataset.renderer==="canvas"', 'the prepared views take over', 300)
       await cdp.eval('layout();terrace.paint(performance.now())')
       assert.deepEqual(tab.errors, [], 'slice 3 errors: ' + tab.errors.join('; '))
-      console.log(`OK slice 3: the water of the model, a still mirror for one bowl and three, ${calls.all} calls for three bowls with ${calls.drops.join('+')} drops, ` +
+      console.log(`OK slice 3: the water of the model, a still mirror for one bowl and three, ${busy.all} calls for three bowls with ${busy.drops.join('+')} drops, ` +
         `passage ${passage.ms.toFixed(0)} ms, context lost and returned (difference ${back.difference.toFixed(3)} of 255), fallback`)
       await tab.close()
     }

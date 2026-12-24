@@ -63,7 +63,7 @@ function instrument({storage = {}, hash = '', navigator = {}, reduced = false} =
     getElementById:id => elements[id] ??= new Element(),
     createElement:() => new Element()})
   const any = document.querySelector.bind(document)
-  document.querySelector = name => name === 'dialog[open]' ?
+  document.querySelector = name => name.startsWith('dialog[open]') ?
     Object.values(elements).find(e => e.open) ?? null : any(name)
   // Capture listeners first, then the rest unless the event was stopped.
   function fire(type, event = {}) {

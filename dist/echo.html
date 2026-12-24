@@ -62,7 +62,8 @@ body:is([data-light=dawn],[data-light=day],[data-light=sunset]){--idle:#fbfcfc}
 body:is([data-light=dawn],[data-light=day]){--shade:#030814b8}
 header,footer{text-shadow:0 1px 5px #050810b8}
 header,footer,.tune,.toneLabel{transition:opacity .55s}
-body.immersed:not(.recording) :is(header,footer,.toneLabel,.tune):not(:focus-within):not(:hover):not(.metal.keyFocus:focus ~ *){opacity:.12}
+body.immersed:not(.recording,:has(dialog[open],.drawer:not([hidden]))) :is(header,footer,.toneLabel,.tune):not(:focus-within):not(:hover):not(.metal.keyFocus:focus ~ *){opacity:.12}
+#angleHint{font-size:13px;color:var(--gold);font-variant-numeric:tabular-nums}
 header svg,footer svg{filter:drop-shadow(0 1px 3px #0508107a)}
 body:after{z-index:5;opacity:var(--veil,0);background:#040707;transition:opacity .45s}
 body.dim:after{opacity:.82;transition-duration:9s}
@@ -167,7 +168,7 @@ input[type=range]:focus-visible{outline-offset:0}
   footer{display:flex;justify-content:space-between}
   .options{gap:0}
   .options button,.actions button{font-size:0;gap:0;min-width:40px;padding:0 7px}
-  #waterButton span,.actions span,.pitch small{display:none}
+  #waterButton span,.actions span,#angleHint,.pitch small{display:none}
   .pitch{gap:6px;padding:0 5px}
   .many .pitch small,.many .tune:has(.lock[aria-pressed=true]) .pitch small{display:block}
   .many .pitch{flex-direction:column;gap:0;min-width:65px}
@@ -209,7 +210,7 @@ input[type=range]:focus-visible{outline-offset:0}
   body[data-mode=play]:not(.touched) main:not(.many) .lock{display:none}
   body[data-mode=play]:not(.touched) :is(#waterButton,#toolButton,#placeButton,#hush) span{display:inline}
   #placeButton span{font-size:0}
-  #placeButton span:before{content:"Место";font-size:12px}
+  #placeButton span:before{content:"Угол";font-size:12px}
 }
 @media(max-height:580px) and (max-width:539px){
   #tools button{min-width:32px}
@@ -234,6 +235,9 @@ dialog{
 }
 dialog::backdrop{background:#01030670;backdrop-filter:blur(5px)}
 #menu{margin:0;inset:calc(var(--bar) + 50px) calc(var(--edge) - 6px) auto auto;width:258px;max-height:calc(100dvh - 105px);padding:8px;border-radius:18px}
+#menu .dialogTop{margin:0 8px 2px 14px}
+#menu .dialogTop h2{font-size:20px}
+#menu .dialogTop button{width:44px;justify-content:center;padding:0;font-size:24px}
 #menu::backdrop{background:#080c0c3b;backdrop-filter:none}
 #menu :is(button,label){font-size:14px;gap:14px;width:100%;justify-content:start;padding:0 14px;min-height:46px;display:flex;align-items:center;cursor:pointer}
 #menu :is(svg,input){width:19px;height:19px;color:var(--muted);margin:0}
@@ -246,7 +250,10 @@ dialog p{color:#d3d6d2}
 .dialogTop,.pitchRow,.marks,.timing{justify-content:space-between}
 .dialogTop{margin-bottom:18px}
 #info form{float:right}
-.dialogTop button,#info button{margin-right:-8px;font-size:25px;font-weight:300;color:var(--muted)}
+[aria-label="Закрыть"]{min-width:44px;min-height:44px;color:#fff9ee}
+.dialogTop button,#info button{margin-right:-8px;font-size:25px;font-weight:400}
+#heightControl input{width:52%}
+#heightControl output{margin:0;font-variant-numeric:tabular-nums}
 #counts{gap:4px;padding:4px;background:#0a101166;border-radius:14px}
 #counts button,.apply button,.octaves button{flex:1;font-size:14px}
 #counts [aria-pressed=true],#content [aria-pressed=true]{background:#ffffff18;color:var(--gold)}
@@ -390,6 +397,7 @@ body.playing .guide{opacity:1}
 body.playing :is(#waterButton,#toolButton){visibility:hidden}
 body[data-mode=sessions] #placeMenu{display:flex}
 @media(max-width:760px){
+  #placePanel:has(#seatHeight:active){clip-path:inset(0 0 max(0px,100% - 112px) 0 round 20px)}
   .drawer,#placePanel{left:50%;right:auto;transform:translateX(-50%);bottom:max(75px,env(safe-area-inset-bottom))}
 }
 @media(max-height:560px){
@@ -502,6 +510,7 @@ const bowlArt={"alpenglow":"data:image/webp;base64,UklGRm6PAgBXRUJQVlA4IGKPAgDwQ
 
 // Metres and seconds: the radius of the bowl, surface tension over density,
 // gravity, the viscosity of water.
+const swarm=40
 const basin=.085,tension=7.28e-5,earth=9.81,viscosity=1e-6
 // Water in a bowl is never perfectly clean. A thin film holds its surface and
 // calms short waves faster, `film` is its share. `clinging` is what the line
@@ -679,7 +688,7 @@ class Pond{
     this.returns=[];this.origin=null
     this.tones=Array.from({length:sizes},()=>({hz:0,k:0,calm:0,lift:0,shake:0,grown:false,
       delay:new Float64Array(rows),attenuation:new Float64Array(rows),pump:new Float64Array(rows),
-      history:[],turn:0}))
+      history:[]}))
     this.shown=new Float32Array(4*sizes)
     this.swing=[0,0,0];this.glow=0;this.ripe=0
     this.chart=charts.map(({around,rows})=>new Float32Array(4*around*rows));this.detail=0
@@ -810,7 +819,10 @@ class Pond{
     for(let r=0;r<rows;r++){
       const u=r/(rows-1),distance=R*(1-u)
       tone.delay[r]=distance/speed
-      tone.attenuation[r]=Math.exp(-loss*tone.delay[r])/Math.sqrt(Math.max(.32,u))*Math.min(1,wall*R*u/(j+2))**2
+      // Converging flux scales as 1/r outside the focal spot. Match
+      // both value and derivative at its edge without a singular pole.
+      const spread=u<.20?.10+2.5*u*u:u
+      tone.attenuation[r]=Math.exp(-loss*tone.delay[r])/Math.sqrt(spread)
       // Local excitation by the wall field, with viscous loss along the ray.
       tone.pump[r]=Math.sqrt(this.reach[j*rows+r]/Math.max(.32,u))*Math.exp(-distance/range)
     }
@@ -823,14 +835,17 @@ class Pond{
     history.push([t,all*scale,along*scale,aside*scale])
     while(history.length>2&&history[1][0]<t-delay[0])history.shift()
     let l=0
-    for(let r=1;r<rows;r++){
+    for(let r=0;r<rows;r++){
       const when=t-delay[r]
       while(l+2<history.length&&history[l+1][0]<when)l++
       const a=history[l],b=history[l+1]??a,f=a===b?0:(when-a[0])/(b[0]-a[0])
       const x=a[1]+f*(b[1]-a[1]),y=a[2]+f*(b[2]-a[2]),z=a[3]+f*(b[3]-a[3])
       const offset=(j*rows+r)*sector,fade=when<a[0]?0:attenuation[r]
+      // Opposing wave packets overlap at the focus. Keep the mean power
+      // there and recover the angular contrast smoothly out to half radius.
+      const u=Math.min(1,2*r/(rows-1)),contrast=u*u*(3-2*u)
       for(let s=0;s<sector;s++){
-        const pair=bearings[s],v=.5*(x+y*pair[0]+z*pair[1])
+        const pair=bearings[s],v=.5*(x+contrast*(y*pair[0]+z*pair[1]))
         this.travel[offset+s]=v>0?fade*Math.sqrt(v):0
       }
     }
@@ -849,14 +864,13 @@ class Pond{
       if(!tone.k||(!tone.grown&&all<1e-8&&!tone.history.length))continue
       this.still=false;tone.grown=false
       const {calm,pump}=tone,shake=tone.shake*coupling
-      tone.turn=(tone.turn+tone.hz*d)%1
       // Saturate the slope of breaking harmonic waves, not their frequency.
       const slope=.285/(1+.9*j),gain=3.1*Math.sqrt(coupling)
       this.incoming(tone,j,d,all,along,aside,(slope*gain)**2/(1+all*gain*gain))
       if(all<1e-8&&tone.history.every(v=>v[1]<1e-8))tone.history.length=0
       for(let s=0;s<sector;s++){
         const pair=bearings[s],swing=shake*Math.sqrt(Math.max(0,.5*(all+along*pair[0]+aside*pair[1])))
-        for(let r=rows-1;r>0;r--){
+        for(let r=rows-1;r>=0;r--){
           const i=(j*rows+r)*sector+s,push=swing*pump[r]
           if(!fans[i]&&push<=1)continue
           // A small seed only at onset. Below threshold no forced subharmonic.
@@ -932,7 +946,7 @@ class Pond{
   hush(){
     if(this.still&&this.origin==null)return
     for(const list of [this.high,this.fast,this.push,this.pull,this.envelopes])list.fill(0)
-    for(const tone of this.tones){tone.grown=false;tone.history.length=0;tone.turn=0}
+    for(const tone of this.tones){tone.grown=false;tone.history.length=0}
     this.returns.length=0;this.origin=null
     this.ripe=0
     this.still=true;this.version++;this.blank=false
@@ -976,9 +990,11 @@ class Pond{
   // Both displayed wave numbers, the incoming phase and the first contact.
   // Once a standing wave is born, moving the exciter cannot spin its carrier.
   lace(){
-    this.tones.forEach(({k,wall,turn},j)=>{
+    this.tones.forEach(({k,wall},j)=>{
       this.shown[4*j]=k*basin/closeUp;this.shown[4*j+1]=(wall||0)*basin/closeUp
-      this.shown[4*j+2]=turn*2*Math.PI;this.shown[4*j+3]=this.origin??0
+      const n=orders[j]
+      this.shown[4*j+2]=n*Math.max(1,Math.round(.36*k*basin*this.wet/(closeUp*n)))
+      this.shown[4*j+3]=this.origin??0
     })
     return this.shown
   }
@@ -1039,18 +1055,28 @@ void wave(vec2 e,float k,float size,float turn,vec4 foot,vec4 pace,vec4 shift,in
 float action(float kr,float m){
   return sqrt(max(0.,kr*kr-m*m))-m*acos(min(1.,m/max(.001,kr)));
 }
-void train(vec4 spec,float order,float a,float r,vec2 radial,vec4 foot,
+void train(vec4 spec,float a,float r,vec2 radial,vec4 foot,
            float size,float incoming,vec4 pace,inout Ripples w){
   float k=spec.x,depth=(1.-r)*wetRadius;
   if(incoming>.00025){
-    // Moving towards the centre, sampled in two opposed pairs. The packet
-    // moves at the true group speed even with the magnified carrier.
-    wave(-radial,spec.y,incoming,spec.y*depth-spec.z,foot,
-      vec4(1.,.55,-1.,-.55),vec4(0.,.835165,0.,-.835165),w);
+    // Four equidistant exposures of the wall wave. Only its envelope
+    // travels between frames. At the focus continue with three crossing
+    // wave trains in the frame of the initial excitation, regular even at r=0.
+    vec4 co=vec4(1.,0.,-1.,0.),si=vec4(0.,1.,0.,-1.);
+    float radialPart=smoothstep(.10,.57,r);
+    if(radialPart>0.)wave(-radial,spec.y,incoming*radialPart,spec.y*depth,foot,co,si,w);
+    if(radialPart<1.){
+      float sizeAt=.57735*incoming*sqrt(1.-radialPart*radialPart);
+      for(int i=0;i<3;i++){
+        float bearing=spec.w+float(i)*2.0943951;
+        vec2 dir=vec2(cos(bearing),sin(bearing));
+        float path=wetRadius*r*dot(dir,radial);
+        wave(dir,spec.y,sizeAt,spec.y*path+float(i)*1.4,foot,co,si,w);
+      }
+    }
   }
   if(size<.00025)return;
-  float wall=k*wetRadius,kr=wall*r;
-  float m=order*max(1.,floor(.60*wall/order+.5));
+  float wall=k*wetRadius,kr=wall*r,m=spec.z;
   float across=m/max(.001,kr),inward=sqrt(max(0.,1.-across*across));
   float crossShare=smoothstep(m,m+3.,kr);
   // The two incident directions and their reflected partners stand together.
@@ -1072,7 +1098,7 @@ Ripples ripplesAt(vec2 p,vec4 foot){
   vec2 radial=p/max(.00001,rho);
   vec2 uv;
 ${orders.map((n,j)=>`  uv=vec2(${num(n/Math.PI)}*a+${num(.5/fanChart.sector)},(${num(j*fanChart.rows+.5)}+r*${num(fanChart.rows-1)})/${num(2*fanChart.rows*orders.length)});
-  train(lace[${j}],${num(n)},a,r,radial,foot,${num(steepness[j])}*textureLod(fans,uv,0.).r,
+  train(lace[${j}],a,r,radial,foot,${num(steepness[j])}*textureLod(fans,uv,0.).r,
     textureLod(fans,uv+vec2(0.,.5),0.).r,${nums(moments()[j])},w);`).join('\n')}
   return w;
 }
@@ -1105,8 +1131,8 @@ uniform mat4 view, model;
 uniform vec4 optics;
 #ifdef PARTICLES
 uniform float time, jet;
-uniform vec4 spray[24];
-uniform vec3 fling[24];
+uniform vec4 spray[${swarm}];
+uniform vec3 fling[${swarm}];
 #endif
 #ifdef SURFACE
 uniform float wetRadius;
@@ -1144,7 +1170,7 @@ void main(){
 #endif
 #ifdef FLIGHT
   float t=wind*.152-uv.y*.192-.91;
-  vec3 hub=vec3(1.+uv.y*23.,72.+13.*sin(2.*t+uv.y),-548.-uv.y*76.);
+  vec3 hub=vec3(1.+uv.y*23.,-94.+13.*sin(2.*t+uv.y),-548.-uv.y*76.);
   vec3 path=vec3(276.*sin(t),0.,152.*cos(t));
   vec3 ahead=normalize(vec3(276.*cos(t),26.*cos(2.*t+uv.y),-152.*sin(t)));
   float bank=.28+.32*cos(2.*t)+.074*sin(1.29*wind+uv.y);
@@ -1526,8 +1552,8 @@ vec3 hillside(vec3 col,vec3 d,float az,float bias){
   vec3 p=eye+d*t/max(.0001,length(d.xz));
   float bearing=abs(atan(p.x,-p.z));
   float u=(bearing-.41)/2.02;
-  float v=.638-(p.y-3.)/(radius*(2.02/3.));
-  if(u<=0.||v<=0.)return col;
+  float v=.638-((p.y-3.)/radius+.26)/(2.02/3.);
+  if(u<=0.||v<=0.||v>=1.)return col;
   vec2 uv=vec2(u,clamp(v,.001,.999));
   vec4 bank=az>0.?textureLod(gompa,uv,bias):textureLod(chorten,vec2(1.-uv.x,uv.y),bias);
   vec3 base=pigment(bank),c=base;
@@ -1549,7 +1575,7 @@ vec3 hillside(vec3 col,vec3 d,float az,float bias){
       c+=heat*flame*(ember+soft*vec3(.121,.045,.013));
     }
   }
-  return mix(col,c,bank.a*smoothstep(0.,.034,u));
+  return mix(col,c,bank.a*smoothstep(0.,.034,u)*(1.-smoothstep(.88,1.,v)));
 }
 // The lake sits below the veranda. Derivatives of intersecting gravity
 // waves give a normal in world space. Suppress short wavelengths as the
@@ -1580,9 +1606,9 @@ vec3 lakeSurface(vec3 d,float az,float dep,float bias){
   vec2 mirror=vec2(.5+atan(reflected.x,-reflected.z)/1.54,.701-max(.0,reflected.y)*1.74);
   vec3 reflection=skyLight(clamp(mirror,.002,.998),bias+2.45);
   vec3 waterTint=mix(vec3(.037,.09,.175),vec3(.036,.29,.335),day);
-  vec3 lakeColor=mix(bed,waterTint,.19);
+  vec3 lakeColor=mix(bed,waterTint,.19+.81*smoothstep(.065,.155,dep));
   float fres=pow(1.-sat(dot(-d,normal)),5.);
-  lakeColor=mix(lakeColor,reflection,(.15+.29*fres)*nearWater);
+  lakeColor=mix(lakeColor,reflection,(.15+.29*fres)*nearWater*(1.-smoothstep(.12,.32,dep)));
   lakeColor*=1.+clamp(slope.y*10.+swell.y*.15,-.24,.32);
   float streak=exp(-sq((mirror.x-.361)/(.005+.104*dep)));
   float glitter=smoothstep(.003,.039,slope.y+.01*chop.x);
@@ -1617,7 +1643,13 @@ vec3 headland(vec3 col,float az,float alt,float bias){
 vec3 landscape(vec3 direction,float bias){
   vec3 d=normalize(direction);
   float az=atan(d.x,-d.z),angle=abs(az);
+  // The opposite ridge is below the terrace, on a distant cylinder.
   float altitude=atan(d.y,length(d.xz));
+  // A nearly straight shore, curving away into the two banks. Continue
+  // monotonically into the dome, even when looking straight up.
+  float bank=.315*max(.80,cos(az));
+  float ridge=1.48*(altitude+bank);
+  altitude=ridge<.32?ridge:.32+(ridge-.32)*1.2507963/(1.48*(1.5707963+bank)-.32);
   float gold=1.-smoothstep(.10,.33,abs(day-.57));
   vec4 distant=textureLod(vista,vistaUV(az,altitude),bias+log2(float(textureSize(vista,0).x)/6786.));
   // A blurred mirror has no points of light left.
@@ -1632,6 +1664,8 @@ vec3 landscape(vec3 direction,float bias){
       vec3 lake=lakeSurface(d,az,-altitude,bias);
       middle=mix(middle,lake,smoothstep(.006,.027,-altitude));
     }
+    // Below the photographed valley the near woods lose detail.
+    if(valley>.5)middle=mix(middle,vec3(.08,.135,.136)*light,smoothstep(.86,1.,uv.y));
     float transition=mix(.645,.53,smoothstep(.02,.204,altitude));
     // The lake picture ends with a few tall pines on the right. Leave it
     // before them, or their tops would float above the wooded slope.
@@ -2104,10 +2138,10 @@ return {vertex,flight,gliders,branches,canopy,surface,particles,metal,liquid,mal
 const clip=(x,a=0,b=1)=>Math.max(a,Math.min(b,x))
 const mix=(a,b,t)=>a+(b-a)*t
 const radians=Math.PI/180
-const seated=20
+const seated=30
 const panLimit=75*radians, cinemaPan=.055
 const lookUp=-38, lookDown=78, overhead=86
-const maxPitch=seat=>seat===overhead?89:lookDown
+const maxPitch=seat=>Math.min(89,Math.max(lookDown,seat+3))
 const settings={place:0,amount:.76,tool:0,seat:seated,height:seated,elevation:seated,yaw:0,zoom:1,cinema:false,motion:true,daytime:'auto'}
 // Local civil time only. The two places keep their own skyline and acoustics.
 const sunlight={
@@ -2158,7 +2192,7 @@ function skySource(place,day,out=[0,0,0]){
 }
 // As in the shaders.
 const smoothstep=(a,b,x)=>ease(clip((x-a)/(b-a)))
-const tableEdge=(tilt,single,portrait)=>tilt===overhead?0:single?.54:portrait?.225:.38
+const tableEdge=(tilt,single,portrait)=>(single?.42:portrait?.225:.33)*(1-smoothstep(25,58,tilt))
 const waterY=amount=>.225+.69*amount
 const vessel=[
   [.001,.155],[.32,.155],[.41,.167],[.50,.189],[.59,.228],[.68,.272],
@@ -2393,7 +2427,8 @@ function votiveFlags(){
   let id=0
   function anchor(s,y){
     const a=-.41-(1-s/2172)*2.02
-    const h=3+(.638*724-y)*scale
+    // Inverse of the hillside cylinder in materials.js.
+    const h=3-.26*radius+(.638*724-y)*scale
     pos.push(radius*Math.sin(a),h,-radius*Math.cos(a))
   }
   for(const {count,drop,knots,end} of prayerLines){
@@ -2613,63 +2648,95 @@ function models(){
 // centimetre takes a tenth of a second. Many hop again a few times before the
 // water takes them back. Where one lands it knocks on the water, see Pond.tap.
 // The first half of the swarm belongs to the wall, the rest to the stream.
-const swarm=24,gravity=earth/basin
+const gravity=earth/basin
 class Spray{
-  constructor(){
-    // Place and size, and how far a drop flies while the eye takes one look.
+  constructor(seed=917){
     this.drops=new Float32Array(4*swarm);this.fling=new Float32Array(3*swarm)
-    this.count=0;this.last=null;this.seed=917
+    this.count=0;this.last=null;this.seed=seed
     this.flights=Array.from({length:swarm},()=>
-      ({size:0,age:0,life:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,wait:.24*this.random()}))
+      ({size:0,age:0,life:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,hops:0}))
+    this.wait=[this.pause(),this.pause()]
   }
   random(){return (this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0)/4294967296}
-  start(d,i,wave,flow){
-    const {swing:[all,along,aside],ripe,fill,water,wet,pour}=wave,splash=i>=swarm/2,lean=Math.hypot(along,aside)
-    // The swing at the best place of the wall, 1 for a full strike. Only grown
-    // ripples throw drops.
-    const power=splash?flow>.12?flow:0:clip((Math.sqrt(.5*(all+lean))-.57)*2.8)*smoothstep(.55,.79,ripe)*(.4+.6*fill)
-    if(power<.035||wet<.3)return
-    let angle,from,run,height
-    if(splash){
-      // A small crown. It never reaches the wall, even in a shallow bowl.
-      angle=i*2.4+.9*this.random();from=.05
-      run=Math.min(.07+.12*this.random(),wet*.94-from-Math.hypot(pour[0],pour[1]))
-      height=(.03+.10*this.random())*power
-    }else{
-      angle=Math.atan2(aside,along)/4+i%4*Math.PI/2+(this.random()-this.random())*mix(.6,.2,lean/(all+.001))
-      from=wet*(.95-.1*this.random());run=-wet*(.02+.1*this.random())
-      height=(.012+.15*this.random()**2)*power
+  pause(){return -Math.log(1-this.random())}
+  // Rejection sampling on the actual wall. The chart repeats every
+  // quarter turn for n=2. Local breakage favours high wave energy.
+  source({fans,swing:[all,along,aside],ripe}){
+    const {sector,rows}=fanChart,peak=all+Math.hypot(along,aside)
+    for(let tries=0;tries<48;tries++){
+      const a=2*Math.PI*this.random(),r=.68+.29*Math.sqrt(this.random())
+      const power=(all+along*Math.cos(4*a)+aside*Math.sin(4*a))/peak
+      const i=Math.round(r*(rows-1))*sector+Math.round(2*a*sector/Math.PI)%sector
+      const fan=fans?clip(fans[i]/ripe):1
+      if(this.random()<power**4*fan**2)return [a,r]
     }
-    const c=Math.cos(angle),s=Math.sin(angle)
-    d.x=c*from+(splash?pour[0]:0);d.z=s*from+(splash?pour[1]:0);d.y=water
-    d.size=.007+.0075*this.random()**2
-    const vy=Math.sqrt(2*gravity*height)
-    // A shallow jump cannot carry a drop across the bowl at arbitrary speed.
-    run=clip(run,-5*vy/gravity,5*vy/gravity)
-    this.leap(d,vy,c*run,s*run)
   }
-  leap(d,vy,x,z){
-    d.vy=vy;d.age=0;d.life=2*vy/gravity;d.vx=x/d.life;d.vz=z/d.life
+  // A flight is a chord of the wet disc. Bound the landing point,
+  // then keep the horizontal velocity constant all the way there.
+  leap(d,vy,vx,vz,wet){
+    d.vy=vy;d.age=0;d.life=2*vy/gravity
+    const x=d.x+vx*d.life,z=d.z+vz*d.life
+    const scale=Math.min(1,(wet-d.size)/Math.hypot(x,z))
+    const dx=x*scale-d.x,dz=z*scale-d.z
+    const span=Math.max(d.life,Math.hypot(dx,dz)/2.5)
+    d.vx=dx/span;d.vz=dz/span
   }
-  // `quality` below .65 keeps every other drop on the ground. `land` hears where
-  // a drop came down, with its momentum and how long ago that was.
+  burst(wave,power,crown,capacity,delay){
+    const source=crown?[this.random()*2*Math.PI,0]:this.source(wave)
+    if(!source)return
+    const {wet,water,pour}=wave,start=crown?swarm/2:0
+    let left=1+Math.floor(4*this.random()**1.5)
+    for(let i=start;i<start+capacity&&left;i++){
+      const d=this.flights[i]
+      if(d.size)continue
+      const a=source[0]+(this.random()-.5)*(crown?3:.13)
+      const c=Math.cos(a),s=Math.sin(a)
+      const r=crown?.045:wet*(source[1]+.04*(this.random()-.5))
+      d.x=c*r+(crown?pour[0]:0);d.z=s*r+(crown?pour[1]:0);d.y=water
+      d.hops=0;d.size=.004+.014*this.random()**2
+      const height=power*(crown?.025+.1*this.random():.009+.212*this.random()**3)
+      const run=crown?.65+1.35*this.random():.25-2.1*this.random()**1.5
+      const side=crown?0:1.75*(this.random()-this.random())
+      this.leap(d,Math.sqrt(2*gravity*height),c*run-s*side,s*run+c*side,wet)
+      d.age=-delay
+      left--
+    }
+  }
   step(t,wave,flow,quality,land){
     const dt=this.last==null?0:clip((t-this.last)/1000,0,.07)
     this.last=t;this.count=0
+    const {swing:[all,along,aside],ripe,fill,water,wet}=wave
+    const peak=Math.sqrt(.5*(all+Math.hypot(along,aside)))
+    const power=clip((peak-.57)*2.8)*smoothstep(.55,.79,ripe)*(.4+.6*fill)
+    // Two independent Poisson processes in integrated intensity. A
+    // breaking crest can release several neighbouring beads together.
+    const capacity=quality>.65?swarm/2:swarm/4
+    for(const j of [0,1]){
+      const strength=j?flow:power
+      if(wet<.3||strength<(j?.12:.035))continue
+      const rate=(j?31:54)*strength*(quality>.65?1:.5)
+      this.wait[j]-=dt*rate
+      while(this.wait[j]<=0){
+        this.burst(wave,strength,j,capacity,dt+this.wait[j]/rate)
+        this.wait[j]+=this.pause()
+      }
+    }
     for(const [i,d] of this.flights.entries()){
-      if(d.size){
-        d.age+=dt
-        while(d.size&&d.age>=d.life){
-          const late=d.age-d.life
-          d.x+=d.vx*d.life;d.z+=d.vz*d.life
-          land?.(d.x,d.z,4.2*d.size**3*d.vy,late)
-          // Water that shakes throws a small drop up again, still water swallows it.
-          if(i<swarm/2&&d.vy>1&&this.random()<.55){
-            this.leap(d,.62*d.vy,.5*d.vx*d.life,.5*d.vz*d.life);d.age=late
-          }else{d.size=0;d.wait=.02+.14*this.random()}
-        }
-      }else if((i>=swarm/2?flow>.12:wave.ripe>.55)&&(d.wait-=dt)<=0&&(quality>.65||i%2===0)){
-        this.start(d,i,wave,flow)
+      if(!d.size)continue
+      if(Math.hypot(d.x,d.z)>=wet){d.size=0;continue}
+      d.age+=dt
+      while(d.size&&d.age>=d.life){
+        const late=d.age-d.life
+        d.x+=d.vx*d.life;d.z+=d.vz*d.life
+        if(Math.hypot(d.x,d.z)>=wet){d.size=0;break}
+        land?.(d.x,d.z,4.2*d.size**3*d.vy,late)
+        if(i<swarm/2&&d.vy>1&&this.random()<.76*ripe){
+          const restitution=.38+.36*this.random(),drag=.42+.42*this.random()
+          const kick=()=>.85*(this.random()-.5)*ripe
+          d.y=water;d.hops++
+          this.leap(d,restitution*d.vy,drag*d.vx+kick(),drag*d.vz+kick(),wet)
+          d.age=late
+        }else d.size=0
       }
       if(!d.size)continue
       const k=4*this.count,n=3*this.count++
@@ -3006,12 +3073,15 @@ class BowlGL {
 // give the same change of angle for a stroke anywhere on the trackpad.
 const vec=(...v)=>new THREE.Vector3(...v)
 const matrix=()=>new THREE.Matrix4()
-const distance=3.92
+const distance=6.35
+// Keep the horizontal cone just under 60° even on an ultrawide display.
+const sceneLens=(w,h,r)=>Math.max(5.35,.90*w/r,.90*h/r)
+const shiftAt=seat=>4*radians*(1-smoothstep(30,70,seat/radians))
 function turnView(camera,tilt,yaw,x,y,toX,toY){
   const gain=.96/camera.focal
   return [tilt+(y-toY)*gain,yaw+(toX-x)*gain]
 }
-function headCamera(w,h,cx,aimY,radius,seat,tilt,yaw,zoom=1,lens=distance,offset=seat>1?0:10*radians){
+function headCamera(w,h,cx,aimY,radius,seat,tilt,yaw,zoom=1,lens=distance,offset=shiftAt(seat)){
   const pitch=tilt-offset,neutral=seat-offset
   const s=Math.sin(pitch), c=Math.cos(pitch), a=Math.sin(yaw), b=Math.cos(yaw)
   const home=vec(0,1+lens*Math.sin(seat),lens*Math.cos(seat))
@@ -3082,7 +3152,7 @@ function headCamera(w,h,cx,aimY,radius,seat,tilt,yaw,zoom=1,lens=distance,offset
       const [sx,sy]=point(p)
       return ray(sx+dx*r,sy+dy*r).multiplyScalar(depth(p)).add(localEye).sub(p)
     }
-    const view={point,eye:localEye.toArray(),view:mat.elements,locate,depth,slide,lens,seat}
+    const view={point,eye:localEye.toArray(),view:mat.elements,locate,depth,slide,lens,seat,focal}
     return {x,y,r,view,place}
   }
   const uniforms={camera:[cx,cy,focal],eye:eye.toArray(),right:right.toArray(),
@@ -3251,7 +3321,7 @@ function veranda(deck,camera,out=matrix()){
   const y=1+camera.lens*Math.sin(seated*radians),z=camera.lens*Math.cos(seated*radians)
   const scale=(z+deck.rear)/15.4
   deck.side=15.4*scale
-  return out.makeScale(scale,scale,scale).setPosition(0,y-2.86*scale,z-4.4*scale).elements
+  return out.makeScale(scale,scale,scale).setPosition(0,y-8.9*scale,z-4.4*scale).elements
 }
 // Everything one frame hands to the shaders. Each list inherits from a wider
 // one: what all of the scene shares, then a bowl, then one part of the bowl.
@@ -3294,7 +3364,7 @@ function sceneFrame(units,t,s,w,h,frame=new Frame()){
   Object.assign(common,{wind:s.wind??0,air:s.air??.5,day,light,twilight,studioLight:+dark,
     optics:s.camera.optics,valley:+(s.place===1),pixelCone,time,quality:s.quality,tool:s.tool})
   skySource(s.place,day,common.sunDir)
-  Object.assign(deck,s.camera.uniforms,{lod:Math.max(0,Math.log2(1080*pixelCone)),rear:11.2})
+  Object.assign(deck,s.camera.uniforms,{lod:Math.max(0,Math.log2(1080*pixelCone)),rear:4.25})
   deck.size[0]=w;deck.size[1]=h
   for(const list of [deck.seats,deck.starts,deck.ends])list.fill(0)
   bowls.length=0
@@ -3321,9 +3391,9 @@ function sceneFrame(units,t,s,w,h,frame=new Frame()){
     const energy=heard?clip(heard.level):u.level(t)
     const water=wave.water=waterY(s.fill),wet=wave.wet=wetRadius(water)
     wave.fill=s.fill;wave.flow=s.fill>.002?s.flow:0
-    const pond=u.pond??=new Pond(),spray=u.spray??=new Spray()
+    const pond=u.pond??=new Pond(),spray=u.spray??=new Spray(u.spraySeed)
     pond.step(t,u.sound&&(at=>at===t?heard:u.sound(at)),wave)
-    wave.swing=pond.swing;wave.ripe=pond.ripe
+    wave.fans=pond.fans;wave.swing=pond.swing;wave.ripe=pond.ripe
     const airborne=set.drops[3]=spray.step(t,wave,wave.flow,s.quality,(x,z,push,late)=>pond.tap(x,z,.04,3*push,late))
     pond.paint(s.multi?1:0)
     // Shares of the swing: the crests of the rim stay as clear when they fade.
@@ -3377,8 +3447,18 @@ const mostPixels=4500000
 // How long the light takes to follow a choice in the menu, in ms, and how long
 // to wait for a lost WebGL context while somebody is looking.
 const lightTurn=1200,patience=4000
-// Static views use the same models rendered from two camera positions. A
-// projected clip keeps the water behind the lip even when the level is low.
+// Project a horizontal circle as an ellipse sheared towards the vanishing
+// point. Front and rear are the exact extrema in screen y, even off axis.
+function disc(view,radius,height){
+  const front=vec(0,height,radius),rear=vec(0,height,-radius)
+  const [x1,y1]=view.point(front),[x0,y0]=view.point(rear)
+  const width=view.focal*radius/Math.sqrt(view.depth(front)*view.depth(rear))
+  return [(x1+x0)/2,(y1+y0)/2,width,(y1-y0)/2,(x1-x0)/2]
+}
+function onDisc(g,[x,y,w,h,skew]){
+  g.transform(w,0,skew,h,x,y)
+}
+
 class StillView{
   constructor(canvas,art){
     this.g=canvas.getContext('2d');this.art=art
@@ -3390,63 +3470,72 @@ class StillView{
     for(const u of units){
       const {x,y,r,view}=u.geom
       const a=frame.bowls[u.i][0][1]
-      if(frame.flags&&s.elevation<68){
+      if(frame.flags&&s.edge>.15){
         g.save()
         if(a.day<.5)g.filter='brightness(.66) saturate(.8)'
-        g.drawImage(this.art.garland,x-4.8*r,y-4*r,4.8*r,3.75*r)
+        const width=Math.min(w*.43,h*s.edge*1.85)
+        g.drawImage(this.art.garland,0,-width*.49,width,width*.78)
         g.restore()
       }
-      const [sx,sy]=view.point(vec(0,0,0))
+
       const rod=frame.bowls[u.i].find(q=>q[0]==='mallet')
       const back=rod&&Math.sin(u.pose.angle)<0
       g.save()
-      g.translate(sx,sy);g.scale(r,r*Math.sin(s.tilt))
+      onDisc(g,disc(view,1,0))
       const sh=g.createRadialGradient(0,0,.42,0,0,1.27)
       sh.addColorStop(0,'#000f');sh.addColorStop(.34,'#000a');sh.addColorStop(1,'#0000')
       g.fillStyle=sh;g.fillRect(-1.3,-1.3,2.6,2.6);g.restore()
       if(back)this.mallet(u,a,s,t)
-      const top=s.elevation>68
+      const rim=disc(view,1,1)
       g.save()
       if(u.i===1)g.filter='hue-rotate(-17deg) saturate(1.36)'
       if(u.i===2)g.filter='saturate(.16) brightness(1.33)'
       if(a.day<.45)g.filter=(g.filter==='none'?'':g.filter+' ')+'brightness(.85) saturate(.8)'
-      const size=r*1024/480
-      g.drawImage(top?this.art.top:this.art.bronze,x-size*.5,y-r*(top?1.05:.50),size,size)
+      // The two baked views supply the material. Fit the side below
+      // the equator and the opening separately, so the lip follows the ray.
+      const [cx,cy,rx,ry]=rim
+      const base=disc(view,.68,.02)
+      const bottom=base[1]+base[3]
+      if(bottom>cy+ry){
+        g.save()
+        g.transform(rx,0,base[0]-cx,bottom-cy,cx,cy)
+        g.drawImage(this.art.bronze,0,286,1024,550,-1.04,0,2.08,1)
+        g.restore()
+      }
+      g.save()
+      onDisc(g,rim)
+      g.drawImage(this.art.top,-1.075,-1.075,2.15,2.15)
       g.restore()
-      this.interior(u,t,s,a)
+      g.restore()
+      if(s.fill>.002){
+        g.save()
+        g.beginPath()
+        g.save()
+        onDisc(g,disc(view,.962,.992))
+        g.arc(0,0,1,0,2*Math.PI)
+        g.restore()
+        g.clip()
+        const energy=clip(a.glow+s.flow*.7)
+        this.surface(t,s,u.i,energy,a,disc(view,a.wetRadius,a.water))
+        g.restore()
+        this.drops(view,r,s,a,u.spray)
+      }
       if(rod&&!back)this.mallet(u,a,s,t)
     }
   }
-  interior(u,t,s,a){
-    const {view,x,r}=u.geom,g=this.g
-    // Project the full conic. The ellipse centre moves towards the player
-    // as the camera approaches the plane of the rim.
-    function ellipse(radius,height){
-      const front=view.point(vec(0,height,radius))[1]
-      const rear=view.point(vec(0,height,-radius))[1]
-      const depth=1+(1-height)*Math.sin(s.tilt)/view.lens
-      const lean=radius*Math.cos(s.tilt)/view.lens
-      return [x,(front+rear)*.5,r*radius/Math.sqrt(depth*depth-lean*lean),(front-rear)*.5]
-    }
-    g.save();g.beginPath();g.ellipse(...ellipse(.962,.992),0,0,2*Math.PI);g.clip()
-    const energy=clip(a.glow+s.flow*.7)
-    if(s.fill>.002)this.surface(t,s,u.i,energy,a,ellipse(a.wetRadius,a.water))
-    g.restore()
-    if(s.fill>.002)this.drops(view,r,t,s,a,energy)
-  }
-  surface(t,s,i,e,{sway:[,c,d]},[x,cy,R,ry]){
+  surface(t,s,i,e,{sway:[,c,d]},ellipse){
     const id=s.place===2?'water2':s.elevation>68?'waterTop':
       s.lightMode==='night'||s.lightMode==='dusk'?'water0':s.lightMode==='day'?'waterDay':'water1'
     const g=this.g,water=this.art[id]||this.art.water1
     g.save()
-    g.translate(x,cy);g.scale(R,ry)
+    onDisc(g,ellipse)
     g.beginPath();g.arc(0,0,1,0,2*Math.PI);g.clip()
     g.globalAlpha=clip(.55+s.fill,.51,1)
     if(i===1)g.scale(-1,1)
     if(i===2)g.scale(1,-1)
     g.drawImage(water,-1,-1,2,2)
     if(e>=.015){
-      const rows=Math.min(220,Math.round(ry))
+      const rows=Math.min(220,Math.round(ellipse[3]))
       for(let j=0;j<rows;j++){
         const z=j/rows*2-1,wave=Math.sin(z*48-t*.007)*e
         const delta=wave*(.02+.026*Math.cos(z*25+t*.002))
@@ -3466,16 +3555,14 @@ class StillView{
     }
     g.restore()
   }
-  drops(view,r,t,s,a,e){
+  drops(view,r,s,a,spray){
     const g=this.g
-    if(e>.55){
+    if(spray.count){
       g.save()
-      for(let k=0;k<9;k++){
-        const f=(t*(.00188+k*.00009)+k*.412)%1
-        const angle=k*1.62
-        const [x1,y1]=view.point(vec(Math.cos(angle)*a.wetRadius*(.9-f*.19),
-          a.water+4*f*(1-f)*.23*(e-.55)*2.,Math.sin(angle)*a.wetRadius*(.9-f*.19)))
-        const d=r*.011*clip((e-.55)*2)
+      for(let k=0;k<4*spray.count;k+=4){
+        const point=vec(a.spray[k],a.spray[k+1],a.spray[k+2])
+        const [x1,y1]=view.point(point)
+        const d=a.spray[k+3]*view.focal/view.depth(point)
         g.fillStyle='#192338bc';g.beginPath();g.arc(x1,y1,d,0,Math.PI*2);g.fill()
         g.fillStyle='#fff7d7aa';g.beginPath();g.arc(x1-d*.35,y1-d*.35,d*.41,0,Math.PI*2);g.fill()
       }
@@ -3652,9 +3739,7 @@ class Terrace {
     const cinematic=!this.still&&settings.cinema&&document.body.dataset.mode==='sessions'&&!reduce
     const yaw=clip(settings.yaw+(cinematic?cinemaPan*Math.sin(t*.000157):0),-panLimit,panLimit)
     const elevation=clip(settings.elevation+(cinematic?3*Math.sin(t*.000216):0),lookUp,maxPitch(settings.seat))
-    // The original 2D sprite was photographed at 21 degrees. Preserve
-    // that angle for its water mask and the handle in the fallback.
-    const angle=this.still&&settings.seat!==overhead?21:settings.seat
+    const angle=settings.seat
     const seat=angle*radians,tilt=this.still?seat:elevation*radians
     const edge=settings.place===2?0:tableEdge(settings.seat,single,stack)
     const daylight=this.daylight(t)
@@ -3691,40 +3776,31 @@ class Terrace {
       const cx=w*(cols===3?mix(.5,slot,.925):slot)
       let rr,cy
       if(single){
-        const top=+(settings.seat===overhead)
+        const top=smoothstep(30,overhead,angle)
         const widthLimit=portrait?Math.min(.365,.5/restHalfWidth(narrowRest,seat,lens)):.204
-        if(top){
-          rr=Math.max(16,Math.min(w*widthLimit,(portrait?.217:.262)*h,(playBottom-upper-24)/(yMin+yMax+.7)))
-          cy=Math.min(h*.442,playBottom-rr*yMax+8)
-        }else{
-          // Leave space for the cushion and for the mallet lying in
-          // front on a phone. The guide must not change the view on fade.
-          const below=portrait?1.92:1.31
-          const bottom=playBottom-(h<540?2:portrait?12:6)
-          const fit=Math.max(h*.155,(bottom-h*.583)/below)
-          rr=Math.max(16,Math.min(w*widthLimit,(portrait?.17:.202)*h,fit))
-          cy=Math.min(h*(portrait?.562:.607),bottom-rr*below)
-        }
+        const below=portrait?1.92:1.31
+        const bottom=playBottom-(h<540?2:portrait?12:6)
+        const fit=Math.max(h*.155,(bottom-h*.583)/below)
+        const low=Math.min(w*widthLimit,(portrait?.17:.202)*h,fit)
+        const high=Math.min(w*widthLimit,(portrait?.217:.262)*h,(playBottom-upper-24)/(yMin+yMax+.7))
+        rr=Math.max(16,mix(low,high,top))
+        cy=mix(Math.min(h*(portrait?.562:.607),bottom-low*below),Math.min(h*.442,playBottom-high*yMax+8),top)
       }else{
         rr=Math.max(28,Math.min(rowH/(yMin+yMax+.83),w/cols*.405))*(1-u.i*.064)
         cy=upper+(row+.5)*rowH-(yMax-yMin)*rr*.5-12
-        if(!stack&&settings.seat!==overhead){
+        if(!stack){
+          const top=smoothstep(30,overhead,angle)
           const limit=n===3?w*.121:w*.18
-          rr=Math.min(rr,limit*(1-u.i*.046),Math.max(28,(playBottom-h*.521-28)/1.38))
-          cy=Math.min(h*.573,playBottom-rr*1.37-28)
+          rr=mix(Math.min(rr,limit*(1-u.i*.046),Math.max(28,(playBottom-h*.521-28)/1.38)),rr,top)
+          cy=mix(Math.min(h*.573,playBottom-rr*1.37-28),cy,top)
         }
       }
       if(!camera){
-        const film=!single&&!stack?
-          Math.max(lens,Math.min(w*.589,h*.959)/rr,h*.742/rr):
-          settings.seat===overhead ? Math.max(lens,w*.51/rr) :
-          Math.max(4.28,Math.min(w*.562,h*.93)/rr,h*.77/rr)
+        const film=sceneLens(w,h,rr)
         camera=headCamera(w,h,w/2,cy,rr,seat,tilt,yaw,settings.zoom,film)
         this.state.camera=camera
       }
-      // Canvas uses two pre-rendered poses, each with its own central crop.
-      const lensView=this.still?headCamera(w,h,cx,cy,rr,seat,seat,0,settings.zoom,lens,0):camera
-      const {x,y,r}=u.geom=lensView.bowl(lensView.seatAt(cx,cy,rr))
+      const {x,y,r}=u.geom=camera.bowl(camera.seatAt(cx,cy,rr))
       u.btn.hidden=x+1.4*r<0||x-1.4*r>w||y+1.6*r<0||y-1.4*r>h
       const round=v=>Math.round(v*100)*.01+'px'
       const style=u.el.style
@@ -3738,8 +3814,8 @@ class Terrace {
     }
     if(this.still){
       const plane=$('table').style
-      const {r,y}=units[0].geom
-      const radius=single?r:Math.min(h*.285,w*.37)
+      const {uniforms:{eye,forward,down,camera:[,y,focal]}}=camera
+      const radius=focal/camera.lens
       plane.setProperty('--origin',y-parseFloat(plane.top)+'px')
       plane.setProperty('--r',radius+'px')
       // Project the boards on the same plane as the mat. Bound the backing
@@ -3747,8 +3823,11 @@ class Terrace {
       const scale=Math.max(1,radius/96)
       plane.setProperty('--scale',scale)
       plane.setProperty('--tile',5.26*radius/scale+'px')
-      plane.setProperty('--surface','translate(-50%,-50%) perspective('+lens*radius+'px) '+
-        'translate3d(0,'+radius*cosine+'px,'+(-radius*sine)+'px) rotateX('+(90-angle)+'deg)')
+      const depth=-eye[1]*forward[1]-eye[2]*forward[2]
+      const shift=-eye[1]*down[1]-eye[2]*down[2]
+      const matrix=[1,0,0,0, 0,down[2],0,forward[2]/focal, 0,0,1,0,
+        0,shift*radius,0,depth/camera.lens]
+      plane.setProperty('--surface','translate(-50%,-50%) matrix3d('+matrix.join(',')+')')
     }
     this.w=w;this.h=h
   }
@@ -5318,7 +5397,7 @@ function contact(entry,t){
   if(line.length===10)studio?.scene(line)
   if(values[i]!==f)u.name(f)
   if(kind===0){
-    if(!u.pose.grip){
+    if(!u.pose.grip&&!uiOpen()){
       u.pose.aim(u.bearingOf(entry),t)
       if(!u.pose.touching)u.pose.land()
     }
@@ -5354,7 +5433,7 @@ function conduct(t){
   }
   const heard=clock.audioAt(t)
   while(plan[0]?.booked&&plan[0].at<=heard)contact(plan.shift(),t)
-  if(!document.hidden)for(const u of units)u.expect(plan.find(e=>e.line[1]===u.i&&e.line[2]<2),t)
+  if(!document.hidden&&plan.length&&!uiOpen())for(const u of units)u.expect(plan.find(e=>e.line[1]===u.i&&e.line[2]<2),t)
 }
 let beat=0
 function keepTime(){
@@ -5394,6 +5473,7 @@ const contacts=new Map()
 // Strikes without a hand's own force: with Shift and without it. And how long
 // a press in the middle of a ringing bowl waits before it becomes a palm, ms.
 const softly=.32,plainly=.75,palmAfter=220
+const uiOpen=()=>!!document.querySelector('dialog[open],.drawer:not([hidden])')
 let lookDrag=null
 function volume(){
   const v=+$('volume').value
@@ -5441,6 +5521,7 @@ function draw(t){
 class Unit{
   constructor(i){
     this.i=i;this.pose=new Mallet();this.key=0;this.keyForce=.8;this.palm=null
+    this.spraySeed=Math.floor(Math.random()*4294967296)
     this.motion=new Motion()
     this.path=new RimPath()
     this.scroll=new ScrollTurn()
@@ -5470,7 +5551,7 @@ class Unit{
     btn.addEventListener('pointerdown',()=>btn.classList.remove('keyFocus'))
     btn.oncontextmenu=e=>e.preventDefault()
     btn.ondragstart=e=>e.preventDefault()
-    btn.onclick=e=>{if(e.detail===0&&!e.pointerType)this.hit(.7,e.shiftKey?softly:plainly)}
+    btn.onclick=e=>{if(e.detail===0&&!e.pointerType&&!uiOpen())this.hit(.7,e.shiftKey?softly:plainly)}
   }
   locate(e) {
     const {x, y, r, view} = this.geom
@@ -5620,7 +5701,7 @@ class Unit{
     this.path.clear()
     this.scroll = new ScrollTurn()
     this.pose.hover = false
-    this.pose.seen = performance.now()
+    this.pose.seen = -Infinity
     wake()
   }
   moveHandle(p,step) {
@@ -5758,6 +5839,7 @@ class Unit{
     else this.path.clear()
     this.scroll = new ScrollTurn()
     this.motion = new Motion()
+    this.motion.prev = null
     wake()
   }
   // A palm in the middle of a ringing bowl. The high modes go first. The
@@ -5817,7 +5899,7 @@ class Unit{
   knock(r,strength,voice,touch=false,auto=false){
     const t=performance.now(),angle=voice?.angle??this.pose.target
     if(touch&&!reduce)navigator.vibrate?.(7)
-    this.pose.strike(strength)
+    if(!auto||!uiOpen())this.pose.strike(strength)
     studio?.event(this,0,r,strength,auto,voice?.at,angle)
     wake()
   }
@@ -5913,7 +5995,6 @@ function layout(){
   terrace.compose(performance.now())
   wake()
 }
-// A chord introduces itself after it is chosen, until the player joins in.
 const cancelChimes=()=>withdraw(e=>e.chime)
 stage.addEventListener('pointerdown',cancelChimes)
 stage.addEventListener('click',cancelChimes)

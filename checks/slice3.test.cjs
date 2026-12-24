@@ -127,6 +127,7 @@ const airborne = spray => spray.flights.filter(d => d.size)
 {
   const spray = new m.Spray(), w = wave(), sides = [0,0,0,0], seen = new Set()
   let most = 0, landed = 0, hops = 0
+  const starts=[], tangents=[], radii=[], heights=[], pauses=[], angles=new Set()
   for (let t = 0; t < 12000; t += 16) {
     const n = spray.step(t, w, 0, 1, (x, z, push, late) => {
       landed++
@@ -143,14 +144,27 @@ const airborne = spray => spray.flights.filter(d => d.size)
       if (d.age < .02 && !seen.has(d.x)) {
         seen.add(d.x)
         const angle = Math.atan2(d.z, d.x)
-        // Beads bounce a little further in, still in front of the same crest.
-        if (Math.hypot(d.x, d.z) < .845 * w.wet) { hops++; assert(apart(angle, .4) < .4); continue }
-        assert(apart(angle, .4) < .28, 'from a crest ' + apart(angle, .4))
+        if (d.hops) { hops++; continue }
+        const r=Math.hypot(d.x,d.z)
+        tangents.push((d.x*d.vz-d.z*d.vx)/r)
+        radii.push(r/w.wet)
+        heights.push(d.vy**2/(2*m.gravity))
+        angles.add(Math.round(angle*180/Math.PI))
+        starts.push(apart(angle,.4))
+        if (pauses.at(-1)!==t) pauses.push(t)
         near(d.y, w.water, 1e-9, 'from the surface')
         sides[Math.round(((angle - .4) / (Math.PI / 2) + 8)) % 4]++
       }
     }
   }
+  const range=a=>[Math.min(...a),Math.max(...a)].map(x=>+x.toFixed(4))
+  const gaps=pauses.slice(1).map((t,i)=>t-pauses[i])
+  assert(starts.filter(x=>x<.28).length>.85*starts.length && angles.size>120)
+  assert(Math.min(...tangents)<-1 && Math.max(...tangents)>1 && Math.max(...gaps)>=80)
+  assert(Math.min(...radii)<.75 && Math.max(...radii)>.95)
+  assert(m.shaders.particles.includes('spray['+m.swarm+']') && 2*m.swarm+12<=256)
+  console.log('12s spray', {starts:starts.length,angles:angles.size,sides,hops,landed,most,
+    radius:range(radii),tangent:range(tangents),height:range(heights),gaps:range(gaps)})
   assert(most >= 6 && most <= m.swarm / 2, 'drops in the air: ' + most)
   assert(sides.every(n => n > 25), 'all four crests: ' + sides)
   assert(hops > 40 && landed > 200, `beads that dance ${hops} of ${landed}`)

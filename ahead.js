@@ -62,7 +62,7 @@ function contact(entry,t){
   if(line.length===10)studio?.scene(line)
   if(values[i]!==f)u.name(f)
   if(kind===0){
-    if(!u.pose.grip){
+    if(!u.pose.grip&&!uiOpen()){
       u.pose.aim(u.bearingOf(entry),t)
       if(!u.pose.touching)u.pose.land()
     }
@@ -98,7 +98,7 @@ function conduct(t){
   }
   const heard=clock.audioAt(t)
   while(plan[0]?.booked&&plan[0].at<=heard)contact(plan.shift(),t)
-  if(!document.hidden)for(const u of units)u.expect(plan.find(e=>e.line[1]===u.i&&e.line[2]<2),t)
+  if(!document.hidden&&plan.length&&!uiOpen())for(const u of units)u.expect(plan.find(e=>e.line[1]===u.i&&e.line[2]<2),t)
 }
 let beat=0
 function keepTime(){

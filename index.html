@@ -64,7 +64,7 @@
   <span class="flickHint">Теперь можно без клика. Отведите пестик от края и быстро верните к чаше.</span>
 </div>
 <div class="actions">
-<button id="placeButton" aria-label="Пространство" aria-controls="placePanel" aria-expanded="false" title="Пространство"><svg><use href="#land"/></svg><span>Пространство</span></button><button id="endless" aria-label="Непрерывная игра" hidden aria-pressed="false" title="Чаши продолжат вашу фразу без остановки"><svg><use href="#loop"/></svg><span>Непрерывно</span></button>
+<button id="placeButton" aria-label="Пространство и угол обзора" aria-controls="placePanel" aria-expanded="false" title="Пространство"><svg><use href="#land"/></svg><span>Пространство</span><small id="angleHint">30°</small></button><button id="endless" aria-label="Непрерывная игра" hidden aria-pressed="false" title="Чаши продолжат вашу фразу без остановки"><svg><use href="#loop"/></svg><span>Непрерывно</span></button>
 <button id="hush" title="Остановить звук" aria-label="Тишина"><svg><use href="#hand"/></svg><span>Тишина</span></button></div>
 
 <div id="transport" hidden>
@@ -80,6 +80,8 @@
 </aside>
 <aside class="drawer" id="placePanel" role="region" aria-label="Пространство" hidden>
   <div class="drawerTitle"><h2>Пространство</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+  <label id="heightControl"><span>Угол обзора <output id="angleValue" for="seatHeight">30°</output></span><input type="range" id="seatHeight" min="16" max="86" step="0.5" value="30"></label>
+  <div class="row camera"><button id="front">Сидя</button><button id="higherView">Выше</button><button id="above">Сверху</button></div>
   <div class="scenery" role="group" aria-label="Окружение">
     <button><i></i>Озеро Фева</button><button><i></i>Аннапурна</button><button><i></i>Темнота</button>
   </div>
@@ -93,9 +95,7 @@
       <option value="night">Ночь</option>
     </select>
   </label>
-  <div class="row camera"><button id="front">Сидя</button><button id="above">Вид сверху</button></div>
-  <label class="tilt" id="heightControl">Высота посадки<input type="range" id="seatHeight" min="16" max="35" step="0.5" value="20"></label>
-  <label class="tilt">Наклон взгляда<input type="range" id="tilt" min="-38" max="78" value="20"></label>
+  <label class="tilt">Оглядеться<input type="range" id="tilt" min="-38" max="78" value="30"></label>
   <label>Масштаб<input type="range" id="zoom" min="72" max="129" value="100"></label>
   <label class="tilt"><input type="checkbox" id="motion" checked>Ветер и волны</label>
   <label class="tilt"><input type="checkbox" id="cinema">Движение камеры в «Слушать»</label>
@@ -110,6 +110,7 @@
 </aside>
 
 <dialog id="menu" aria-label="Меню">
+<div class="dialogTop"><h2>Меню</h2><button aria-label="Закрыть">×</button></div>
 <div id="miniModes"></div>
 <button id="placeMenu"><svg><use href="#land"/></svg>Пространство</button>
 <button id="library"><svg><use href="#bookmark"/></svg>Сохранённое</button>
@@ -135,7 +136,7 @@
 <p><b>Пение.</b> Рисуйте небольшие круги вокруг центра чаши. Пестик сам держится за обод. После первого клика можно отпустить кнопку мыши. При игре на нескольких чашах удерживайте кнопку, чтобы остаться на выбранной.</p>
 <p><b>Пестик.</b> Возьмитесь за деревянную ручку, потяните её от чаши и отпустите. Для нескольких ударов подряд держите ручку и двигайте её к ободу и обратно. Внизу можно выбрать замшу, дерево или войлок.</p>
 <p><b>Вода.</b> Капля открывает регулятор. Можно долить, убрать или налить воду заново. С уровнем воды меняются обертоны и длительность звука.</p>
-<p><b>Пространство.</b> Кнопка с горами открывает выбор места и времени суток. В режиме «Авто» свет меняется по часам устройства. В 3D потяните за фон, чтобы оглядеться. С зажатой Shift можно тянуть и за саму чашу. Прокрутка над фоном или щипок двумя пальцами меняет масштаб. Кнопка с чашей в рамке или клавиша Home возвращает взгляд к инструменту.</p>
+<p><b>Пространство.</b> Кнопка с горами открывает «Угол обзора», выбор места и времени суток. Ползунок угла поднимает взгляд от края к виду сверху и удерживает чашу в кадре. В режиме «Авто» свет меняется по часам устройства. В 3D потяните за фон, чтобы оглядеться. С зажатой Shift можно тянуть и за саму чашу. Прокрутка над фоном или щипок двумя пальцами меняет масштаб. Кнопка с чашей в рамке или клавиша Home возвращает взгляд к инструменту.</p>
 <p><b>Вместе.</b> Когда хочется почувствовать, что вам отвечают. Сыграйте пару нот и подождите две секунды. Чаши повторят ваш ритм чуть медленнее. На тихую игру они отвечают тихо, на пение пением. Вступайте в любой момент. Нажмите ∞ внизу, чтобы чаши продолжали игру без остановки.</p>
 <p><b>Слушать.</b> Выберите, как хочется себя чувствовать. Чаши начнут сами. Под каждой видны ближайшая нота и частота. Знак ≈ означает, что частота немного отличается от указанной ноты. Закладка вверху сохранит всё, что прозвучало с начала практики, до 30 минут.</p>
 <p><b>Присутствие.</b> В режиме «Играть» откройте меню и выберите «Присутствие». Попробуйте вернуться к ощущениям здесь и сейчас. Вы сами решаете, когда прозвучит следующая нота. Экран темнеет вместе со звуком, удар возвращает свет.</p>

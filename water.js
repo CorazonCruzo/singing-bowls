@@ -6,6 +6,7 @@
 
 // Metres and seconds: the radius of the bowl, surface tension over density,
 // gravity, the viscosity of water.
+const swarm=40
 const basin=.085,tension=7.28e-5,earth=9.81,viscosity=1e-6
 // Water in a bowl is never perfectly clean. A thin film holds its surface and
 // calms short waves faster, `film` is its share. `clinging` is what the line
@@ -183,7 +184,7 @@ class Pond{
     this.returns=[];this.origin=null
     this.tones=Array.from({length:sizes},()=>({hz:0,k:0,calm:0,lift:0,shake:0,grown:false,
       delay:new Float64Array(rows),attenuation:new Float64Array(rows),pump:new Float64Array(rows),
-      history:[],turn:0}))
+      history:[]}))
     this.shown=new Float32Array(4*sizes)
     this.swing=[0,0,0];this.glow=0;this.ripe=0
     this.chart=charts.map(({around,rows})=>new Float32Array(4*around*rows));this.detail=0
@@ -314,7 +315,10 @@ class Pond{
     for(let r=0;r<rows;r++){
       const u=r/(rows-1),distance=R*(1-u)
       tone.delay[r]=distance/speed
-      tone.attenuation[r]=Math.exp(-loss*tone.delay[r])/Math.sqrt(Math.max(.32,u))*Math.min(1,wall*R*u/(j+2))**2
+      // Converging flux scales as 1/r outside the focal spot. Match
+      // both value and derivative at its edge without a singular pole.
+      const spread=u<.20?.10+2.5*u*u:u
+      tone.attenuation[r]=Math.exp(-loss*tone.delay[r])/Math.sqrt(spread)
       // Local excitation by the wall field, with viscous loss along the ray.
       tone.pump[r]=Math.sqrt(this.reach[j*rows+r]/Math.max(.32,u))*Math.exp(-distance/range)
     }
@@ -327,14 +331,17 @@ class Pond{
     history.push([t,all*scale,along*scale,aside*scale])
     while(history.length>2&&history[1][0]<t-delay[0])history.shift()
     let l=0
-    for(let r=1;r<rows;r++){
+    for(let r=0;r<rows;r++){
       const when=t-delay[r]
       while(l+2<history.length&&history[l+1][0]<when)l++
       const a=history[l],b=history[l+1]??a,f=a===b?0:(when-a[0])/(b[0]-a[0])
       const x=a[1]+f*(b[1]-a[1]),y=a[2]+f*(b[2]-a[2]),z=a[3]+f*(b[3]-a[3])
       const offset=(j*rows+r)*sector,fade=when<a[0]?0:attenuation[r]
+      // Opposing wave packets overlap at the focus. Keep the mean power
+      // there and recover the angular contrast smoothly out to half radius.
+      const u=Math.min(1,2*r/(rows-1)),contrast=u*u*(3-2*u)
       for(let s=0;s<sector;s++){
-        const pair=bearings[s],v=.5*(x+y*pair[0]+z*pair[1])
+        const pair=bearings[s],v=.5*(x+contrast*(y*pair[0]+z*pair[1]))
         this.travel[offset+s]=v>0?fade*Math.sqrt(v):0
       }
     }
@@ -353,14 +360,13 @@ class Pond{
       if(!tone.k||(!tone.grown&&all<1e-8&&!tone.history.length))continue
       this.still=false;tone.grown=false
       const {calm,pump}=tone,shake=tone.shake*coupling
-      tone.turn=(tone.turn+tone.hz*d)%1
       // Saturate the slope of breaking harmonic waves, not their frequency.
       const slope=.285/(1+.9*j),gain=3.1*Math.sqrt(coupling)
       this.incoming(tone,j,d,all,along,aside,(slope*gain)**2/(1+all*gain*gain))
       if(all<1e-8&&tone.history.every(v=>v[1]<1e-8))tone.history.length=0
       for(let s=0;s<sector;s++){
         const pair=bearings[s],swing=shake*Math.sqrt(Math.max(0,.5*(all+along*pair[0]+aside*pair[1])))
-        for(let r=rows-1;r>0;r--){
+        for(let r=rows-1;r>=0;r--){
           const i=(j*rows+r)*sector+s,push=swing*pump[r]
           if(!fans[i]&&push<=1)continue
           // A small seed only at onset. Below threshold no forced subharmonic.
@@ -436,7 +442,7 @@ class Pond{
   hush(){
     if(this.still&&this.origin==null)return
     for(const list of [this.high,this.fast,this.push,this.pull,this.envelopes])list.fill(0)
-    for(const tone of this.tones){tone.grown=false;tone.history.length=0;tone.turn=0}
+    for(const tone of this.tones){tone.grown=false;tone.history.length=0}
     this.returns.length=0;this.origin=null
     this.ripe=0
     this.still=true;this.version++;this.blank=false
@@ -480,9 +486,11 @@ class Pond{
   // Both displayed wave numbers, the incoming phase and the first contact.
   // Once a standing wave is born, moving the exciter cannot spin its carrier.
   lace(){
-    this.tones.forEach(({k,wall,turn},j)=>{
+    this.tones.forEach(({k,wall},j)=>{
       this.shown[4*j]=k*basin/closeUp;this.shown[4*j+1]=(wall||0)*basin/closeUp
-      this.shown[4*j+2]=turn*2*Math.PI;this.shown[4*j+3]=this.origin??0
+      const n=orders[j]
+      this.shown[4*j+2]=n*Math.max(1,Math.round(.36*k*basin*this.wet/(closeUp*n)))
+      this.shown[4*j+3]=this.origin??0
     })
     return this.shown
   }
