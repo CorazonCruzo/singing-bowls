@@ -1,6 +1,6 @@
 # Singing Bowls
 
-[Русская версия](README.ru.md)
+**[Play online](https://singing-bowls.chestnykh.net/)** · [Русская версия](README.ru.md)
 
 A browser instrument for one, two or three singing bowls. Strike the rim, draw a circle to sustain a note, then lay a hand on the bowl to quiet it. The reflections on the water move with the sound.
 
