@@ -10,7 +10,13 @@ def pack(path, kind='image/webp'):
 
 def sheet(name):
     """A style sheet with its font inside, for the pages that are one file."""
-    return re.sub(r'url\((vendor/[^)]+\.woff2)\)', lambda m: f'url({pack(here / m[1], "font/woff2")})',
+    notice = ''
+    if name == 'style.css':
+        notice = ('/* Singing Bowls © 2026 Anastasia Chestnykh\n'
+                  'Code: https://polyformproject.org/licenses/noncommercial/1.0.0\n'
+                  'Media: https://creativecommons.org/licenses/by-nc-sa/4.0/\n'
+                  + (here / 'vendor/noto-serif.LICENSE').read_text() + '*/\n')
+    return notice + re.sub(r'url\((vendor/[^)]+\.woff2)\)', lambda m: f'url({pack(here / m[1], "font/woff2")})',
                   (here / name).read_text())
 
 def build():
@@ -23,6 +29,7 @@ def build():
     local = {key: str(p.relative_to(here)) if p.parent.name == 'still' else images[key] for key,p in paths.items()}
     (here / 'assets/palette.js').write_text('const bowlArt=' + json.dumps(local, separators=(',', ':')) + '\n')
     page = (here / 'index.html').read_text()
+    # Inline scripts in document order, including i18n.js before the instrument.
     def script(match):
         path = match[1]
         text = palette if path == 'assets/palette.js' else (here / path).read_text()

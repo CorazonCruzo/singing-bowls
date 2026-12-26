@@ -69,7 +69,7 @@ const left = s => s.run('units[0].synth.state.quietAt-room.ctx.currentTime')
   assert(practice.paused)
   assert.equal(s.run('practice'), practice)
   assert.equal(s.run('mode'), 'sessions')
-  assert.equal(s.$('pause').textContent, 'Продолжить')
+  assert.equal(s.$('pause').textContent, 'Resume')
   s.advance(60000)
   s.fire('keydown', space)
   assert(!practice.paused)
@@ -130,7 +130,7 @@ const left = s => s.run('units[0].synth.state.quietAt-room.ctx.currentTime')
   s.fire('click')
   assert(s.$('panel').open && !dark())
   assert.equal(s.run('mode'), 'play')
-  assert(s.$('content').find('Запомнить'))
+  assert(s.$('content').find('Remember'))
   assert.equal(s.storage['bowls2.pendingRating'], 'null')
 
   // The button and the short sample end as usual.
@@ -145,11 +145,11 @@ const left = s => s.run('units[0].synth.state.quietAt-room.ctx.currentTime')
   const t = instrument({storage:{'bowls2.pendingRating':'1'}})
   assert(!t.$('panel').open)
   t.run('choosePiece()')
-  t.$('content').find('Запомнить').onclick()
+  t.$('content').find('Remember').onclick()
   assert.equal(JSON.parse(t.storage['bowls2.ratings'])[1].attempts, 1)
-  assert(!t.$('content').find('Запомнить'))
+  assert(!t.$('content').find('Remember'))
   t.run('choosePiece()')
-  assert(!t.$('content').find('Запомнить'))
+  assert(!t.$('content').find('Remember'))
 }
 
 // Б8. A steady 30 Hz display keeps full detail. Real overload does not.
@@ -212,7 +212,7 @@ for (const limit of ['time', 'hits', 'events']) {
 
 // Б18. «Между ними» waits for both sounds and means no preference.
 {
-  const s = instrument()
+  const s = instrument({search:'?lang=ru'})
   s.run('testStep(4,[0,0,0,0,1])')
   const content = s.$('content'), middle = content.find('Между ними')
   assert(middle.disabled)
@@ -228,7 +228,7 @@ for (const limit of ['time', 'hits', 'events']) {
 {
   const link = name => '#music=' + encodeURIComponent(JSON.stringify(
     {name,notes:[144],shape:{rich:1,pulse:1},ms:1234,events:[[0,0,0,144,.8,.9]]}))
-  const s = instrument({hash:link('Первая')})
+  const s = instrument({hash:link('Первая'), navigator:{language:'ru-RU'}})
   assert.equal(s.$('panelTitle').textContent, 'Первая')
   s.$('panel').close()
   s.location.hash = link('Вторая')
@@ -262,7 +262,7 @@ for (const limit of ['time', 'hits', 'events']) {
   assert.equal(notes(s)[1], 200)
   s = start()
   s.run('showTunings(3)')
-  s.$('chords').children.find(c => c.textContent.startsWith('Горизонт')).onclick()
+  s.$('chords').children.find(c => c.textContent.startsWith('Horizon')).onclick()
   s.run("switchMode('play')")
   assert.deepEqual(notes(s), [144,216,288])
   s = instrument()

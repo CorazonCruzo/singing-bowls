@@ -150,7 +150,7 @@ stage.addEventListener('wheel',e=>{
   if (onBowl && !studio?.noRub()) {
     if (room?.ctx.state !== 'running' && navigator.userActivation?.hasBeenActive) unlock()
     if (room?.ctx.state !== 'running') {
-      if (p.t - lastScrollHint > 2400) notice('Нажмите на чашу один раз, чтобы включить звук')
+      if (p.t - lastScrollHint > 2400) notice(()=>tr('unlock'))
       lastScrollHint = p.t
       return
     }
@@ -173,10 +173,13 @@ function pick(i){
   input.value=Number(hz.toFixed(2))
   showPitch(hz)
 }
+function tunerLabels(u){
+  $('sustain').lastChild.textContent=tr(u.locked?'stopSong':'startSong')
+  $('tunerTitle').textContent=tr('bowl',u.i+1)
+}
 function openTuner(u){
   editing=u
-  $('sustain').lastChild.textContent=u.locked?'Остановить пение':'Включить пение'
-  $('tunerTitle').textContent='Чаша '+(u.i+1)
+  tunerLabels(u)
   input.value=Number(values[u.i].toFixed(2))
   showPitch(values[u.i])
   $('tuner').showModal()

@@ -5,7 +5,7 @@
   color-scheme:dark;--gold:#f1d09b;--line:#ece6dc24;--muted:#c3c6c7;
   --edge:clamp(19px,3.75vw,76px);--bar:clamp(16px,3.2vh,46px);
   --bottom:max(27px,env(safe-area-inset-bottom));
-  --hover:#f6f4ee12;--idle:#f0f2f2bf;--shade:#03081482;--serif:"Bowls Serif",Georgia,"Times New Roman","Liberation Serif",serif;
+  --hover:#f6f4ee12;--idle:#f0f2f2bf;--shade:#03081482;--serif:"Bowls Serif",Georgia,"Times New Roman","Liberation Serif","Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP","Songti SC","Noto Serif CJK SC",serif;
 }
 body{
   margin:0;height:100vh;height:100dvh;overflow:hidden;position:relative;
@@ -190,20 +190,30 @@ input[type=range]:focus-visible{outline-offset:0}
   footer{gap:4px;padding-inline:8px}
   .actions button,.options button{min-width:38px}
 }
-@media(max-width:380px){.many .pitch{min-width:70px}}
-@media(max-width:340px){h1{font-size:20px;gap:5px}h1 svg{width:24px}}
+@media(max-width:380px){
+  .many .pitch{min-width:70px}
+  h1{font-size:clamp(16px,5.4vw,20px);gap:5px}
+  header{gap:5px}
+}
+@media(max-width:340px){h1 svg{width:24px}}
 @media(max-width:374px){
   .options button,.actions button{min-width:34px;padding:0 5px}
   .options svg,.actions svg{width:19px}
+}
+@media(max-width:400px){
   #stage:not(.many) .pitch{padding:0 2px;font-size:14px}
+  #stage:not(.many) .pitch svg{display:none}
+  #stage:not(.many) .lock{min-width:32px}
 }
 /* Before the first gesture the icons of a phone say what they are. */
 @media(min-width:341px) and (max-width:760px){
-  body[data-mode=play]:not(.touched) footer :is(.options,.actions) button{flex-direction:column;gap:1px;padding:0 3px;font-size:12px;line-height:1.2}
+  body[data-mode=play]:not(.touched) footer :is(.options,.actions) button{flex-direction:column;gap:1px;padding:0 2px;font-size:12px;line-height:1.2}
+  /* The named controls on the left need more space than the pair on the right. */
+  body[data-mode=play]:not(.touched) main:not(.many) .tune{translate:clamp(0px,195px - 50vw,24px) 0}
   body[data-mode=play]:not(.touched) main:not(.many) .lock{display:none}
   body[data-mode=play]:not(.touched) :is(#waterButton,#toolButton,#placeButton,#hush) span{display:inline}
   #placeButton span{font-size:0}
-  #placeButton span:before{content:"Угол";font-size:12px}
+  #placeButton span:before{content:attr(data-short);font-size:12px}
 }
 @media(max-height:580px) and (max-width:539px){
   #tools button{min-width:32px}

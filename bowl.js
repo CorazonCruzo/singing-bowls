@@ -3,14 +3,17 @@
 // Shared by the instrument and by the study in lab/. Input is in pointer.js,
 // music without a hand in ahead.js.
 const $=id=>document.getElementById(id),stage=$('stage')
-const names=['До','До♯','Ре','Ре♯','Ми','Фа','Фа♯','Соль','Соль♯','Ля','Ля♯','Си']
+function noteName(i){
+  const notes=tr('notes').split(' '),step=i%12
+  return notes[[0,0,1,1,2,3,3,4,4,5,5,6][step]]+([1,3,6,8,10].includes(step)?'♯':'')+'₂₃₄₅₆'[Math.floor(i/12)]
+}
 const snap=n=>Math.min(48,Math.max(0,n))
 const ladder=Array.from({length:49},(_,i)=>({
-  name:names[i%12]+'₂₃₄₅₆'[Math.floor(i/12)],hz:440*2**((i-33)/12)
+  get name(){return noteName(i)},hz:440*2**((i-33)/12)
 }))
 const nearest=hz=>snap(Math.round(33+12*Math.log2(hz/440)))
 const values=[14,21,26].map(i=>ladder[i].hz)
-const hzText=n=>Number(n.toFixed(2)).toLocaleString('ru-RU',{useGrouping:false})
+const hzText=n=>Number(n.toFixed(2)).toLocaleString(lang,{useGrouping:false})
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
 settings.motion=!reduce
 const terrace=new Terrace()
@@ -31,7 +34,7 @@ function volume(){
   const v=+$('volume').value
   if(v) oldVolume=v
   $('mute').querySelector('use').setAttribute('href',v?'#sound':'#silent')
-  $('mute').ariaLabel=v?'Выключить звук':'Включить звук'
+  $('mute').ariaLabel=tr(v?'mute':'unmute')
   room?.volume(v/100)
 }
 function unlock(){
@@ -80,12 +83,12 @@ class Unit{
     this.scroll=new ScrollTurn()
     const el=this.el=document.createElement('div')
     el.className='unit'
-    el.innerHTML='<button class="metal"></button><div class="toneLabel"></div><div class="tune"><button class="pitch" aria-haspopup="dialog" title="Настроить частоту"></button><button class="lock" aria-pressed="false" title="Остановить пение"><svg><use href="#waves"/></svg></button></div>'
+    el.innerHTML='<button class="metal"></button><div class="toneLabel"></div><div class="tune"><button class="pitch" aria-haspopup="dialog"></button><button class="lock" aria-pressed="false"><svg><use href="#waves"/></svg></button></div>'
     stage.append(el)
     const btn=this.btn=el.firstElementChild,lock=this.lock=el.querySelector('.lock')
     this.updateLock=()=>{
-      lock.title=this.locked?'Остановить пение':'Включить непрерывное пение'
-      lock.ariaLabel=lock.title+', чаша '+(i+1)
+      lock.title=tr(this.locked?'stopSong':'lockSong')
+      lock.ariaLabel=lock.title+', '+tr('bowl',i+1)
       lock.setAttribute('aria-pressed',String(!!this.locked))
     }
     this.updateLock()
@@ -437,12 +440,13 @@ class Unit{
     values[this.i]=hz;this.index=nearest(hz)
     const note=ladder[this.index]
     const name=(Math.abs(note.hz-hz)>.006?'≈ ':'')+note.name
-    const label='<span>'+name+'</span><small>'+hzText(hz)+' Гц</small>'
+    const frequency=hzText(hz)+' '+tr('hz')
+    const label='<span>'+name+'</span><small>'+frequency+'</small>'
     this.label.innerHTML=label
     this.tuning.innerHTML=label+'<svg><use href="#arrow"/></svg>'
-    this.btn.ariaLabel='Чаша '+(this.i+1)+', '+name+', '+hzText(hz)+' Гц'
-    this.tuning.title='Настроить частоту · '+name+' · '+hzText(hz)+' Гц'
-    this.tuning.ariaLabel='Настроить частоту, '+this.btn.ariaLabel
+    this.btn.ariaLabel=tr('bowl',this.i+1)+', '+name+', '+frequency
+    this.tuning.title=tr('tune')+' · '+name+' · '+frequency
+    this.tuning.ariaLabel=tr('tune')+', '+this.btn.ariaLabel
   }
   voice(){
     return this.synth??=new Bronze(room,values[this.i],this.i,soundProfile())
@@ -558,6 +562,11 @@ class Unit{
   }
 }
 
+// Relabel the existing units without retuning or disturbing a ringing voice.
+function translateBowls(){
+  $('mute').ariaLabel=tr(+$('volume').value?'mute':'unmute')
+  for(const u of units){u.name(values[u.i]);u.updateLock()}
+}
 function layout(){
   terrace.compose(performance.now())
   wake()

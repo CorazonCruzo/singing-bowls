@@ -1,5 +1,5 @@
 'use strict'
-const guide=document.querySelector('.guide'),originalGuide=guide.innerHTML
+const guide=document.querySelector('.guide')
 const panel=$('panel'),content=$('content'),body=document.body
 const modesUI=['play','together','sessions']
 // The music is counted in seconds of the audio clock. `heardTime` is the
@@ -10,9 +10,15 @@ function clock(seconds){
   seconds=Math.max(0,Math.floor(seconds))
   return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
 }
+// Live labels keep the current selection, pending edit and blind-test order.
+// User-supplied names are plain strings and never pass through the dictionary.
+function labelText(item,text){
+  item.caption=typeof text==='function'?text:null
+  item.textContent=item.caption?item.caption():text
+}
 function el(tag,text,parent=content,cls=''){
   const item=document.createElement(tag)
-  item.className=cls;item.textContent=text;parent.append(item);return item
+  item.className=cls;labelText(item,text);parent.append(item);return item
 }
 function button(text,fn,parent=content,cls=''){
   const b=el('button',text,parent,cls);b.onclick=fn;return b
@@ -24,14 +30,15 @@ function choice(name,detail,note,fn,parent=content){
   return b
 }
 function pressed(b,value){b.setAttribute('aria-pressed',String(value))}
-function show(title){
-  $('panelTitle').textContent=title;content.replaceChildren()
+function show(title,section=''){
+  panel.dataset.section=section
+  labelText($('panelTitle'),title);content.replaceChildren()
   if(!panel.open)panel.showModal()
   panel.scrollTop=0
 }
 let noticeTimer
 function notice(s){
-  const n=$('notice');n.hidden=false;n.textContent=s
+  const n=$('notice');n.hidden=false;labelText(n,s)
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{n.hidden=true;noticeTimer=null},3500)
 }
 function load(key,fallback){
@@ -51,14 +58,20 @@ let phrase=[],answer=null,respondAt=Infinity,yielded=false,dimTimer
 let motifs=[],singing=[]
 // «Вместе» needs at least two bowls. Remember a single one it replaced.
 let solo=null
-function cue(state,text){
+function playGuide(){
+  guide.replaceChildren()
+  for(const key of ['pointerHint','touchHint','drawHint','flickHint'])el('span',tr(key),guide,key)
+}
+function cue(state,key){
+  guide.dataset.message=key
+  const text=tr(key)
   if(guide.dataset.state===state&&guide.textContent===text)return
   guide.dataset.state=state
   guide.textContent=text
 }
 function clearPartner(){
   phrase=[];answer=null;respondAt=Infinity;yielded=false;singing=[]
-  if(mode==='together')cue('ready',continuing?'Задайте ритм. Чаши продолжат его без остановки':'Сыграйте пару нот. В паузе чаши ответят')
+  if(mode==='together')cue('ready',continuing?'keep':'ready')
 }
 function brighten(){
   body.classList.remove('dim');clearTimeout(dimTimer)
@@ -97,6 +110,25 @@ function holdBowls(){
   const held=studio.blocked()
   for(const u of units)u.el.inert=held
 }
+function translateStudio(){
+  $('presence').lastChild.textContent=pieces[4][0]+' · '+tr('min',10)
+  tuningLabel()
+  if(tuningCount)showTunings(tuningCount)
+  if(practice)practiceLabels(practice)
+  else if(mode==='together')cue(guide.dataset.state,guide.dataset.message)
+  else if(!playing)playGuide()
+  if(recording)$('stopRecord').querySelector('span').textContent=tr('stop')+' '+clock(heardTime()-recording.start)
+  for(const item of [$('notice'),$('panelTitle'),...content.querySelectorAll('*')]){
+    // Some buttons also contain icons, details or nested labels.
+    if(item.caption)item.firstChild.data=item.caption()
+    item.refreshLabels?.()
+  }
+  if(practice||playing)tellSystem()
+}
+function tuningLabel(){
+  const title=tr(mode==='together'?'chords':'bowls')
+  $('tunings').lastChild.textContent=$('tunings').ariaLabel=$('bowlsTitle').textContent=title
+}
 function switchMode(next){
   if(recording)endTape(false)
   if(mode==='together'&&next!==mode){
@@ -113,8 +145,8 @@ function switchMode(next){
   guide.removeAttribute('data-state')
   $('endless').hidden=mode!=='together'
   if(mode!=='together'){continuing=false;pressed($('endless'),false)}
-  $('tunings').lastChild.textContent=mode==='together'?'Созвучия':'Чаши'
-  $('tunings').ariaLabel=$('tunings').lastChild.textContent
+  tuningLabel()
+  if(mode!=='sessions')$('pickSession').textContent=''
   $('transport').hidden=mode!=='sessions'
   $('savePiece').hidden=mode!=='sessions'
   $('record').hidden=mode==='sessions'
@@ -125,7 +157,7 @@ function switchMode(next){
       solo={notes,given:getNotes()}
     }
     clearPartner()
-  }else guide.innerHTML=originalGuide
+  }else playGuide()
   holdBowls()
   layout()
 }
@@ -136,7 +168,7 @@ $('endless').onclick=()=>{
   continuing=!continuing
   pressed($('endless'),continuing)
   if(!phrase.length)clearPartner()
-  else notice(continuing?'Чаши будут играть до нажатия «Тишина»':'Чаши закончат ответ и остановятся')
+  else notice(()=>continuing?tr('untilHush'):tr('lastAnswer'))
 }
 const menu=$('menu')
 $('menuButton').onclick=()=>{
@@ -184,7 +216,7 @@ function listen(i,kind,r,b,at,angle){
     }
   }
   if(phrase.length>6)phrase.shift()
-  if(phrase.length>before)cue('listen','Чаши слушают…')
+  if(phrase.length>before)cue('listen','hearing')
 }
 // The player reaches for a bowl. The rest of the reply is taken back and the
 // raised mallets go down in silence. If no strike follows, the bowls answer
@@ -194,7 +226,7 @@ function giveWay(){
   withdraw(e=>e.note)
   answer=null;yielded=true
   respondAt=soundTime()+2
-  cue('listen','Чаши слушают…')
+  cue('listen','hearing')
 }
 function beginAnswer(pass,at){
   if(motifs[0]!==phrase)motifs=[phrase,...motifs].slice(0,3)
@@ -203,7 +235,7 @@ function beginAnswer(pass,at){
     {notes:reply(phrase.slice().sort((a,b)=>a.t-b.t),pass,prefs,units.length),rest:2.8+Math.min(2,pass)}:
     develop(motifs,pass,prefs,units.length,{deep,calm:!!answer?.calm})}
   yielded=false
-  cue('answer','Чаши отвечают. Вступайте, когда захотите')
+  cue('answer','answer')
 }
 // One note of a practice or of a reply. A bowed one is a row of rubs.
 function planNote(note,at){
@@ -246,36 +278,38 @@ function feedReply(now,until){
       if(end>until)return
       beginAnswer(pass+1,end)
     }else{
-      if(now>=end&&!plan.some(e=>e.note)){clearPartner();cue('turn','Ваша очередь')}
+      if(now>=end&&!plan.some(e=>e.note)){clearPartner();cue('turn','turn')}
       return
     }
   }
 }
 // The count is a filter until a tuning is chosen. Cancelling leaves the
 // instrument, including sustained notes, untouched.
+let tuningCount
 function showTunings(n){
+  tuningCount=n
   const list=$('chords'),dialog=$('bowls')
   const current=n===units.length
   Array.from($('counts').children).forEach((b,i)=>pressed(b,i+1===n))
   $('saveSetup').hidden=!current
-  $('saveSetup').querySelector('span').textContent='Сохранить '+(n===1?'чашу':n+' чаши')
+  $('saveSetup').querySelector('span').textContent=tr(n===1?'save1':'saveN',n)
   list.replaceChildren()
   if(n===1){
-    choice('Настроить чашу',hzText(values[0])+' Гц','Выберите ноту или укажите частоту.',()=>{
+    choice(tr('tuneBowl'),hzText(values[0])+' '+tr('hz'),tr('pickNote'),()=>{
       dialog.close()
       openTuner(units[0])
     },list)
-    el('p','Для созвучий выберите две или три чаши.',list,'sub')
+    el('p',tr('needTwo'),list,'sub')
   }else{
-    el('h3','Выберите созвучие',list)
-    const custom=button('Свои частоты',()=>{
+    el('h3',tr('pickChord'),list)
+    const custom=button(tr('custom'),()=>{
       dialog.close();solo=null
       count(n)
     },list,'customNotes')
-    el('span','Настроить на экране игры',custom)
+    el('span',tr('onStage'),custom)
     for(const [name,notes,info] of chords){
       if(notes.length!==n)continue
-      const item=choice(name,notes.map(hzText).join(' · ')+' Гц',info,()=>{
+      const item=choice(name,notes.map(hzText).join(' · ')+' '+tr('hz'),info,()=>{
         dialog.close();solo=null;setNotes(notes)
       },list)
       if(current&&notes.every((f,i)=>f===values[i]))item.setAttribute('aria-current','true')
@@ -285,7 +319,7 @@ function showTunings(n){
 }
 function chooseTuning(){
   $('counts').children[0].hidden=mode==='together'
-  $('bowlsTitle').textContent=mode==='together'?'Созвучия':'Чаши'
+  tuningLabel()
   showTunings(units.length)
   $('bowls').showModal()
 }
@@ -301,29 +335,30 @@ $('tunings').onclick=chooseTuning
 $('closeBowls').onclick=()=>$('bowls').close()
 function saveSetup(){
   const notes=getNotes(),locked=units.map(u=>!!u.locked)
-  const name=['','Одна чаша','Две чаши','Три чаши'][notes.length]
+  const name=tr('set'+notes.length)
   return saveTrack({name,notes,locked,space:{...settings}})
 }
 $('saveSetup').onclick=async()=>{
   const saving=saveSetup()
   $('bowls').close()
-  notice(await saving?'Чаши добавлены в «Сохранённое»':'Не удалось сохранить чаши на устройстве')
+  const key=await saving?'bowlsSaved':'bowlsFailed'
+  notice(()=>tr(key))
 }
 $('presence').onclick=()=>startPiece(4)
 // Two boxes about a finished practice. The answers stay in this browser.
 function askRating(id,parent,done){
-  const answers=['Мне понравилось',pieces[id][4]].map(text=>{
+  const answers=[()=>tr('liked'),()=>pieces[id][4]].map(text=>{
     const label=el('label','',parent),box=el('input','',label)
     box.type='checkbox';el('span',text,label);return box
   })
-  return button('Запомнить',()=>{
+  return button(()=>tr('remember'),()=>{
     // Another tab may have counted meanwhile.
     ratings=load('ratings',ratings)
     const stats=ratings[id]??={liked:0}
     stats.attempts=(stats.attempts||0)+1
     stats.success=(stats.success||0)+Number(answers.at(-1).checked)
     stats.liked=(stats.liked||0)+Number(answers[0].checked)
-    if(!save('ratings',ratings))notice('Оценка сохранена только до закрытия вкладки')
+    if(!save('ratings',ratings))notice(()=>tr('temporaryRating'))
     done()
   },parent)
 }
@@ -334,44 +369,52 @@ function askLater(){
   if(!pieces[id]||practice)return
   const card=el('div','',content,'track'),bar=row(card)
   const done=()=>{save('pendingRating',null);card.remove()}
-  card.prepend(el('strong','В прошлый раз: «'+pieces[id][0]+'»',card))
+  card.prepend(el('strong',()=>tr('lastTime',pieces[id][0]),card))
   bar.append(askRating(id,card,done))
-  button('Пропустить',done,bar)
+  button(()=>tr('skip'),done,bar)
   card.append(bar)
 }
 function choosePiece(){
-  show('Как хочется себя чувствовать?')
+  show(()=>tr('feel'))
   askLater()
   const options=el('div','',content,'timing')
   const short=el('label','',options)
   const box=el('input','',short);box.type='checkbox'
-  el('span','Проба на 30 секунд',short)
+  el('span',()=>tr('sample'),short)
   const timer=el('select','',options)
-  timer.setAttribute('aria-label','Длительность практики')
+  timer.dataset.label='duration'
+  timer.setAttribute('aria-label',tr('duration'))
   for(const min of [0,3,5,7,10,15,20,30]){
-    const option=el('option',min?min+' мин':'Как в описании',timer)
+    const option=el('option',()=>min?tr('min',min):tr('original'),timer)
     option.value=min*60
   }
   function refresh(){
     for(const b of content.querySelectorAll('.choice')){
       const d=+timer.value||pieces[b.dataset.id][1]
-      b.querySelector('span').textContent=box.checked?'30 сек':d===Infinity?'∞':d/60+' мин'
+      b.querySelector('span').textContent=box.checked?tr('sec'):d===Infinity?'∞':tr('min',d/60)
     }
   }
   box.onchange=timer.onchange=refresh
-  pieces.forEach(([name,duration,,note,goal],id)=>{
+  timer.refreshLabels=refresh
+  pieces.forEach((piece,id)=>{
+    const duration=piece[1]
     if(id===4)return
     const stats=ratings[id]
-    const history=stats?.attempts?' «'+goal+'» · '+stats.success+'/'+stats.attempts+'.':
-      stats?.total?' Получилось расслабиться '+stats.relaxed+' из '+stats.total+' раз.':''
-    choice(name,(duration===Infinity?'∞':duration/60+' мин'),note+history,()=>{
+    const history=()=>stats?.attempts?' '+piece[4]+' · '+stats.success+'/'+stats.attempts+'.':
+      stats?.total?' '+tr('relaxed',stats.relaxed,stats.total):''
+    choice(()=>piece[0],duration===Infinity?'∞':tr('min',duration/60),()=>piece[3]+history(),()=>{
       panel.close();startPiece(id,box.checked,+timer.value)
     }).dataset.id=id
   })
 }
+function practiceLabels({id,paused}){
+  $('pickSession').textContent=pieces[id][0]
+  guide.textContent=id===4?tr('presenceHint'):pieces[id][3]
+  $('pause').textContent=tr(paused?'resume':'pause')
+}
 function startPiece(id,short=false,custom=0){
   unlock();switchMode('sessions')
-  const [name,seconds,index,info]=pieces[id],duration=short?30:custom||seconds
+  const [,seconds,index]=pieces[id],duration=short?30:custom||seconds
   const notes=id===4?manual:shifted(chords[index][1],prefs)
   setNotes(id===5?notes.slice(0,2):notes)
   // The first mallet needs time to rise. In «Присутствии» the player leads.
@@ -383,10 +426,7 @@ function startPiece(id,short=false,custom=0){
   }
   $('pickSession').disabled=id===4
   body.classList.toggle('presence',id===4)
-  guide.textContent=id===4?'Ударьте по чаше. Дождитесь тишины перед следующим ударом.':info
-  $('pickSession').textContent=name
-  $('pause').textContent='Пауза'
-  $('finish').textContent='Завершить'
+  practiceLabels(practice)
   $('progress').hidden=duration===Infinity
   holdBowls();brighten();showPractice();conduct(performance.now());keepTime();tellSystem()
 }
@@ -429,18 +469,19 @@ function pausePiece(){
     s.paused=soundTime()||.001;units.forEach(u=>u.damp())
   }
   holdBowls();tellSystem()
-  $('pause').textContent=s.paused?'Продолжить':'Пауза';brighten()
+  $('pause').textContent=s.paused?tr('resume'):tr('pause');brighten()
 }
 $('pause').onclick=pausePiece
 $('finish').onclick=()=>endPiece()
 async function saveHeard(s){
   const t=s.tape
-  if(!t.events.some(e=>e[2]!==2))return 'Сначала дайте чашам прозвучать'
-  if(t.savedLength===t.events.length)return 'Уже сохранено. Откройте меню → «Сохранённое»'
+  if(!t.events.some(e=>e[2]!==2))return ()=>tr('firstSound')
+  if(t.savedLength===t.events.length)return ()=>tr('already')
   const track={name:pieces[s.id][0],model:t.model,notes:t.notes,shape:t.shape,events:t.events.slice(),ms:tapeLength(t.events)}
-  if(!validTape(track))return 'Не удалось собрать запись'
+  if(!validTape(track))return ()=>tr('failedTape')
   t.savedLength=t.events.length
-  return await saveTrack(track)?'Запись в меню → «Сохранённое»':'Память заполнена. Скачайте запись из меню до закрытия вкладки'
+  const key=await saveTrack(track)?'savedTape':'fullStore'
+  return ()=>tr(key)
 }
 $('savePiece').onclick=async()=>{if(practice)notice(await saveHeard(practice))}
 // The clock has run out by itself.
@@ -466,22 +507,22 @@ function endPiece(){
   if(!s)return
   if(s.done)save('pendingRating',null)
   switchMode('play')
-  show(pieces[s.id][0])
+  show(()=>pieces[s.id][0])
   const buttons=row()
-  button(s.short?'Слушать целиком':'Ещё раз',()=>{panel.close();startPiece(s.id,false,s.custom)},buttons,'primary')
-  if(s.id!==4)button('Другая практика',choosePiece,buttons)
+  button(()=>s.short?tr('whole'):tr('again'),()=>{panel.close();startPiece(s.id,false,s.custom)},buttons,'primary')
+  if(s.id!==4)button(()=>tr('another'),choosePiece,buttons)
   if(s.tape.events.some(e=>e[2]!==2)&&s.tape.savedLength!==s.tape.events.length){
-    const saveButton=button('Сохранить запись',async()=>{
+    const saveButton=button(()=>tr('saveRecording'),async()=>{
       const saving=saveHeard(s)
       saveButton.remove()
       el('p',await saving,buttons,'sub')
     },buttons)
   }
   if(s.short){
-    el('p','Это была короткая проба. Оценить ощущения можно после полной практики.')
+    el('p',()=>tr('sampleEnd'))
     return
   }
-  el('p','Что изменилось? Отметьте то, что вам подходит.')
+  el('p',()=>tr('changed'))
   askRating(s.id,content,()=>panel.close())
 }
 function quiet(){
@@ -502,7 +543,7 @@ function tellSystem(){
   const {audioSession,mediaSession}=navigator
   if(audioSession)audioSession.type=title?'playback':'auto'
   if(!mediaSession)return
-  mediaSession.metadata=title&&window.MediaMetadata?new MediaMetadata({title,artist:'Поющие чаши'}):null
+  mediaSession.metadata=title&&window.MediaMetadata?new MediaMetadata({title,artist:tr('app')}):null
   mediaSession.playbackState=!title?'none':practice?.paused||practice?.done?'paused':'playing'
 }
 for(const [action,fn] of Object.entries({
@@ -524,13 +565,7 @@ studio={quiet,silence,event:musicEvent,giveWay,feed,delay,tick,scene:applyScene,
 $('closePanel').onclick=()=>panel.close()
 panel.onclose=()=>{endTest();brighten()}
 // Randomize left and right independently, keep the musical material fixed.
-const dimensions=[
-  ['Ниже','Обычная высота','Выше'],
-  ['Мягкие обертоны','Средняя яркость','Больше обертонов'],
-  ['Ровный звук','Лёгкая пульсация','Выраженная пульсация'],
-  ['Только удары','Иногда пение','Больше пения'],
-  ['Короче паузы','Обычные паузы','Длиннее паузы']
-]
+const dimensions=()=>['pitchPref','timbrePref','pulsePref','songPref','gapPref'].map(key=>tr(key).split(' / '))
 function endTest(){
   if(!testing)return
   clearTimeout(testing.timer)
@@ -547,47 +582,47 @@ function audition(j,sign,btn){
   testing={voices,timer:setTimeout(()=>{endTest();pressed(btn,false)},9000)}
 }
 function openEar(){
-  if(recording){notice('Сначала завершите запись');return}
+  if(recording){notice(()=>tr('finishFirst'));return}
   if(mode==='sessions')switchMode('play')
-  hush();show('Подбор на слух')
-  el('p','Послушайте пять пар. В каждой меняется одна деталь. Выбирайте, с каким звуком хочется остаться. Можно пропустить любую пару.')
-  el('p','Высота и паузы меняют практики. Тембр и пульсация слышны и при ручной игре. Любимый звук сохранится в этом браузере.',content,'sub')
-  el('p',dimensions.map((d,i)=>d[prefs[i]+1]).join(' · '))
+  hush();show(()=>tr('ear'))
+  el('p',()=>tr('earIntro'))
+  el('p',()=>tr('earInfo'),content,'sub')
+  el('p',()=>dimensions().map((d,i)=>d[prefs[i]+1]).join(' · '))
   const bar=row()
-  button('Начать',()=>testStep(0,neutral.slice()),bar,'primary')
-  button('Сбросить',()=>applyEar(neutral),bar)
+  button(()=>tr('begin'),()=>testStep(0,neutral.slice()),bar,'primary')
+  button(()=>tr('reset'),()=>applyEar(neutral),bar)
 }
 function applyEar(p){
   endTest();prefs=p;hush()
-  show('Ваше звучание')
-  el('p',dimensions.map((d,i)=>d[p[i]+1]).join(' · '))
-  if(!save('ear',prefs))el('p','Настройки действуют только до закрытия вкладки.')
+  show(()=>tr('yourSound'))
+  el('p',()=>dimensions().map((d,i)=>d[p[i]+1]).join(' · '))
+  if(!save('ear',prefs))el('p',()=>tr('temporaryPrefs'))
   const bar=row()
-  button('К чашам',()=>panel.close(),bar)
-  button('Слушать «Выдох»',()=>{panel.close();startPiece(0)},bar,'primary')
+  button(()=>tr('backBowls'),()=>panel.close(),bar)
+  button(()=>tr('listenTo',pieces[0][0]),()=>{panel.close();startPiece(0)},bar,'primary')
 }
 function testStep(j,p){
   endTest()
-  if(j===dimensions.length){applyEar(p);return}
+  if(j===dimensions().length){applyEar(p);return}
   const sign=Math.random()<.5?1:-1,heard=new Set()
-  show('Пара '+(j+1)+' из 5')
-  el('p','Какой звук хочется услышать снова? Каждый вариант можно повторить.')
+  show(()=>tr('pair',j+1))
+  el('p',()=>tr('pairHint'))
   const pair=el('div','',content,'pair')
   const next=v=>{p[j]=v;testStep(j+1,p)}
   const actions=row(),answers=[]
-  for(const [i,label] of ['А','Б'].entries()){
+  for(const i of [0,1]){
     const direction=i?-sign:sign
-    const play=button('▷  '+label,()=>{
+    const play=button(()=>'▷  '+tr('ab')[i],()=>{
       heard.add(i);audition(j,direction,play)
       if(heard.size===2)answers.forEach(b=>b.disabled=false)
     },pair)
-    const b=button('Ближе '+label,()=>next(direction))
+    const b=button(()=>tr('prefer',tr('ab')[i]),()=>next(direction))
     b.disabled=true;answers.push(b)
   }
-  const middle=button('Между ними',()=>next(0))
+  const middle=button(()=>tr('between'),()=>next(0))
   middle.disabled=true;answers.splice(1,0,middle)
   actions.append(...answers)
-  button('Пропустить',()=>next(0),actions)
+  button(()=>tr('skip'),()=>next(0),actions)
 }
 $('ear').onclick=openEar
 
@@ -604,7 +639,7 @@ function capture(tape,elapsed,u,kind,a,b,angle=u.pose.target){
     if(manualTape)endTape(false)
     else if(!tape.full){
       tape.full=true
-      notice('Запись заполнена. Можно сохранить начало, музыка продолжится')
+      notice(()=>tr('tapeLimit'))
     }
     return
   }
@@ -622,7 +657,7 @@ function capture(tape,elapsed,u,kind,a,b,angle=u.pose.target){
 const store=new Store((list,outside)=>{
   tracks=list
   // Another tab has saved or deleted something while the list is on the screen.
-  if(!outside||!panel.open||$('panelTitle').textContent!==libraryTitle)return
+  if(!outside||!panel.open||panel.dataset.section!=='library')return
   const at=panel.scrollTop
   openLibrary();panel.scrollTop=at
 })
@@ -632,18 +667,18 @@ async function endTape(open){
   if(!t)return
   for(const u of units)u.lift()
   recording=null;setLock(false)
-  $('stopRecord').querySelector('span').textContent='Стоп'
-  if(!t.events.some(e=>e[2]!==2)){notice('Запись пуста. Попробуйте ударить по чаше');return}
-  const tape={name:'Импровизация '+new Date().toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}),
+  $('stopRecord').querySelector('span').textContent=tr('stop')
+  if(!t.events.some(e=>e[2]!==2)){notice(()=>tr('emptyTape'));return}
+  const tape={name:tr('improv',new Date().toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit'})),
     model:t.model,events:t.events,shape:t.shape,notes:t.notes,
     ms:tapeLength(t.events,(soundTime()-t.start)*1000)}
   const saving=saveTrack(tape)
   if(open){hush();openLibrary()}
   const ok=await saving
-  if(ok&&!open)notice('Запись завершена и добавлена в «Сохранённое»')
+  if(ok&&!open)notice(()=>tr('ended'))
   if(!ok){
-    if(open)el('p','Память браузера недоступна или заполнена. Скачайте запись перед закрытием.',content,'sub')
-    else notice('Не хватило памяти. Скачайте запись из «Сохранённое» до закрытия вкладки')
+    if(open)el('p',()=>tr('noStore'),content,'sub')
+    else notice(()=>tr('fullStore'))
   }
 }
 $('stopRecord').onclick=()=>endTape(true)
@@ -652,7 +687,7 @@ $('record').onclick=()=>{
   unlock()
   recording=newTape();keepTime()
   setLock(true)
-  notice('Идёт запись · до 3 минут')
+  notice(()=>tr('recording'))
 }
 function stopPlayback(){
   const before=playing?.before
@@ -661,12 +696,11 @@ function stopPlayback(){
   if(before)recallSpace(before)
   $('record').hidden=false
   body.classList.remove('playing')
-  if(mode==='play')guide.innerHTML=originalGuide
+  if(mode==='play')playGuide()
   tellSystem()
 }
 function startPlayback(tape,loop=false){
-  const problem=tapeProblem(tape)
-  if(problem){notice(problem);return}
+  if(!validTape(tape)){notice(()=>tapeProblem(tape));return}
   panel.close();unlock();switchMode('play');setNotes(tape.notes)
   room.use(voiceOf(tape))
   playing={tape,loop,base:soundTime()+rising/1000,next:0,rubs:[],before:{...settings}}
@@ -714,54 +748,54 @@ function applyScene([,,,,,,,amount,tool,place]){
   if(settings.tool!==tool)chooseTool(tool)
   if(settings.amount!==amount)setLevel(amount)
 }
-const libraryTitle='Сохранённое'
 function openLibrary(){
   if(recording){endTape(true);return}
   if(mode==='sessions')switchMode('play')
   if(playing)hush()
-  show(libraryTitle)
+  show(()=>tr('library'),'library')
   const notes=getNotes()
-  button('Сохранить чаши · '+notes.map(hzText).join(' · ')+' Гц',async()=>{
+  button(()=>tr('saveBowls')+' · '+notes.map(hzText).join(' · ')+' '+tr('hz'),async()=>{
     const saving=saveSetup();openLibrary()
-    if(!await saving)el('p','Не удалось сохранить строй на устройстве')
+    if(!await saving)el('p',()=>tr('bowlsFailed'))
   },content,'primary')
-  if(!tracks.length)el('p','Здесь появятся ваши сочетания чаш и музыка. Нажмите ◉ рядом с громкостью, чтобы записать игру.')
+  if(!tracks.length)el('p',()=>tr('libraryHint'))
   for(const track of tracks){
     const card=el('div','',content,'track')
     el('strong',track.name,card)
-    el('div',(track.events?clock(track.ms/1000)+' · ':'')+track.notes.map(hzText).join(' · ')+' Гц',card,'sub')
+    el('div',()=>(track.events?clock(track.ms/1000)+' · ':'')+track.notes.map(hzText).join(' · ')+' '+tr('hz'),card,'sub')
     const bar=row(card)
     if(track.events){
-      button('Слушать',()=>startPlayback(track),bar,'primary')
-      button('По кругу',()=>startPlayback(track,true),bar)
-      button('Поделиться',()=>share(track),bar)
-    }else button(track.locked?.some(Boolean)?'Включить':'Выбрать',()=>{
+      button(()=>tr('listen'),()=>startPlayback(track),bar,'primary')
+      button(()=>tr('loop'),()=>startPlayback(track,true),bar)
+      button(()=>tr('share'),()=>share(track),bar)
+    }else button(()=>track.locked?.some(Boolean)?tr('enable'):tr('choose'),()=>{
       panel.close();switchMode('play');setNotes(track.notes);recallSpace(track.space)
       units.forEach((u,i)=>{if(track.locked?.[i])u.lock.click()})
     },bar)
-    button('Изменить',()=>{
-      show('Название')
+    button(()=>tr('edit'),()=>{
+      show(()=>tr('name'))
       const field=el('input','');field.type='text';field.maxLength=52;field.value=track.name
+      field.setAttribute('aria-labelledby','panelTitle')
       const edit=row()
-      button('Сохранить',async()=>{
+      button(()=>tr('save'),async()=>{
         const saving=store.rename(track,field.value.trim()||track.name);openLibrary()
-        if(!await saving)el('p','Изменения действуют только в этой вкладке')
+        if(!await saving)el('p',()=>tr('temporaryEdit'))
       },edit,'primary')
-      button('Назад',openLibrary,edit)
-      const remove=button('Удалить',()=>{
-        remove.textContent='Удалить навсегда?'
+      button(()=>tr('back'),openLibrary,edit)
+      const remove=button(()=>tr('remove'),()=>{
+        labelText(remove,()=>tr('forever'))
         remove.onclick=async()=>{
           const removing=store.remove(track);openLibrary()
-          if(!await removing)el('p','Не удалось удалить запись. После перезагрузки она появится снова')
+          if(!await removing)el('p',()=>tr('removeFailed'))
         }
       },edit)
     },bar)
   }
-  el('p','Хранится только в этом браузере. В архив войдут все записи и чаши, «Подбор на слух» и оценки практик.',content,'sub')
+  el('p',()=>tr('archiveHint'),content,'sub')
   const bar=row()
-  button('Экспорт архива',()=>download(new Blob([writeArchive({tracks,ear:prefs,ratings})],{type:'application/json'}),
+  button(()=>tr('exportArchive'),()=>download(new Blob([writeArchive({tracks,ear:prefs,ratings})],{type:'application/json'}),
     'singing-bowls-'+new Date().toISOString().slice(0,10)+'.json'),bar)
-  button('Импорт архива',()=>{
+  button(()=>tr('importArchive'),()=>{
     const field=document.createElement('input')
     field.type='file';field.accept='.json,application/json'
     field.onchange=async()=>{
@@ -782,28 +816,28 @@ async function bringArchive(text){
   let kept=!found.rows.length||await store.bring(found.rows)
   if(found.takesEar){prefs=found.ear;kept=save('ear',prefs)&&kept}
   if(found.takesRatings){ratings=found.ratings;kept=save('ratings',ratings)&&kept}
-  return found.report+(kept?'':'. Память браузера недоступна или заполнена, всё это останется только до закрытия вкладки')
+  return found.report+(kept?'':' '+tr('temporaryArchive'))
 }
 function share(track){
   const tape=contentOf(track)
-  show('Поделиться музыкой')
-  el('p','Открытка открывается в браузере без интернета. В ней только эта пьеса и маленький проигрыватель. WAV можно отправить как обычный звук.')
+  show(()=>tr('shareMusic'))
+  el('p',()=>tr('shareHint'))
   const bar=row()
-  button('Скачать открытку',()=>download(postcard(tape),'bowls.html'),bar,'primary')
-  const wav=button('Скачать WAV',async()=>{
-    wav.disabled=true;wav.textContent='Готовлю звук…'
-    try{download(await wavFile(tape,part=>{wav.textContent='Готовлю звук… '+Math.round(100*part)+' %'}),'bowls.wav')}
-    catch{el('p','Браузеру не удалось собрать WAV. Попробуйте скачать открытку.',bar)}
-    finally{wav.textContent='Скачать WAV';wav.disabled=false}
+  button(()=>tr('downloadCard'),()=>download(postcard(tape),'bowls.html'),bar,'primary')
+  const wav=button(()=>tr('downloadWav'),async()=>{
+    wav.disabled=true;labelText(wav,()=>tr('preparingAudio'))
+    try{download(await wavFile(tape,part=>{labelText(wav,()=>tr('preparingAudio')+' '+Math.round(100*part)+' %')}),'bowls.wav')}
+    catch{el('p',()=>tr('wavFailed'),bar)}
+    finally{labelText(wav,()=>tr('downloadWav'));wav.disabled=false}
   },bar)
   if(/^https?:$/.test(location.protocol))writeLink(tape).then(text=>{
     const url=location.href.split('#')[0]+'#music='+text
-    if(url.length<=8000)button('Скопировать ссылку',async()=>{
-      try{await navigator.clipboard.writeText(url);el('p','Ссылка скопирована',bar)}
+    if(url.length<=8000)button(()=>tr('copy'),async()=>{
+      try{await navigator.clipboard.writeText(url);el('p',()=>tr('copied'),bar)}
       catch{const field=el('input','',bar);field.type='text';field.value=url;field.select()}
     },bar)
   })
-  button('К записям',openLibrary)
+  button(()=>tr('backTracks'),openLibrary)
 }
 // A link can also be opened in a tab where the instrument already runs.
 async function openLink(){
@@ -811,15 +845,14 @@ async function openLink(){
   if(!hash.startsWith('#music=')||hash.length>8000)return
   try{
     const packed=text.startsWith(linkMark)
-    if(packed&&!globalThis.DecompressionStream){notice('Для этой ссылки нужен более новый браузер');return}
+    if(packed&&!globalThis.DecompressionStream){notice(()=>tr('newBrowser'));return}
     const t=packed?await readLink(text):JSON.parse(decodeURIComponent(text))
     if(hash!==location.hash)return
-    const problem=tapeProblem(t)
-    if(problem){notice(problem);return}
-    t.name=String(t.name||'Музыкальная открытка').slice(0,52)
+    if(!validTape(t)){notice(()=>tapeProblem(t));return}
+    t.name=String(t.name||tr('postcard')).slice(0,52)
     endTest();show(t.name)
-    button('Слушать',()=>startPlayback(t),content,'primary')
-  }catch{notice('Ссылка повреждена')}
+    button(()=>tr('listen'),()=>startPlayback(t),content,'primary')
+  }catch{notice(()=>tr('badLink'))}
 }
 openLink()
 window.addEventListener('hashchange',openLink)
@@ -827,7 +860,7 @@ window.addEventListener('hashchange',openLink)
 function tick(){
   if(recording){
     const dt=heardTime()-recording.start
-    $('stopRecord').querySelector('span').textContent='Стоп '+clock(dt)
+    $('stopRecord').querySelector('span').textContent=tr('stop')+' '+clock(dt)
     if(dt>=180)endTape(false)
   }
   if(playing)showTape()

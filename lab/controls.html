@@ -1,17 +1,18 @@
 <div class="guide" id="hint" aria-live="polite"></div>
 <footer>
 <div class="modes">
-<button id="echo" aria-pressed="true">Эхо</button>
-<button id="a" aria-pressed="false">▷ А</button>
-<button id="b" aria-pressed="false">▷ Б</button>
+<button id="echo" aria-pressed="true" data-i18n="echo">Echo</button>
+<button id="a" aria-pressed="false">▷ A</button>
+<button id="b" aria-pressed="false">▷ B</button>
 </div>
-<button id="reveal">В чём разница?</button>
-<button id="hush"><svg><use href="#hand"/></svg>Тишина</button>
+<button id="reveal" data-i18n="reveal">What’s different?</button>
+<button id="hush" data-i18n="hush"><svg><use href="#hand"/></svg>Silence</button>
 </footer>
-<dialog id="info">
-<form method="dialog"><button aria-label="Закрыть">×</button></form>
-<h2>Послезвучие</h2>
-<p><b>Эхо</b> подхватит твою фразу после двух секунд тишины. Нажми на чаши несколько раз в своём ритме. Сыграй снова в любой момент, и чаши уступят тебе ход. Можно играть клавишами 1, 2, 3.</p>
-<p><b>А и Б</b> длятся примерно по полминуты. Что хочется услышать ещё раз? Попробуй послушать с закрытыми глазами.</p>
-<p>Пробел или «Тишина» останавливают звук. Страница работает локально, микрофон не используется. При обновлении порядок примеров выбирается заново.</p>
+<dialog id="info" aria-labelledby="studyTitle">
+<form method="dialog"><button class="close" data-label="close" aria-label="Close">×</button></form>
+<h2 id="studyTitle" data-i18n="lab">Resonance</h2>
+<label class="language"><span data-i18n="language">Language</span><select id="language"></select></label>
+<p data-i18n="echoHelp"></p>
+<p data-i18n="abHelp"></p>
+<p data-i18n="labHelp"></p>
 </dialog>

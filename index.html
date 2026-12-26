@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101717">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2036%2036%22%20fill%3D%22none%22%20stroke%3D%22%23efd3a3%22%20color%3D%22%23efd3a3%22%20stroke-linecap%3D%22round%22%3E%3Crect%20width%3D%2236%22%20height%3D%2236%22%20rx%3D%228%22%20fill%3D%22%23101717%22%20stroke%3D%22none%22%2F%3E%3Cellipse%20cx%3D%2217%22%20cy%3D%2217%22%20rx%3D%2214.8%22%20ry%3D%229.5%22%20stroke-width%3D%221.9%22%2F%3E%3Cellipse%20cx%3D%2217%22%20cy%3D%2217%22%20rx%3D%2211.9%22%20ry%3D%227%22%20stroke-width%3D%221%22%2F%3E%3Cpath%20d%3D%22M2%2017Q2%2033%2017%2033T32%2017%22%20stroke-width%3D%221.8%22%2F%3E%3Cpath%20d%3D%22M19%2015%2033%203%22%20stroke%3D%22%23101717%22%20stroke-width%3D%226%22%2F%3E%3Cpath%20d%3D%22M19%2015%2033%203%22%20stroke-width%3D%222.8%22%2F%3E%3Ccircle%20cx%3D%2219%22%20cy%3D%2215%22%20r%3D%224.5%22%20fill%3D%22currentColor%22%20stroke%3D%22%23101717%22%20stroke-width%3D%221.5%22%2F%3E%3C%2Fsvg%3E">
-<title>Поющие чаши</title>
+<title data-i18n="app">Singing Bowls</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="studio.css">
 <body data-mode="play" data-place="0">
@@ -37,136 +37,121 @@
 <symbol id="bell" viewBox="0 0 24 24"><path d="M1.5 9h21a10.7 10.7 0 0 1-21 0ZM8 22h8M4 6h16M8 3h8"/></symbol>
 </svg>
 <header>
-<h1><svg><use href="#crest"/></svg>Поющие чаши</h1>
-<nav id="modes" aria-label="Режим">
-<button id="play" aria-pressed="true">Играть</button><button id="together" aria-pressed="false">Вместе</button><button id="sessions" aria-pressed="false">Слушать</button>
+<h1 data-i18n="app"><svg><use href="#crest"/></svg>Singing Bowls</h1>
+<nav id="modes" data-label="mode" aria-label="Mode">
+<button id="play" aria-pressed="true" data-i18n="play">Play</button><button id="together" aria-pressed="false" data-i18n="together">Together</button><button id="sessions" aria-pressed="false" data-i18n="listen">Listen</button>
 </nav>
-<nav id="tools" aria-label="Звук и меню">
-<button id="record" aria-label="Записать игру" title="Записать игру"><svg><use href="#rec"/></svg><span>Запись</span></button>
-<button id="stopRecord" hidden title="Остановить и сохранить запись"><svg><use href="#stop"/></svg><span>Стоп</span></button>
-<button id="savePiece" hidden aria-label="Сохранить услышанное" title="Сохранить услышанное"><svg><use href="#bookmark"/></svg><span>Сохранить</span></button>
-<button id="mute" aria-label="Выключить звук"><svg><use href="#sound"/></svg></button>
-<input id="volume" type="range" min="0" max="100" value="55" aria-label="Громкость">
-<button id="menuButton" aria-label="Меню" aria-haspopup="dialog" title="Меню"><svg><use href="#more"/></svg></button>
+<nav id="tools" data-label="tools" aria-label="Sound and menu">
+<button id="record" data-label="recordTitle" aria-label="Record your playing" data-title="recordTitle" title="Record your playing"><svg><use href="#rec"/></svg><span data-i18n="record">Record</span></button>
+<button id="stopRecord" hidden data-title="stopTitle" title="Stop and save recording"><svg><use href="#stop"/></svg><span data-i18n="stop">Stop</span></button>
+<button id="savePiece" hidden data-label="saveTitle" aria-label="Save what you’ve heard" data-title="saveTitle" title="Save what you’ve heard"><svg><use href="#bookmark"/></svg><span data-i18n="save">Save</span></button>
+<button id="mute" data-label="mute" aria-label="Mute"><svg><use href="#sound"/></svg></button>
+<input id="volume" type="range" min="0" max="100" value="55" data-label="volume" aria-label="Volume">
+<button id="menuButton" data-label="menu" aria-label="Menu" aria-haspopup="dialog" data-title="menu" title="Menu"><svg><use href="#more"/></svg></button>
 </nav>
-<button id="recenter" hidden aria-label="Вернуть взгляд к чашам" title="Вернуть взгляд к чашам (Home)"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M6.5 10h11a5.5 5.5 0 0 1-11 0ZM10 17h4"/></svg></button>
+<button id="recenter" hidden data-label="recenter" aria-label="Look back at the bowls" data-title="recenter" title="Look back at the bowls (Home)"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M6.5 10h11a5.5 5.5 0 0 1-11 0ZM10 17h4"/></svg></button>
 </header>
-<main id="stage" aria-label="Инструмент"></main>
+<main id="stage" data-label="instrument" aria-label="Instrument"></main>
 <footer>
 <div class="options">
-<button id="tunings" aria-label="Чаши" aria-haspopup="dialog"><svg><use href="#bell"/></svg>Чаши</button>
-<button id="waterButton" aria-label="Вода" aria-controls="waterPanel" aria-expanded="false" title="Вода"><svg><use href="#drop"/></svg><span>Вода</span></button>
-<button id="toolButton" aria-label="Пестик" aria-controls="toolPanel" aria-expanded="false" title="Пестик"><svg><use href="#stick"/></svg><span>Пестик</span></button></div>
+<button id="tunings" data-label="bowls" aria-label="Bowls" aria-haspopup="dialog" data-i18n="bowls"><svg><use href="#bell"/></svg>Bowls</button>
+<button id="waterButton" data-label="water" aria-label="Water" aria-controls="waterPanel" aria-expanded="false" data-title="water" title="Water"><svg><use href="#drop"/></svg><span data-i18n="water">Water</span></button>
+<button id="toolButton" data-label="mallet" aria-label="Mallet" aria-controls="toolPanel" aria-expanded="false" data-title="mallet" title="Mallet"><svg><use href="#stick"/></svg><span data-i18n="mallet">Mallet</span></button></div>
 <div class="guide" aria-live="polite">
-  <span class="pointerHint">Зажмите край для замаха. Для пения ведите по кругу или прокручивайте двумя пальцами.</span>
-  <span class="touchHint">Зажмите край для замаха. Для пения ведите по кругу.</span>
-  <span class="drawHint">Отведите пестик от края. Верните его к чаше или отпустите.</span>
-  <span class="flickHint">Теперь можно без клика. Отведите пестик от края и быстро верните к чаше.</span>
+  <span class="pointerHint" data-i18n="pointerHint">Hold the rim to draw back. To make the bowl sing, trace a circle or scroll with two fingers.</span>
+  <span class="touchHint" data-i18n="touchHint">Hold the rim to draw back. Trace a circle to make the bowl sing.</span>
+  <span class="drawHint" data-i18n="drawHint">Draw the mallet away from the rim. Bring it back or let go.</span>
+  <span class="flickHint" data-i18n="flickHint">Now try it without clicking. Draw back and flick towards the rim.</span>
 </div>
 <div class="actions">
-<button id="placeButton" aria-label="Пространство и угол обзора" aria-controls="placePanel" aria-expanded="false" title="Пространство"><svg><use href="#land"/></svg><span>Пространство</span><small id="angleHint">21°</small></button><button id="endless" aria-label="Непрерывная игра" hidden aria-pressed="false" title="Чаши продолжат вашу фразу без остановки"><svg><use href="#loop"/></svg><span>Непрерывно</span></button>
-<button id="hush" title="Остановить звук" aria-label="Тишина"><svg><use href="#hand"/></svg><span>Тишина</span></button></div>
+<button id="placeButton" data-label="placeTitle" aria-label="Setting and viewing angle" aria-controls="placePanel" aria-expanded="false" data-title="place" title="Setting"><svg><use href="#land"/></svg><span data-i18n="place" data-short="Angle">Setting</span><small id="angleHint">21°</small></button><button id="endless" data-label="endless" aria-label="Keep going" hidden aria-pressed="false" data-title="endlessTitle" title="Let the bowls carry on playing your phrase"><svg><use href="#loop"/></svg><span data-i18n="endless">Keep going</span></button>
+<button id="hush" data-title="stopSound" title="Stop all sound" data-label="hush" aria-label="Silence"><svg><use href="#hand"/></svg><span data-i18n="hush">Silence</span></button></div>
 
 <div id="transport" hidden>
-<button id="pickSession" title="Выбрать практику"></button><span id="elapsed"></span>
-<button id="pause">Пауза</button><button id="finish">Завершить</button>
-<progress id="progress" max="1" value="0" aria-label="Ход практики"></progress>
+<button id="pickSession" data-title="pickSession" title="Choose a session"></button><span id="elapsed"></span>
+<button id="pause" data-i18n="pause">Pause</button><button id="finish" data-i18n="finish">Finish</button>
+<progress id="progress" max="1" value="0" data-label="progress" aria-label="Session progress"></progress>
 </div>
 </footer>
-<aside class="drawer" id="waterPanel" role="region" aria-label="Вода" hidden>
-  <div class="drawerTitle"><h2>Вода <output id="percent" for="level"></output></h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
-  <label class="slider"><input type="range" id="level" min="0" max="100" value="76" aria-label="Уровень воды"></label>
-  <div class="row"><button id="empty">Без воды</button><button id="pour">Наполнить</button></div>
+<aside class="drawer" id="waterPanel" role="region" data-label="water" aria-label="Water" hidden>
+  <div class="drawerTitle"><h2 data-i18n="water">Water <output id="percent" for="level"></output></h2><button class="close" data-label="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+  <label class="slider"><input type="range" id="level" min="0" max="100" value="76" data-label="level" aria-label="Water level"></label>
+  <div class="row"><button id="empty" data-i18n="empty">Empty</button><button id="pour" data-i18n="fill">Fill</button></div>
 </aside>
-<aside class="drawer" id="placePanel" role="region" aria-label="Пространство" hidden>
-  <div class="drawerTitle"><h2>Пространство</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
-  <label id="heightControl"><span>Угол обзора <output id="angleValue" for="seatHeight">21°</output></span><input type="range" id="seatHeight" min="16" max="86" step="0.5" value="21"></label>
-  <div class="row camera"><button id="front">Сидя</button><button id="higherView">Выше</button><button id="above">Сверху</button></div>
-  <div class="scenery" role="group" aria-label="Окружение">
-    <button><i></i>Озеро Фева</button><button><i></i>Аннапурна</button><button><i></i>Темнота</button>
+<aside class="drawer" id="placePanel" role="region" data-label="place" aria-label="Setting" hidden>
+  <div class="drawerTitle"><h2 data-i18n="place">Setting</h2><button class="close" data-label="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+  <label id="heightControl"><span data-i18n="view">Viewing angle <output id="angleValue" for="seatHeight">21°</output></span><input type="range" id="seatHeight" min="16" max="86" step="0.5" value="21"></label>
+  <div class="row camera"><button id="front" data-i18n="seated">Seated</button><button id="higherView" data-i18n="higher">Higher</button><button id="above" data-i18n="above">Overhead</button></div>
+  <div class="scenery" role="group" data-label="scenery" aria-label="Surroundings">
+    <button data-i18n="lake"><i></i>Phewa Lake</button><button data-i18n="peaks"><i></i>Annapurna</button><button data-i18n="dark"><i></i>Darkness</button>
   </div>
-  <label id="lighting">Время суток
+  <label id="lighting" data-i18n="daytime">Time of day
     <select id="daytime">
-      <option value="auto">Авто</option>
-      <option value="dawn">Рассвет</option>
-      <option value="day">День</option>
-      <option value="sunset">Закат</option>
-      <option value="dusk">Сумерки</option>
-      <option value="night">Ночь</option>
+      <option value="auto" data-i18n="auto">Auto</option>
+      <option value="dawn" data-i18n="dawn">Dawn</option>
+      <option value="day" data-i18n="day">Day</option>
+      <option value="sunset" data-i18n="sunset">Sunset</option>
+      <option value="dusk" data-i18n="dusk">Dusk</option>
+      <option value="night" data-i18n="night">Night</option>
     </select>
   </label>
-  <label class="tilt">Оглядеться<input type="range" id="tilt" min="-38" max="78" value="21"></label>
-  <label>Масштаб<input type="range" id="zoom" min="72" max="129" value="100"></label>
-  <label class="tilt"><input type="checkbox" id="motion" checked>Ветер и волны</label>
-  <label class="tilt"><input type="checkbox" id="cinema">Движение камеры в «Слушать»</label>
+  <label class="tilt" data-i18n="look">Look around<input type="range" id="tilt" min="-38" max="78" value="21"></label>
+  <label data-i18n="zoom">Zoom<input type="range" id="zoom" min="72" max="129" value="100"></label>
+  <label class="tilt" data-i18n="motion"><input type="checkbox" id="motion" checked>Wind and waves</label>
+  <label class="tilt" data-i18n="cinema"><input type="checkbox" id="cinema">Camera movement in Listen</label>
 </aside>
-<aside class="drawer" id="toolPanel" role="region" aria-label="Пестик" hidden>
-  <div class="drawerTitle"><h2>Пестик</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
-  <div id="mallets" role="group" aria-label="Материал">
-    <button><i></i>Замша<small>Бархатное пение</small></button>
-    <button><i></i>Дерево<small>Яркий удар</small></button>
-    <button><i></i>Войлок<small>Мягкий отклик</small></button>
+<aside class="drawer" id="toolPanel" role="region" data-label="mallet" aria-label="Mallet" hidden>
+  <div class="drawerTitle"><h2 data-i18n="mallet">Mallet</h2><button class="close" data-label="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+  <div id="mallets" role="group" data-label="material" aria-label="Material">
+    <button data-i18n="suede"><i></i>Suede<small data-i18n="velvet">Velvety sustain</small></button>
+    <button data-i18n="wood"><i></i>Wood<small data-i18n="bright">Bright attack</small></button>
+    <button data-i18n="felt"><i></i>Felt<small data-i18n="soft">Soft response</small></button>
   </div>
 </aside>
 
-<dialog id="menu" aria-label="Меню">
-<div class="dialogTop"><h2>Меню</h2><button aria-label="Закрыть">×</button></div>
+<dialog id="menu" data-label="menu" aria-label="Menu">
+<div class="dialogTop"><h2 data-i18n="menu">Menu</h2><button class="close" data-label="close" aria-label="Close">×</button></div>
 <div id="miniModes"></div>
-<button id="placeMenu"><svg><use href="#land"/></svg>Пространство</button>
-<button id="library"><svg><use href="#bookmark"/></svg>Сохранённое</button>
-<button id="presence"><svg><use href="#circle"/></svg>Присутствие · 10 мин</button>
-<button id="ear"><svg><use href="#waves"/></svg>Подбор на слух</button>
+<button id="placeMenu" data-i18n="place"><svg><use href="#land"/></svg>Setting</button>
+<button id="library" data-i18n="library"><svg><use href="#bookmark"/></svg>Saved</button>
+<button id="presence"><svg><use href="#circle"/></svg>Presence · 10 min</button>
+<button id="ear" data-i18n="ear"><svg><use href="#waves"/></svg>Tune by ear</button>
 
 <hr>
-<button id="full"><svg><use href="#expand"/></svg>На весь экран</button>
-<button id="help"><svg><use href="#question"/></svg>Как играть</button>
+<label class="language"><span data-i18n="language">Language</span><select id="language"></select></label>
+<button id="full" data-i18n="full"><svg><use href="#expand"/></svg>Full screen</button>
+<button id="help" data-i18n="help"><svg><use href="#question"/></svg>How to play</button>
 </dialog>
 <dialog id="bowls" aria-labelledby="bowlsTitle">
-<div class="dialogTop"><h2 id="bowlsTitle">Чаши</h2><button aria-label="Закрыть" id="closeBowls">×</button></div>
-<div id="counts" role="group" aria-label="Количество чаш"><button aria-pressed="true">Одна</button><button aria-pressed="false">Две</button><button aria-pressed="false">Три</button></div>
-<button id="saveSetup"><svg><use href="#bookmark"/></svg><span>Сохранить чаши</span></button>
+<div class="dialogTop"><h2 id="bowlsTitle" data-i18n="bowls">Bowls</h2><button class="close" data-label="close" aria-label="Close" id="closeBowls">×</button></div>
+<div id="counts" role="group" data-label="count" aria-label="Number of bowls"><button aria-pressed="true" data-i18n="one">One</button><button aria-pressed="false" data-i18n="two">Two</button><button aria-pressed="false" data-i18n="three">Three</button></div>
+<button id="saveSetup"><svg><use href="#bookmark"/></svg><span data-i18n="saveBowls">Save bowls</span></button>
 <div id="chords"></div>
 </dialog>
-<dialog id="info"><form method="dialog"><button aria-label="Закрыть">×</button></form>
-<h2>Как играть</h2>
-<p><b>Играть.</b> Чтобы отвлечься от дел и найти собственный ритм. Нажимайте на чаши или рисуйте круги.</p>
-<p><b>Удар.</b> Коротко нажмите на чашу для тихого удара. Для сильного задержите нажатие у обода примерно на полсекунды и отпустите.</p>
-<p><b>Замах.</b> Зажмите край, отведите пестик наружу и верните к чаше. Можно отпустить в любой момент замаха. Чем дальше отведёте пестик, тем сильнее удар. Быстрое движение к ободу добавит громкости.</p>
-<p><b>Трекпад.</b> После первого клика можно играть без нажатия. Для удара отведите курсор от обода наружу и быстро верните. Для пения прокручивайте двумя пальцами над чашей. Можно менять направление или пользоваться колесом мыши.</p>
-<p><b>Пение.</b> Рисуйте небольшие круги вокруг центра чаши. Пестик сам держится за обод. После первого клика можно отпустить кнопку мыши. При игре на нескольких чашах удерживайте кнопку, чтобы остаться на выбранной.</p>
-<p><b>Пестик.</b> Возьмитесь за деревянную ручку, потяните её от чаши и отпустите. Для нескольких ударов подряд держите ручку и двигайте её к ободу и обратно. Внизу можно выбрать замшу, дерево или войлок.</p>
-<p><b>Вода.</b> Капля открывает регулятор. Можно долить, убрать или налить воду заново. С уровнем воды меняются обертоны и длительность звука.</p>
-<p><b>Пространство.</b> Кнопка с горами открывает «Угол обзора», выбор места и времени суток. Ползунок угла поднимает взгляд от края к виду сверху и удерживает чашу в кадре. В режиме «Авто» свет меняется по часам устройства. В 3D потяните за фон, чтобы оглядеться. С зажатой Shift можно тянуть и за саму чашу. Прокрутка над фоном или щипок двумя пальцами меняет масштаб. Кнопка с чашей в рамке или клавиша Home возвращает взгляд к инструменту.</p>
-<p><b>Вместе.</b> Когда хочется почувствовать, что вам отвечают. Сыграйте пару нот и подождите две секунды. Чаши повторят ваш ритм чуть медленнее. На тихую игру они отвечают тихо, на пение пением. Вступайте в любой момент. Нажмите ∞ внизу, чтобы чаши продолжали игру без остановки.</p>
-<p><b>Слушать.</b> Выберите, как хочется себя чувствовать. Чаши начнут сами. Под каждой видны ближайшая нота и частота. Знак ≈ означает, что частота немного отличается от указанной ноты. Закладка вверху сохранит всё, что прозвучало с начала практики, до 30 минут.</p>
-<p><b>Присутствие.</b> В режиме «Играть» откройте меню и выберите «Присутствие». Попробуйте вернуться к ощущениям здесь и сейчас. Вы сами решаете, когда прозвучит следующая нота. Экран темнеет вместе со звуком, удар возвращает свет.</p>
-<p><b>Настройка.</b> Нажмите «Чаши», выберите количество, затем созвучие или «Свои частоты». Нота под чашей открывает настройку высоты и непрерывное пение.</p>
-<p><b>Ладонь.</b> Нажмите в центре звучащей чаши и держите. Звук станет мягче, а через полторы секунды смолкнет. Отпустите раньше, чтобы приглушить чашу наполовину.</p>
-<p><b>Клавиатура.</b> Клавиши 1–3 ударяют по чашам, с Shift тихо. Удерживайте клавишу для пения. Стрелки поворачивают взгляд, + и − меняют масштаб.</p>
-<p><b>Тишина.</b> Кнопка «Тишина» или пробел остановит все чаши. В «Слушать» и «Присутствии» пробел ставит практику на паузу и продолжает её.</p>
-<p><b>Наушники.</b> Динамик телефона почти не передаёт самые низкие ноты. Глубокие чаши лучше слушать в наушниках.</p>
-<p><b>Запись.</b> Нажмите ◉ рядом с громкостью, затем квадрат, чтобы сохранить до трёх минут игры. Чтобы сохранить только сочетание чаш, нажмите «Чаши» → «Сохранить чаши». Всё это можно найти в меню → «Сохранённое».</p>
+<dialog id="info"><form method="dialog"><button class="close" data-label="close" aria-label="Close">×</button></form>
+<h2 data-i18n="help">How to play</h2>
+<div id="instructions"></div>
 </dialog>
 <dialog id="tuner" aria-labelledby="tunerTitle">
 <form id="tone">
-<div class="dialogTop"><h2 id="tunerTitle">Чаша</h2><button id="dismiss" aria-label="Закрыть" type="button">×</button></div>
+<div class="dialogTop"><h2 id="tunerTitle" data-i18n="tuneBowl">Tune the bowl</h2><button class="close" id="dismiss" data-label="close" aria-label="Close" type="button">×</button></div>
 
-<div class="pitchRow"><div class="stepper"><button type="button" id="stepDown" aria-label="На полтона ниже">−</button><output id="selected" for="steps frequency"></output><button type="button" id="stepUp" aria-label="На полтона выше">+</button></div>
-<label><input id="frequency" type="number" min="60" max="1100" required step="any" aria-label="Частота в герцах" inputmode="decimal"> Гц</label></div>
-<input id="steps" type="range" min="0" max="48" aria-label="Нота">
-<div class="marks"><span>До₂</span><span>До₃</span><span>До₄</span><span>До₅</span><span>До₆</span></div>
-<div class="octaves"><button id="lower" type="button">− октава</button><button id="higher" type="button">+ октава</button></div>
-<button type="button" id="sustain"><svg><use href="#circle"/></svg>Непрерывное пение</button>
-<div class="apply"><button id="listen" type="button">Послушать</button><button type="submit">Выбрать</button></div>
+<div class="pitchRow"><div class="stepper"><button type="button" id="stepDown" data-label="down" aria-label="Down a semitone">−</button><output id="selected" for="steps frequency"></output><button type="button" id="stepUp" data-label="up" aria-label="Up a semitone">+</button></div>
+<label><input id="frequency" type="number" min="60" max="1100" required step="any" data-label="frequency" aria-label="Frequency in hertz" inputmode="decimal"> <span data-i18n="hz">Hz</span></label></div>
+<input id="steps" type="range" min="0" max="48" data-label="note" aria-label="Note">
+<div class="marks"><span>C₂</span><span>C₃</span><span>C₄</span><span>C₅</span><span>C₆</span></div>
+<div class="octaves"><button id="lower" type="button">− <span data-i18n="octave">octave</span></button><button id="higher" type="button">+ <span data-i18n="octave">octave</span></button></div>
+<button type="button" id="sustain" data-i18n="startSong"><svg><use href="#circle"/></svg>Start singing</button>
+<div class="apply"><button id="listen" type="button" data-i18n="preview">Preview</button><button type="submit" data-i18n="choose">Choose</button></div>
 </form></dialog>
 <dialog id="panel" aria-labelledby="panelTitle">
-<div class="dialogTop"><h2 id="panelTitle"></h2><button id="closePanel" aria-label="Закрыть">×</button></div>
+<div class="dialogTop"><h2 id="panelTitle"></h2><button class="close" id="closePanel" data-label="close" aria-label="Close">×</button></div>
 <div id="content"></div>
 </dialog>
 <div id="notice" role="status" aria-live="polite" hidden></div>
 <script src="vendor/geometry.js"></script><script src="assets/palette.js"></script>
 <script src="water.js"></script><script src="materials.js"></script><script src="scene.js"></script><script src="terrace.js"></script>
 <script src="gesture.js"></script><script src="mallet.js"></script><script src="modes.js"></script><script src="sound.js"></script>
-<script src="ahead.js"></script><script src="bowl.js"></script><script src="pointer.js"></script><script src="scores.js"></script><script src="tape.js"></script><script src="store.js"></script><script src="studio.js"></script>
+<script src="i18n.js"></script><script src="ahead.js"></script><script src="bowl.js"></script><script src="pointer.js"></script><script src="scores.js"></script><script src="tape.js"></script><script src="store.js"></script><script src="studio.js"></script>
 <script src="controls.js"></script>
 </body></html>

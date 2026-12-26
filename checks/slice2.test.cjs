@@ -6,7 +6,7 @@ const vm = require('node:vm')
 const {instrument, read} = require('./instrument.cjs')
 const near = (a, b, eps = 1e-6, what = '') => assert(Math.abs(a - b) <= eps, `${what} ${a} != ${b}`)
 const dB = x => 20 * Math.log10(x)
-const m = vm.runInNewContext(['modes.js','sound.js','tape.js','scores.js'].map(read).join(';\n') +
+const m = vm.runInNewContext(['i18n.js','modes.js','sound.js','tape.js','scores.js'].map(read).join(';\n') +
   `;({BowlState,planHit,planSong,planRub,doublet,ladderOf,partials,tuned,palming,airOf,airs,wettest,Room,Bronze,
     validTape,tapeProblem,tapeLength,postcard,reply,develop,defaultModel,ringTime})`,
   {Blob:class { constructor(parts) { this.text = parts.join('') } }})
@@ -160,8 +160,8 @@ const tape = (events, model) => ({name:'Проба',notes:[144],shape:{rich:1,pu
 {
   const old = [line(0, 0, .9, .8)], palm = [...old, line(700, 3, .9, 1.4)]
   for (const model of [undefined,1,2]) assert.equal(m.tapeProblem(tape(old, model)), '')
-  for (const model of [0,3,'2',null]) assert.match(m.tapeProblem(tape(old, model)), /более новой версии/)
-  assert.equal(m.tapeProblem(tape([[0,0,0,144,2,1]])), 'Запись повреждена')
+  for (const model of [0,3,'2',null]) assert.match(m.tapeProblem(tape(old, model)), /newer version/)
+  assert.equal(m.tapeProblem(tape([[0,0,0,144,2,1]])), 'Damaged recording')
   assert(m.validTape(tape(palm, 2)) && !m.validTape(tape(palm)) && !m.validTape(tape(palm, 1)))
   assert(!m.validTape(tape([line(0, 3, .9, 4.1)], 2)) && !m.validTape(tape([line(0, 4, .9, 1)], 2)))
   assert(m.validTape(tape([[0,0,0,144,1,1]])) && !m.validTape(tape([[0,0,0,144,1,1]], 2)), 'six numbers are an old line')
@@ -285,7 +285,7 @@ function page() {
   assert.equal(s.run('strikes.at(-1).parts.length'), 16)
   s.run(`startPlayback(${JSON.stringify(tape([line(0, 0, .9, .8)], 7))})`)
   assert(!s.run('playing'))
-  assert.match(s.$('notice').textContent, /более новой версии/)
+  assert.match(s.$('notice').textContent, /newer version/)
 }
 
 // P22. A reply is as loud as the phrase and sings back.

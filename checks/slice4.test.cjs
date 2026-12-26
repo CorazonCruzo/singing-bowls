@@ -8,7 +8,7 @@ const {instrument, read} = require('./instrument.cjs')
 const plain = x => JSON.parse(JSON.stringify(x))
 
 // The tape and the shelf alone, with the streams of a real platform.
-function bare(extra = {}, files = ['modes.js', 'sound.js', 'tape.js', 'store.js']) {
+function bare(extra = {}, files = ['i18n.js', 'modes.js', 'sound.js', 'tape.js', 'store.js']) {
   const context = vm.createContext({Blob, Response, TextEncoder, TextDecoder, btoa, atob, setTimeout, clearTimeout, Event, ...extra})
   vm.runInContext(files.map(read).join('\n;'), context)
   return code => vm.runInContext(code, context)
@@ -48,9 +48,9 @@ const voice = {notes: [144, 216, 288], shape: {rich: 1, pulse: 1}}
     for (const tape of [old, {...old, model: 2, events: [[0, 0, 0, 144, .8, .55, .3, .76, 0, 0]]}]) {
       const page = instrument({hash: '#music=' + encodeURIComponent(JSON.stringify(tape))})
       assert.equal(page.$('panelTitle').textContent, tape.name)
-      assert(page.$('content').find('Слушать'))
+      assert(page.$('content').find('Listen'))
     }
-    assert.match(instrument({hash: '#music=' + link}).$('notice').textContent, /более новый браузер/)
+    assert.match(instrument({hash: '#music=' + link}).$('notice').textContent, /newer browser/)
   }
 
   // The numbers of a WAV.
@@ -113,7 +113,7 @@ const voice = {notes: [144, 216, 288], shape: {rich: 1, pulse: 1}}
     assert.equal(wav.size, 44 + 61 * rate * 4)
     assert.equal(wav.type, 'audio/wav')
     assert(told.length === 3 && told.at(-1) === 1, 'progress: ' + told)
-    await assert.rejects(wavFile({...short, model: 7}), /новой версии/)
+    await assert.rejects(wavFile({...short, model: 7}), /newer version/)
   }
 
   // Without IndexedDB. The old list is read in its order and stays readable.
@@ -169,7 +169,7 @@ const voice = {notes: [144, 216, 288], shape: {rich: 1, pulse: 1}}
 
   // The archive.
   {
-    const {writeArchive, readArchive} = bare()('({writeArchive,readArchive})')
+    const {writeArchive, readArchive} = bare({navigator:{language:'ru'}})('({writeArchive,readArchive})')
     const storage = {'bowls2.tracks': JSON.stringify(old.slice(0, 3)), 'bowls2.ear': '[1,0,-1,1,0]',
       'bowls2.ratings': JSON.stringify({0: {attempts: 5, success: 4, liked: 2}})}
     const a = instrument({storage}), file = a.run('writeArchive({tracks,ear:prefs,ratings})')
@@ -178,7 +178,7 @@ const voice = {notes: [144, 216, 288], shape: {rich: 1, pulse: 1}}
     assert.equal(ratings[0].attempts, 5)
 
     // Into an empty browser, then once more.
-    const store = {}, b = instrument({storage: store})
+    const store = {}, b = instrument({storage: store, search:'?lang=ru'})
     const bring = text => { b.run(`globalThis.file=${JSON.stringify(text)}`); return b.run('bringArchive(file)') }
     assert.match(await bring(file), /^Добавлено: 3\. Восстановлен «Подбор на слух»\. Восстановлены оценки практик$/)
     assert.deepEqual(names(b.run('tracks')), ['Новая', 'Чаши', 'Давняя'], 'in the same order')

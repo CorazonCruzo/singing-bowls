@@ -170,7 +170,7 @@ class Store{
 // shelf and without anything unknown.
 const habits=['place','amount','tool','cinema','daytime','motion','height']
 function contentOf(t){
-  const name=String(t.name??'').slice(0,52)||'Без названия',{notes}=t
+  const name=String(t.name??'').slice(0,52)||tr('untitled'),{notes}=t
   if(t.events){
     const {rich,pulse}=t.shape??{}
     return {name,...t.model===undefined?{}:{model:t.model},notes,shape:{rich,pulse},ms:t.ms,events:t.events}
@@ -183,7 +183,7 @@ const musicOf=t=>printOf(JSON.stringify({...contentOf(t),name:''}))
 function trackProblem(t){
   if(t?.events)return tapeProblem(t)
   const fine=t&&Array.isArray(t.notes)&&[1,2,3].includes(t.notes.length)&&t.notes.every(f=>Number.isFinite(f)&&f>=60&&f<=1100)
-  return fine?'':'Чаши повреждены'
+  return fine?'':tr('badBowls')
 }
 
 // Everything the player has made, in one file.
@@ -197,14 +197,14 @@ function writeArchive({tracks,ear,ratings}){
 function readArchive(text,{tracks,ear,ratings}){
   let file
   try{file=JSON.parse(text)}catch{}
-  if(file?.format!==archiveFormat||!Number.isInteger(file.version)||!Array.isArray(file.tracks))return {problem:'Это не архив «Поющих чаш»'}
-  if(file.version>archiveVersion)return {problem:'Архив сделан в более новой версии. Обновите «Поющие чаши», чтобы его открыть'}
+  if(file?.format!==archiveFormat||!Number.isInteger(file.version)||!Array.isArray(file.tracks))return {problem:tr('badArchive')}
+  if(file.version>archiveVersion)return {problem:tr('newArchive')}
   const ids=new Set(tracks.map(t=>t.id)),music=new Set(tracks.map(musicOf)),rows=[]
   let known=0,broken=0,newer=0
   for(const t of file.tracks){
     const problem=trackProblem(t)
     if(problem){
-      if(/новой версии/.test(problem))newer++
+      if(t?.events&&unknownVoice(t))newer++
       else broken++
       continue
     }
@@ -225,11 +225,11 @@ function readArchive(text,{tracks,ear,ratings}){
     if(!/^\d$/.test(id)||size(counts)<=size(merged[id]))continue
     merged[id]={liked:0,...counts};takesRatings++
   }
-  const report=[rows.length?'Добавлено: '+rows.length:'Новых записей нет']
-  if(known)report.push('Уже были здесь: '+known)
-  if(broken)report.push('Повреждены: '+broken)
-  if(newer)report.push('Из более новой версии: '+newer)
-  if(takesEar)report.push('Восстановлен «Подбор на слух»')
-  if(takesRatings)report.push('Восстановлены оценки практик')
-  return {rows,ear:takesEar?file.ear:ear,ratings:merged,takesEar,takesRatings,report:report.join('. ')}
+  const report=[rows.length?tr('added',rows.length):tr('noNew')]
+  if(known)report.push(tr('known',known))
+  if(broken)report.push(tr('broken',broken))
+  if(newer)report.push(tr('newer',newer))
+  if(takesEar)report.push(tr('restoredEar'))
+  if(takesRatings)report.push(tr('restoredRatings'))
+  return {rows,ear:takesEar?file.ear:ear,ratings:merged,takesEar,takesRatings,report:report.join(lang==='ja'||lang==='zh'?'。':'. ')}
 }

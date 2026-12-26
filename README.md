@@ -1,86 +1,82 @@
-# Поющие чаши
+# Singing Bowls
 
-Интерактивный музыкальный инструмент для браузера. На деревянной веранде с видом на Гималаи стоит чаша на шерстяном коврике. Ударьте по краю или проведите по ободу. Отражения на воде дрожат в такт звуку.
+[Русская версия](README.ru.md)
 
-[Пример звучания, 17 секунд · WAV](dist/gestures.wav). Сначала три удара с разным замахом, затем два быстрых удара на фоне затухающего звука и пение по ободу. Пример записан прежним, первым голосом.
+A browser instrument for one, two or three singing bowls. Strike the rim, draw a circle to sustain a note, then lay a hand on the bowl to quiet it. The reflections on the water move with the sound.
 
-[Вечер на веранде · 22 секунды, без звука](docs/glance.mp4). Взгляд проходит от [ступы](docs/stupa.webp) через озеро к [окнам монастыря](docs/monastery.webp) и возвращается к чаше.
+**[Download the standalone instrument](dist/singing-bowls.html)** using GitHub’s **Download raw file** button. Open the saved HTML file in a modern browser. If you have the repository, you can also open [index.html](index.html) directly. Both work offline, including over `file://`. There is no installation, account, microphone or permission prompt.
 
-![Чаша на берегу озера Фева](docs/himalaya.webp)
+![A bronze singing bowl on a wooden terrace overlooking Phewa Lake](docs/himalaya.webp)
 
-Откройте [index.html](index.html) в браузере. Для переноса на другое устройство достаточно одного файла [dist/singing-bowls.html](dist/singing-bowls.html). Инструмент работает без сервера, подключения к сети и микрофона.
+[Hear a 17-second example with the original v1 voice](dist/gestures.wav) · [Watch a silent 22-second tour](docs/glance.mp4) · [See the phone view](docs/himalaya-mobile.webp)
 
-Для просмотра на localhost выполните `python3 preview.py` в папке проекта. Скрипт запустит локальный сервер для папки `dist`, проверит ответ и откроет инструмент в браузере. По умолчанию используется порт 5297. Оставьте терминал открытым до конца игры. Для остановки нажмите Ctrl+C.
+## Try it
 
-## Попробуйте
+1. Tap near the rim. Listen to the note fade. Strike again while the first note is still ringing.
+2. Hold the rim for half a second, then let go. For a wider swing, pull the mallet outwards and bring it back. You can also take hold of the wooden handle.
+3. Draw small circles around the centre. The mallet follows the rim. After the first click, try scrolling over the bowl with a trackpad or mouse wheel.
+4. Open **Water**, empty the bowl and play again. Refill it and compare the overtones. Switch between suede, wood and felt under **Mallet**.
+5. Choose **Bowls → Three → Horizon**. The frequencies are 144, 216 and 288 Hz. Set the viewing angle to **Overhead** to see three engraved designs on the bottoms of the bowls, a lotus, an endless knot, and a crescent with stars.
 
-1. Нажмите на край чаши. Отведите курсор наружу и быстро верните к краю. После первого клика для этого достаточно движения трекпада или мыши. Для пения прокручивайте двумя пальцами над чашей или рисуйте небольшие круги вокруг её центра.
-2. Откройте каплю и нажмите «Без воды». Снова сыграйте, затем нажмите «Наполнить». Ползунок задаёт уровень для всех чаш.
-3. Выберите замшу, дерево или войлок кнопкой с пестиком. Сравните удар и непрерывное пение.
-4. Откройте «Пространство» кнопкой с горами. Там можно выбрать [озеро Фева днём](docs/day.webp), [рассвет у Аннапурны](docs/annapurna.webp) или [закат над озером](docs/sunset.webp). Время суток меняет пейзаж, отражения на воде и освещение самой чаши. Если выбрать «Темнота», пейзаж скрывается.
-5. В режиме «Авто» учитываются местные часы устройства. Рассвет начинается около 5 утра, день в 8, закат в 17, сумерки в 19 и ночь в 20 часов. Свет переходит из одного в другое плавно, час или полтора. Выбор вручную занимает чуть больше секунды. Геолокация и сеть не нужны. Выбор можно закрепить вручную, он сохранится в этом браузере.
-6. В 3D потяните пейзаж вправо, чтобы увидеть [ступу слева](docs/terrace.webp), или влево, чтобы посмотреть на [монастырь справа](docs/valley.webp). Потяните вниз, чтобы [поднять взгляд к флажкам](docs/high.webp). С зажатой Shift можно начать движение прямо над чашей. На трекпаде начните горизонтальную прокрутку двумя пальцами над фоном, чтобы повернуться. Вертикальная прокрутка над фоном меняет масштаб. На сенсорном экране для этого разведите или сведите два пальца на пейзаже. С клавиатуры взгляд поворачивают стрелки, масштаб меняют + и −.
-7. Нажмите на горы с числом градусов. «Угол обзора» плавно поднимает взгляд от 16° до 86°, удерживая чаши в кадре. Быстрые положения — «Сидя» (30°), «Выше» (50°) и «Сверху» (86°). Выбор угла возвращает обычный масштаб. «Оглядеться» позволяет отвести взгляд от чаш. Кнопка с чашей в рамке или Home возвращает взгляд к инструменту. Браузер запоминает угол.
-8. Оставьте чашу в покое и посмотрите, как рябь меняет отражения, а ветер шевелит листья и флажки. В «Пространстве» можно отключить «Ветер и волны». Вода в чаше по-прежнему реагирует на звук.
+Headphones help with the lowest notes. To stop all the bowls, press **Silence** or the space bar.
 
-На узком экране режимы открываются через меню справа вверху. До первого касания чаши нижние значки подписаны, потом остаются одни значки. [Так выглядит сцена на телефоне](docs/himalaya-mobile.webp).
+## Ways to play
 
-## Управление
+| Mode | What happens |
+| --- | --- |
+| **Play** | Tune the bowls yourself or pick one of ten harmonies. Tap the note under a bowl to try a pitch, enter a frequency from 60 to 1100 Hz or start sustained singing. The ≈ sign marks a pitch between notes. |
+| **Together** | Play a phrase and wait two seconds. The bowls answer a little more slowly. Join in at any time. Press ∞ to let them develop your last three phrases. |
+| **Listen** | Choose one of six sessions, try a 30-second preview or set a duration. The bowls play on their own. You can pause and resume with the space bar. |
+| **Presence** | In Play, open Menu → Presence. For ten minutes you choose when to strike. The light fades with the sound and returns with the next stroke. |
 
-- Откройте «Чаши». Для дуэта выберите «Две» → «Квинта» (144 и 216 Гц), для трио — «Три» → «Горизонт» (144, 216 и 288 Гц). Можно выбрать «Свои частоты» и настроить ноты на экране игры. Если закрыть окно до выбора созвучия, текущие чаши останутся как были. Чаши сохраняют выбранный строй до следующей настройки или перезагрузки страницы.
-- Пока открыта панель или окно, указатель управляет только интерфейсом. Чтобы закрыть его, нажмите ×, Escape или коснитесь фона. Это касание не ударит по чаше. После закрытия можно играть нажатием сразу. Для игры наведением отведите курсор от чаши и верните его спустя полсекунды.
-- Короткое нажатие даёт тихий удар. У обода звук ярче, в центре мягче. Для более сильного удара задержите нажатие у обода и отпустите. За полсекунды пестик успевает полностью замахнуться.
-- Можно взять пестик за деревянную ручку прямо на коврике или у чаши. Потяните ручку от чаши и отпустите. Чтобы сыграть несколько ударов подряд, держите ручку и двигайте её к ободу и обратно.
-- Для замаха зажмите край и потяните наружу. Отпустите или верните пестик к чаше. Сила удара зависит от дальности замаха и скорости возврата. Пестик останавливается у первого края, даже если курсор пересёк всю чашу. Для следующего удара снова отведите его от этого края. Попробуйте нанести тихий удар, пока ещё звучит предыдущий.
-- Прокрутка над чашей ведёт пестик вдоль обода. Делайте короткие движения двумя пальцами по трекпаду или вращайте колесо мыши. Следующее движение продолжит предыдущее с места остановки. Направление можно менять.
-- Для пения без начального удара начните вести по кругу сразу после нажатия. После первого клика можно водить мышью без нажатой кнопки. Для широкого круга поверх соседних чаш держите кнопку нажатой с начала движения. На сенсорном экране можно водить по разным чашам одновременно.
-- В разделе «Чаши» выберите одну, две или три чаши. Нажмите на ноту под чашей и выберите «Включить пение». Можно включить и остановить пение значком волны рядом с нотой. При смене количества чаш звучание останавливается.
-- Нажмите на ноту, чтобы сдвинуть её на полтона или октаву, выбрать одну из 49 нот от До₂ до До₆ или ввести частоту от 60 до 1100 Гц. Нажмите «Послушать» для пробы, «Выбрать» для подтверждения.
-- Чтобы приглушить одну чашу, положите на неё ладонь: нажмите в центре и держите. Верхние обертоны уходят первыми, основной тон следом. Отпустите раньше, и чаша продолжит звучать тише и темнее. Примерно через полторы секунды она замолкает. Чтобы остановить все голоса, нажмите «Тишина» или пробел. В «Слушать» и «Присутствии» пробел ставит практику на паузу и продолжает её.
-- Клавиши 1–3 соответствуют чашам. С Shift удар тихий. Удержание продлевает звук. Можно выбрать чашу клавишей Tab и ударить по ней клавишей Enter, тихо — Shift + Enter. У выбранной чаши подчёркнута нота.
+On a narrow screen the mode buttons move into **Menu**. **Tune by ear** lets you compare five pairs of sounds and keep the settings you prefer. [Resonance](dist/echo.html) is a separate listening experiment with an echo and two variations on the same phrase.
 
-## Режимы
+### Hands, keys and viewpoint
 
-- **Играть** открывает инструмент. В разделе «Чаши» десять созвучий с пояснениями. Выбор созвучия и настройка частоты проходят без автоматических ударов. Для пробы звука нажмите «Послушать» в окне настройки ноты. Кнопка «Сохранить чаши» запоминает количество, частоты, включённое пение, пестик, окружение, время суток и воду. Выбрать и переименовать сочетание можно в меню → «Сохранённое».
-- **Вместе** отвечает на короткую фразу. Выберите две или три чаши и сыграйте несколько нот. Оставьте паузу в две секунды. На тихую фразу чаши отвечают тихо, на пение отвечают пением. Если нажать ∞ «Непрерывно» рядом с кнопкой «Тишина», чаши будут развивать три ваши последние фразы, пока вы не остановите его кнопкой «Тишина» или не вступите снова. Если до входа была одна чаша, при выходе вернётся её частота. Созвучие, выбранное или перестроенное в этом режиме, останется.
-- **Слушать** предлагает шесть автоматических практик. Под каждой чашей указаны ближайшая нота и текущая частота. Символ ≈ указывает на приближённое название ноты. В «Созерцании» подпись второй чаши меняется вместе с её высотой. Можно оставить авторскую длительность, задать таймер или прослушать короткую версию. Во время практики можно оглядываться по сторонам. Практика заканчивается, когда затихнет последняя чаша. После окончания можно отметить свои ощущения. «Перед сном» постепенно затемняет экран и заканчивается в темноте без вопросов. Вопрос появится после первого нажатия или в «Слушать» при следующем визите.
-- **Присутствие** открывается в «Играть» через меню. В течение десяти минут вы сами решаете, когда ударить по одной из выбранных чаш. Экран темнеет вместе с затуханием звука и гаснет, когда чаши смолкают. Удар и движение мыши возвращают свет. Если в системе включено уменьшение движения, экран темнеет один раз.
-- **Подбор на слух** меняет параметры в этом браузере после пяти сравнений. Подробности и источник данных о чашах в [MUSIC.md](MUSIC.md).
+- Hold the centre of a sounding bowl for up to a second and a half to damp it. Release early to leave some resonance.
+- Press **1–3** to strike, hold **Shift** for a soft stroke or hold a number key to make a bowl sing. With a keyboard you can also focus a bowl with **Tab** and strike with **Enter**.
+- The first view is seated at **21°** above the rim plane. The mountain button opens **Setting**. The viewing angle runs from 16° to 86° in half-degree steps. Changing it centres the bowls and resets zoom. Earlier saved angles, including 20° and 30°, are preserved.
+- Drag the background in 3D to look around. Hold **Shift** to start a drag over a bowl. Use the arrow keys to turn, pinch or scroll over the background to zoom, or use **+** and **−**. **Home** returns to the instrument.
+- Choose [Phewa Lake](docs/day.webp), [Annapurna](docs/annapurna.webp) or darkness. Automatic lighting follows the device clock without using your location.
 
-## Запись и перенос
+## Languages
 
-В «Играть» или «Вместе» нажмите ◉ рядом с громкостью перед первым ударом. Непрерывное пение уже включённых чаш войдёт в запись. Затухающие удары, сделанные до нажатия кнопки, не сохраняются. Для завершения нажмите «Стоп». Во время записи можно менять высоту каждой чаши. Число чаш выбирается до начала. Сохраняются ноты, движения с шагом от 64 мс, глушение и ответы. У каждого нового звукового события есть угол пестика, уровень воды, материал и окружение. В записи отмечен голос, которым она сделана. Старые записи, в том числе без положения пестика, звучат прежним голосом. Изменения громкости, отдельный шум струи и пробы в окне настройки в запись не входят. Максимум 3 минуты, 600 ударов или 10 999 событий. На любом из этих пределов запись сохраняется сама, а чаша продолжает звучать. В конце записи остаётся время на полное затухание, для самых низких нот до 26 секунд.
+English · Русский · Español · Deutsch · Français · Português · 日本語 · 中文 · Ελληνικά
 
-В «Слушать» и «Присутствии» значок закладки вверху сохраняет то, что уже прозвучало с начала практики. Можно также сохранить запись в конце. Первые 30 минут, до 35 999 событий или 2 000 ударов, хранятся во вкладке до конца практики. В хранилище браузера запись попадает только по нажатию кнопки. Паузы плеера пропускаются, для последнего звука оставлено время на затухание.
+Choose **Menu → Language** in the instrument or **? → Language** in Resonance. Switching languages leaves the performance running. Both pages check `?lang=` first, then your explicit choice in `bowls2.lang`, then the browser’s preferred languages. Regional tags such as `pt-BR`, `zh-TW` and `es-MX` use their base language. English is the fallback. For example, open `singing-bowls.html?lang=fr` for French.
 
-«Сохранённое» → «Поделиться» сохраняет на устройство звуковой файл WAV (стерео, 32 кГц, 16 бит) или автономную HTML-открытку. WAV собирается блоками по 30 секунд, поэтому память страницы не растёт с длиной записи. В открытке нарисованы чаши пьесы, вид сверху. Они светлеют, и вода в них идёт рябью вместе с биениями звука. Если в системе включено уменьшение движения, рисунок неподвижен.
+Note names, octave marks, decimal separators and recording times follow the selected language. German uses H for B natural. Russian, Spanish, French, Portuguese and Greek use solfège. Saved names stay as written. A postcard keeps the language used when it was exported.
 
-При открытии сайта по HTTP или HTTPS запись можно передать ссылкой с данными во фрагменте адреса. Данные сжаты, до предела в 8000 знаков помещается, например, практика на несколько минут. Старые ссылки открываются по-прежнему. Ссылка требует доступа к тому же сайту. Для локального файла передавайте открытку или WAV.
+## Record, keep and share
 
-Один профиль на браузер и адрес страницы. Записи и чаши лежат в IndexedDB, настройки в localStorage. Если IndexedDB недоступна, записи тоже остаются в localStorage. Записи прежних версий переносятся сами, исходный список не удаляется. Можно открыть инструмент в двух вкладках: каждая добавляет свои записи и видит чужие.
+Press **Record** before playing and the square to finish. Play and Together capture up to three minutes, 600 strikes or 10,999 events, whichever comes first. In Listen and Presence the bookmark saves up to the first 30 minutes. Recordings store the gestures and the sound settings at each event. Volume changes, tuning previews and the sound of pouring are omitted.
 
-При переносе HTML в другое место, в приватном режиме или при очистке хранилища записи могут стать недоступны. «Сохранённое» → «Экспорт архива» складывает в один файл все записи и чаши, «Подбор на слух» и оценки практик. «Импорт архива» добавляет из файла то, чего здесь ещё нет. Настройка на слух, уже сделанная в этом браузере, остаётся.
+- **Menu → Saved** holds recordings and bowl sets in this browser. IndexedDB stores individual entries, with localStorage as a fallback. Old recordings without a model identifier still play with the original voice.
+- **Export archive** backs up recordings, sets, sound preferences and session ratings in a JSON file. **Import archive** merges the contents. Export before moving the HTML file, clearing browser data or leaving a private session.
+- **Share** creates a small standalone HTML postcard with a player or a stereo WAV file (32 kHz, 16 bit). On HTTP or HTTPS, short recordings can also travel in the URL fragment. A link needs access to the same site. A postcard works by itself.
 
-В фоновой вкладке практика, воспроизведение и включённое пение продолжаются: устройство получает звук заранее, до 75 секунд вперёд. При заблокированном экране и во время звонка система может остановить звук. После звонка практика продолжится с того же места. На iPhone это не проверялось.
+## How it works
 
-## Устройство
+Web Audio synthesizes the sound in the browser. Each strike has its own decay. The first five pairs of resonance frequencies for each bowl come from published measurements. The higher pairs of the second voice are extrapolated. Levels, damping, the response to water and the feel of the mallet are design choices. Session descriptions express musical intentions. They make no claims about health effects.
 
-- В `scene.js` заданы профили чаши и пестика, проекция камеры и отрисовка через WebGL 2. Геометрия и матрицы используют [Three.js](vendor/three.LICENSE). Положение пальца пересчитывается в плоскость обода с учётом перспективы.
-- При тихом ударе от кромки бегут волны с частотой стенки. При более сильном у пучностей появляется стоячая рябь Фарадея на половине частоты. Попробуйте один тон по очереди войлоком, замшей и деревом. На дереве особенно заметны короткие волны в начале удара. У низких тонов волны проникают глубже к лотосу. При пении четыре веера следуют за рукой с задержкой.
-- `water.js` рассчитывает отдачу на подушке, свободные волны в круглом сосуде, налив, всплески и огибающие двух семейств быстрой ряби. В `materials.js` криволинейные волны меняют отражения, преломление лотоса и дневную каустику. Быстрые колебания усредняются за период. До центра доходит огибающая волны, а видимое движение дают также биения и медленные волны. Капли отрываются от самых сильных гребней группами и при каждом отскоке оставляют рябь. Для различимости на экране длины быстрых волн увеличены втрое. [Физические основания и выбранные параметры](art.md#вода) приведены отдельно.
-- При первом запуске взгляд направлен на чашу под углом 21° к плоскости обода. Прежняя настройка высоты посадки сохраняется, в том числе 20° и 30°. Горизонтальное поле зрения на широких экранах при обычном масштабе составляет около 70°. На очень широком экране верхушки гор могут уйти за край. Дальний пейзаж состоит из нескольких слоёв с ровным горизонтом при любом повороте головы. Ближние ветки, флажки и птицы построены в 3D.
-- `terrace.js` управляет камерой и качеством. Если частота кадров надолго падает ниже 24 в секунду или сама отрисовка занимает почти весь кадр, разрешение автоматически уменьшается. Экран с частотой 30 Гц в режиме экономии энергии перегрузкой не считается. Кадры обновляются, пока чаша не затихнет. WebGL сохраняет в текстурах настил и неподвижную даль, а облака, туман и озеро обновляет отдельно. На плотных экранах кадр занимает до 4,5 мегапикселя. В паузах между ударами частота обновления пейзажа снижается. В скрытой вкладке движение ветра и волн останавливается. Если в системе включено уменьшение движения, при открытии страницы пейзаж неподвижен.
-- Если браузер отобрал контекст WebGL, например после сна, звук продолжается, а сцена собирается заново, как только контекст вернётся. Если WebGL 2 недоступен, контекст не вернулся за четыре секунды или теряется чаще трёх раз в минуту, Canvas 2D использует подготовленные ракурсы тех же моделей с анимацией воды в чаше и пестика. Угол и масштаб меняются плавно. Вода показана упрощённо, пейзаж неподвижен. Для игры нужен Web Audio API.
-- В `mallet.js` сглаживаются угловые движения пестика, рассчитываются подъём, инерция и отдача, а в режиме нескольких чаш выбирается ведущая чаша для одного общего физического пестика (`leadingHand`). Для удара учитывается исходное движение руки, включая точки между кадрами. В `scene.js` положение рабочей части и ручки при перелёте и захвате ограничено профилем всех чаш и поверхностью воды. `bowl.js` связывает жесты, звук и кадры каждой чаши, этот файл общий с «Послезвучием». `pointer.js` принимает мышь, касания, прокрутку и клавиатуру, `gesture.js` распознаёт движение пестика по металлу.
-- `modes.js` описывает звук чаши числами: частоты, силу, фазу и затухание каждого голоса. По этому описанию `sound.js` создаёт звук, а вода и блики движутся с теми же биениями. `ahead.js` заранее планирует всё, что звучит без руки: практики, ответы, записи и непрерывное пение. Пестик начинает подъём за 0,6 секунды до касания, звук передаётся устройству за 0,4 секунды. Поэтому занятая страница не сбивает ритм. `scores.js` задаёт практики и ответы, `tape.js` отвечает за перенос записей, `store.js` за их хранение и архив. У инструмента два голоса, живую игру и новые записи определяет строка `defaultModel` в `modes.js`. Прежний голос заморожен для старых записей. Описание звука в [MUSIC.md](MUSIC.md), происхождение изображений в [art.md](art.md).
+WebGL 2 renders the terrace, bowls and water. Slow waves and the faster ripples near the rim are modelled separately. The shortest wavelengths are enlarged threefold for visibility. If WebGL 2 is unavailable, a Canvas 2D view uses prepared images with simpler water and a stationary landscape. Web Audio is required for sound. Background playback depends on the browser and operating system. Lock-screen behaviour on iPhone has not been verified.
 
-## Сборка и проверка
+See [the sound model](MUSIC.md) and [the rendering notes](art.md) in Russian. The [blind voice comparison](checks/compare-v1-v2.html) runs locally.
 
-В корне проекта выполните нужные команды. Сборщику достаточно стандартной библиотеки Python 3.
+## Build and test
+
+The checked-in pages are ready to use. To rebuild them, run these commands from the repository root with Python 3. The build uses the standard library and the assets already in the repository.
 
 ```sh
 python3 build.py
 python3 lab/build.py
+```
+
+The first command updates `assets/palette.js` and `dist/singing-bowls.html`. The second builds `dist/echo.html` from the shared scene and the lab controls. For an optional local preview, `python3 preview.py` serves `dist/` on port 5297.
+
+The tests use Node.js 22 or newer. The final command also needs Chromium and the `timeout` utility. It runs headless with audio muted. No package installation is required.
+
+```sh
 node checks/score.test.cjs
 node checks/scene.test.cjs
 node checks/handle.test.cjs
@@ -91,23 +87,25 @@ node checks/slice2.test.cjs
 node checks/slice3.test.cjs
 node checks/slice4.test.cjs
 node checks/cymatics.test.cjs
+node checks/i18n.test.cjs
 timeout 240 node checks/browser.test.cjs
 ```
 
-Первая команда обновляет `assets/palette.js` и автономный инструмент, вторая собирает отдельный эксперимент [«Послезвучие»](dist/echo.html). Тесты проверяют партитуры, ответы, распознавание движений, проекцию, геометрию и формат записей. `v1-audio` следит, чтобы старые записи звучали как прежде. `slice0` проверяет на условных часах затухание, паузы, окончание практик и пределы записи. `slice1` сверяет модель чаши, ритм при занятой и скрытой странице, касание пестика и звук, вступление игрока в «Вместе». `slice2` проверяет второй голос: биения по ободу, пестики, воду, ладонь, акустику места, ответы в «Вместе», свет в «Присутствии» и отказ от записей с неизвестным голосом. `slice3` проверяет воду под ударом и под пестиком, полёт капель, свет каждые десять секунд суток, переходы света и порядок сборки сцены. `slice4` проверяет ссылки, экспорт блоками, хранение без IndexedDB, две вкладки, архив, рисунок открытки и то, что в стилях нет повторов. `cymatics` проверяет законы дисперсии и вязкого затухания `water.js`, независимость от частоты экрана, гладкий центр полярной сетки, долю раскачки чаши, задержку волны от стенки, порог Фарадея, различия пестиков, поворот рисунка при смене места удара, сохранение света в каустике, зеркальный покой и скорость расчёта. Отдельно проверяются неподвижность быстрой фазы, приход ряби в центр, разброс вылетов и отскоки. Для `browser` нужны Node.js 22 и Chromium. Он открывает обе сборки, играет настоящей мышью, касанием двух пальцев и клавиатурой, слушает живой звук при блокировке страницы на 250 мс, отбирает и возвращает контекст WebGL, сохраняет записи из двух вкладок, открывает ссылки и открытки, измеряет контраст подписей на небе и запускает [checks/audio.html](checks/audio.html). Браузерный тест также проверяет изоляцию окон от сцены, закрытие на фоне, возврат к игре, сохранение угла и попадания в обод во всём диапазоне посадки. Страницу проверки звука можно открыть и вручную. Она сравнивает звук с моделью из `modes.js`, проверяет начало экспорта, разницу громкости ударов, послезвучие, плавность начала пения, шум, глушение, стерео и экспорт. Стыки блоков WAV сравниваются с цельным рендером, лента на 30 минут собирается целиком. Вся проверка в браузере занимает около четырёх минут.
+The suite checks gesture recognition, camera projection, water physics, audio scheduling, the frozen v1 call log, storage, sharing and all nine locales. [The audio test](checks/audio.html) also compares the analytical model to the rendered sound and checks the seams of blockwise WAV exports.
 
-Страница [checks/compare-v1-v2.html](checks/compare-v1-v2.html) сравнивает два голоса вслепую. В пяти коротких сценах буквы А и Б розданы случайно, громкость выровнена. После прослушивания нажмите «Показать, кто есть кто». Откройте её прямо из папки проекта, сервер не нужен. В сборку она не входит.
-
-Компактная сборка геометрии уже лежит в `vendor/geometry.js`. Для её обновления использованы `three@0.183.0` и `esbuild@0.25.12`.
-
-```sh
-esbuild vendor/geometry.mjs --format=iife --global-name=THREE --bundle --minify --outfile=vendor/geometry.js
-```
-
-Заголовки набраны подмножеством Noto Serif: русский и латинский алфавит, цифры и знаки, 10 КБ. Лицензия [OFL 1.1](vendor/noto-serif.LICENSE). Для пересборки нужны полный шрифт и `woff2_compress`.
+The heading font is a 23,280-byte subset of Noto Serif. Regenerating it requires the original font and `woff2_compress`. Japanese and Chinese use local system fonts. The compact Three.js geometry bundle is already in `vendor/`.
 
 ```sh
 python3 vendor/noto-serif.py /usr/share/fonts/noto/NotoSerif-Regular.ttf
 ```
 
-Изображения встроены в сборку как data-URI, около 9 МБ. Ленивая распаковка проверена 2026-12-23 в Chromium: без замедления она выигрывает до 10 мс, при процессоре, замедленном вчетверо, 20–60 мс из 730 до готовности страницы. Это не стоит второго пути загрузки, поэтому сборка осталась прежней.
+The standalone pages keep their images inline. In a Chromium measurement on 2026-12-23, lazy decoding saved 20–60 ms of a 730 ms start with fourfold CPU throttling. Both editions keep a single loading path.
+
+## License
+
+Copyright © 2026 Anastasiia Chestnykh. This is a **source-available, noncommercial** project. Two licenses cover different parts of the repository.
+
+- **Original source code** is under the [PolyForm Noncommercial License 1.0.0](LICENSE). See its permitted purposes and distribution requirements.
+- **Visual assets, panoramas and media** in `assets/` and `docs/` are under [CC BY-NC-SA 4.0 International](LICENSE-ASSETS). Give credit, link the license, identify changes and share adaptations under the applicable ShareAlike terms. Use is noncommercial.
+
+Commercial use of the project requires separate permission from the rights holder. The bundled third-party components keep their own licenses. Three.js geometry is under [MIT](vendor/three.LICENSE) and Noto Serif under [SIL Open Font License 1.1](vendor/noto-serif.LICENSE).

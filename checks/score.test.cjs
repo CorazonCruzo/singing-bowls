@@ -4,6 +4,7 @@ const vm=require('node:vm')
 const path=require('node:path')
 const assert=require('node:assert/strict')
 const {pieces,score,reply,shifted,chords}=vm.runInNewContext(
+  fs.readFileSync(path.join(__dirname,'..','i18n.js'),'utf8')+';\n'+
   fs.readFileSync(path.join(__dirname,'..','scores.js'),'utf8')+
   '\n;({pieces,score,reply,shifted,chords})')
 for(const setting of [-1,0,1]){

@@ -4,12 +4,12 @@
 // an old tape for the first voice, which knows no palm.
 const voiceOf=tape=>tape.model??1
 // Why a tape cannot be played, in words for the player.
+function unknownVoice(t){return t&&t.model!==undefined&&![1,2].includes(t.model)}
 function tapeProblem(t){
-  if(t&&t.model!==undefined&&![1,2].includes(t.model))
-    return 'Запись сделана в более новой версии. Обновите «Поющие чаши», чтобы её услышать'
-  return validEvents(t)?'':'Запись повреждена'
+  if(unknownVoice(t))return tr('newTape')
+  return validEvents(t)?'':tr('badTape')
 }
-const validTape=t=>!tapeProblem(t)
+const validTape=t=>!unknownVoice(t)&&validEvents(t)
 function validEvents(t){
   if(!t||!Array.isArray(t.notes)||![1,2,3].includes(t.notes.length)||
      !t.notes.every(f=>Number.isFinite(f)&&f>=60&&f<=1100)||
@@ -402,9 +402,9 @@ function playCard(tape){
     show=null;btn.textContent=label;time.textContent=whole;draw()
   }
   btn.onclick=async()=>{
-    if(show){stop('Слушать');return}
+    if(show){stop(tr('listen'));return}
     let mine
-    btn.textContent='Готовлю…'
+    btn.textContent=tr('preparing')
     try{
       ctx??=new AudioContext();ctx.resume()
       const out=ctx.createGain()
@@ -429,11 +429,11 @@ function playCard(tape){
         before=fade
         source.start(start);mine.sources=[...mine.sources.slice(-1),source]
         if(at+count<tape.ms*rate/1000)source.onended=()=>fade.disconnect()
-        else source.onended=()=>{if(show===mine)stop('Ещё раз')}
-        btn.textContent='Тишина'
+        else source.onended=()=>{if(show===mine)stop(tr('again'))}
+        btn.textContent=tr('hush')
         while(show===mine&&start+count/rate-ctx.currentTime>22)await new Promise(r=>setTimeout(r,500))
       }
-    }catch{if(show===mine||!mine)stop('Повторить')}
+    }catch{if(show===mine||!mine)stop(tr('retry'))}
   }
   slider.oninput=()=>gain?.gain.setTargetAtTime(slider.value/100,ctx.currentTime,.02)
   time.textContent=whole
@@ -446,15 +446,18 @@ function postcard(tape){
   if(problem)throw Error(problem)
   const title=String(tape.name).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   const data=JSON.stringify(tape).replaceAll('<','\\u003c'),n=tape.notes.length
-  const js='const '+Object.entries({spectra,colors,richer,waterShift,mallets,palming,shapes,lag,usualAngle,timing,hush60,hair,wettest,airs,studioTime}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
+  const words=Object.fromEntries(['app','listen','preparing','hush','again','retry','volume','newTape','badTape']
+    .map(key=>[key,tr(key)]))
+  const js='const tr=key=>words[key],'+Object.entries({words,spectra,colors,richer,waterShift,mallets,palming,shapes,lag,usualAngle,timing,hush60,hair,wettest,airs,studioTime}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
     [doublet,ladderOf,richPartials,partials,ringTime,strikeOf,planHit,planBlow,planSong,planRub,planStroke,
-      current,envelope,damping,leanAt,Follower,BowlState,airOf,Room,Bronze,perform,tapeProblem,validEvents,
+      current,envelope,damping,leanAt,Follower,BowlState,airOf,Room,Bronze,perform,unknownVoice,tapeProblem,validEvents,
       seat,Curve,Sheet,Rehearsal,renderBlocks,drawBowls,playCard].join('\n')+
     '\nconst '+Object.entries({tuned,colorOf,dampingOf,ringOf,palmRate,voiceOf,turning}).map(([name,f])=>name+'='+f).join()
-  return new Blob([`<!doctype html><html lang="ru"><meta charset="utf-8">
+  return new Blob([`<!doctype html><html lang="${lang}"><meta charset="utf-8">
+<!-- Player code © 2026 Anastasia Chestnykh · https://polyformproject.org/licenses/noncommercial/1.0.0 -->
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{background:radial-gradient(ellipse at 50% 30%,#274565,#081326 75%) fixed;color:#ffdfaa;min-height:100vh;margin:0;display:grid;place-content:center;justify-items:center;text-align:center;font:17px Georgia,serif}h1{font-weight:400;overflow-wrap:anywhere;max-width:85vw;margin:.4em 0 0}canvas{display:block;width:min(${n>1?94:78}vw,${n*290}px,${n*56}vh);aspect-ratio:${n}}button{min-width:150px;min-height:48px;padding:0 26px;border-radius:24px;background:#ffde9a1c;border:1px solid #ffde9a88;color:#fff3da;font:18px Georgia,serif;cursor:pointer}button:focus-visible{outline:2px solid #ffdfaa;outline-offset:3px}input{margin:22px 0 8px;width:170px;accent-color:#ffdfaa}time{font-size:14px;font-variant-numeric:tabular-nums;color:#e8d3aecc}</style>
-Поющие чаши<h1>${title}</h1><canvas aria-hidden="true"></canvas><button>Слушать</button><input type="range" aria-label="Громкость" min="0" max="100" value="60"><time></time>
+${words.app}<h1>${title}</h1><canvas aria-hidden="true"></canvas><button>${words.listen}</button><input type="range" aria-label="${words.volume}" min="0" max="100" value="60"><time></time>
 <script>${js}
 playCard(${data})
 <\/script></html>`],{type:'text/html;charset=utf-8'})

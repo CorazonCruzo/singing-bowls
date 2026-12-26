@@ -185,7 +185,7 @@ async function openTab(browserWsUrl, url, width = 1280, height = 820) {
 // Slice 4 in the real browser: the shelf in IndexedDB and two tabs, links, the
 // archive, the words of the page against its buttons and its sky, the font.
 async function shelfAndWords(chrome, base) {
-  const tab = await openTab(chrome.wsUrl, `${base}/index.html`), { cdp } = tab, warnings = []
+  const tab = await openTab(chrome.wsUrl, `${base}/index.html?lang=ru`), { cdp } = tab, warnings = []
   const waiting = where => async (code, what) => {
     for (let i = 0; i < 200; i++) {
       if (await where.eval(`!!(${code})`)) return
@@ -288,11 +288,14 @@ async function shelfAndWords(chrome, base) {
       return {items:[...shown,units[0].btn.parentNode.querySelector('.tune')].map(e=>{const r=e.getBoundingClientRect();return {l:r.left,t:r.top,r:r.right,b:r.bottom,text:e.textContent}}),
         sizes:shown.map(b=>{const s=b.querySelector('span')??b,own=parseFloat(getComputedStyle(s).fontSize),before=getComputedStyle(s,':before');return s.offsetWidth&&s.offsetHeight?Math.max(own,before.content==='none'?0:parseFloat(before.fontSize)):0})}})()`)
     // The longest name of a note.
-    await cdp.eval('setNotes([187]);document.body.classList.remove("touched")')
-    const { items, sizes } = await row()
-    assert(sizes.length === 5 && sizes.every(s => s >= 12), 'every icon is named: ' + sizes)
-    items.forEach((a, i) => items.slice(i + 1).forEach(b => assert(!meet(a, b), `${w}: the names do not touch ` + JSON.stringify(items))))
-    assert(items.every(a => a.l >= 0 && a.r <= w && a.b <= h))
+    await cdp.eval('setNotes([207]);document.body.classList.remove("touched")')
+    for(const code of ['en','de','el','es','fr','pt','ja','zh','ru']){
+      await cdp.eval(`setLanguage('${code}')`)
+      const { items, sizes } = await row()
+      assert(sizes.length === 5 && sizes.every(s => s >= 12), 'every icon is named: ' + sizes)
+      items.forEach((a, i) => items.slice(i + 1).forEach(b => assert(!meet(a, b), `${code} ${w}: the names do not touch ` + JSON.stringify(items))))
+      assert(items.every(a => a.l >= 0 && a.r <= w && a.b <= h))
+    }
     await cdp.eval('document.body.classList.add("touched")')
     assert((await row()).sizes.every(s => s === 0), 'after the first gesture only icons stay')
   }
@@ -361,6 +364,8 @@ async function postcards(chrome, base) {
   try {
     const maker = await openTab(chrome.wsUrl, `${base}/checks/audio.html`)
     for (const model of [1, 2]) {
+      const ru = model === 1
+      await maker.cdp.eval(`setLanguage('${ru?'ru':'en'}')`)
       const tape = { name: 'Вечер <у озера>', notes: [144, 216], shape: { rich: 1, pulse: 1 }, ms: 7000, events: [[0, 0, 0, 144, .9, .9, .3, .4, 0, 1], [300, 1, 0, 216, .9, .8, 1.3, .4, 1, 1]], ...model === 2 ? { model } : {} }
       const file = path.join(folder, model + '.html')
       fs.writeFileSync(file, await maker.cdp.eval(`postcard(${JSON.stringify(tape)}).text()`))
@@ -372,6 +377,7 @@ async function postcards(chrome, base) {
         const loaded = new Promise(resolve => cdp.on('Page.loadEventFired', resolve))
         await cdp.send('Page.navigate', { url: 'file://' + file })
         await loaded
+        assert.equal(await cdp.eval('document.documentElement.lang'), ru?'ru':'en')
         await cdp.eval(`globalThis.halls=0
           for(const C of [AudioContext,OfflineAudioContext]){const f=BaseAudioContext.prototype.createConvolver;C.prototype.createConvolver=function(){halls++;return f.call(this)}}
           globalThis.heard=null
@@ -394,7 +400,7 @@ async function postcards(chrome, base) {
           assert.fail(`postcard v${model}, ${what}: ` + await cdp.eval('btn.textContent'))
         }
         await click()
-        await until('btn.textContent==="Тишина"', 'it plays')
+        await until(`btn.textContent==="${ru?'Тишина':'Silence'}"`, 'it plays')
         await until('/^0:01/.test(document.querySelector("time").textContent)', 'the time runs')
         const [first, second] = [await cdp.eval('globalThis.one=picture();apart(one,rest)'), (await sleep(300), await cdp.eval('apart(picture(),one)'))]
         if (calm) assert(first === 0 && second === 0, `a calm picture stays still: ${first} ${second}`)
@@ -404,12 +410,12 @@ async function postcards(chrome, base) {
         assert.equal(await cdp.eval('halls>0'), model === 2, 'the hall of the second voice')
         if (calm) {
           await click()
-          assert.equal(await cdp.eval('btn.textContent'), 'Слушать')
+          assert.equal(await cdp.eval('btn.textContent'), ru?'Слушать':'Listen')
         } else {
-          await until('btn.textContent==="Ещё раз"', 'it ends')
+          await until(`btn.textContent==="${ru?'Ещё раз':'Play again'}"`, 'it ends')
           assert(await cdp.eval('apart(picture(),rest)<3'), 'and the bowls come to rest')
           await click()
-          await until('btn.textContent==="Тишина"', 'once more')
+          await until(`btn.textContent==="${ru?'Тишина':'Silence'}"`, 'once more')
           said.push(`v${model} ${(fs.statSync(file).size / 1024).toFixed(0)} KB`)
         }
         assert.deepEqual(asked, [], 'nothing from the network')
@@ -422,6 +428,56 @@ async function postcards(chrome, base) {
     fs.rmSync(folder, { recursive: true, force: true })
   }
   console.log('OK postcards from a file: ' + said.join(', ') + ', pictures of the sound, reduced motion, end and repeat')
+}
+
+// Exercise the actual selector, including open dialogs and live audio.
+async function checkLanguages(cdp, study) {
+  const failures = await cdp.eval(`(()=>{
+    const study=${study}, errors=[], check=(ok,what)=>{if(!ok)errors.push(lang+' '+what)}
+    const picker=$('language'),url=location.href
+    check(picker.options.length===9,'options')
+    check(!!picker.closest(study?'#info':'#menu'),'selector placement')
+    if(study)$('a').click()
+    else{
+      setLanguage('ru')
+      chooseTuning();showTunings(3);$('bowls').close()
+      openTuner(units[0]);$('tuner').close()
+      choosePiece();panel.close()
+      startPiece(0)
+    }
+    const ctx=room.ctx,voice=units[0],state=study?fixed:practice
+    $(study?'help':'menuButton').click()
+    for(const code of ['ru','es','de','fr','pt','ja','zh','el','en']){
+      picker.value=code
+      picker.dispatchEvent(new Event('change',{bubbles:true}))
+      check(document.documentElement.lang===code&&lang===code,'lang')
+      check(document.title===tr(study?'lab':'app'),'title')
+      check(document.querySelector('h1').textContent===document.title,'heading')
+      check(localStorage.getItem('bowls2.lang')===code,'preference')
+      check(uiOpen()&&ctx===room.ctx&&voice===units[0]&&state===(study?fixed:practice),'audio and dialog')
+      check(voice.btn.ariaLabel.includes(tr('hz')),'pitch')
+      check([...document.querySelectorAll('.close')].every(b=>b.ariaLabel===tr('close')),'close')
+      if(code!=='ru'){
+        const words=[...document.querySelectorAll('body *:not(script,style,option[lang])')]
+          .flatMap(e=>[e.title,e.ariaLabel,...[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data)])
+        check(!/[а-яё]/i.test(words.join('')),'Russian text or attribute')
+      }
+      if(study)check($('hint').textContent===tr('nowPlaying',tr('ab')[0]),'study playback')
+      else{
+        check($('pickSession').textContent===tr('piece0')&&guide.textContent===tr('pieceInfo0'),'session')
+        check($('daytime').options[0].textContent.startsWith(tr('auto')+' · '),'auto')
+        check(document.querySelector('.marks span').textContent===tr('notes').split(' ')[0]+'₂','octaves')
+        check($('instructions').children.length===17&&$('instructions').firstChild.textContent===tr('help0'),'help')
+        check(document.querySelector('#mallets small').textContent===tr('velvet'),'mallets')
+      }
+    }
+    check(location.href===url,'URL')
+    $(study?'info':'menu').close()
+    if(study)hush()
+    else switchMode('play')
+    return errors
+  })()`)
+  assert.deepEqual(failures, [])
 }
 
 // The single files that build.py and lab/build.py make.
@@ -437,6 +493,7 @@ async function finished(chrome, base) {
     await sleep(300)
     const renderer = await tab.cdp.eval('document.body.dataset.renderer')
     assert.equal(renderer, 'webgl', `Expected webgl on ${url}, got ${renderer}`)
+    await checkLanguages(tab.cdp, false)
     assert.deepEqual(tab.errors, [], `${url} errors: ` + tab.errors.join('; '))
     console.log('OK single-file:', url.startsWith('file://') ? 'file://dist/singing-bowls.html' : 'http/dist/singing-bowls.html')
     await tab.close()
@@ -453,8 +510,9 @@ async function finished(chrome, base) {
     await sleep(300)
     const renderer = await tab.cdp.eval('document.body.dataset.renderer')
     assert.equal(renderer, 'webgl')
+    await checkLanguages(tab.cdp, true)
     assert.deepEqual(tab.errors, [], 'echo.html errors: ' + tab.errors.join('; '))
-    console.log('OK dist/echo.html')
+    console.log('OK dist/echo.html and live switching in 9 languages')
     await tab.close()
   }
 }
@@ -512,7 +570,7 @@ async function checkPanels(cdp, press) {
   await quiet()
   for(const id of ['menu','bowls','tuner','info','panel']){
     await cdp.eval(`$('${id}').showModal()`)
-    assert(await cdp.eval(`[...document.querySelectorAll('dialog[open] [aria-label="Закрыть"]')].some(b=>b.offsetWidth>=44&&b.offsetHeight>=44)`),id)
+    assert(await cdp.eval(`[...document.querySelectorAll('dialog[open] .close')].some(b=>b.offsetWidth>=44&&b.offsetHeight>=44)`),id)
     await event('mousePressed',32,460,true)
     assert(await cdp.eval('!uiOpen()'),'backdrop down '+id)
     await event('mouseMoved',37,460,true)

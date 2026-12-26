@@ -6,7 +6,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
 const files = ['vendor/geometry.js','water.js','scene.js','terrace.js','gesture.js','mallet.js','modes.js','sound.js',
-  'ahead.js','bowl.js','pointer.js','scores.js','tape.js','store.js','studio.js']
+  'i18n.js','ahead.js','bowl.js','pointer.js','scores.js','tape.js','store.js','studio.js']
 
 class Element {
   constructor(page) {
@@ -22,10 +22,17 @@ class Element {
   set textContent(s) { this.text = String(s); this.children = [] }
   get innerHTML() { return this.text }
   set innerHTML(s) { this.textContent = s }
+  get firstChild() {
+    const el = this
+    return {set data(s) { el.text=String(s) }}
+  }
   get firstElementChild() { return this.querySelector('first') }
   get lastChild() { return this.querySelector('last') }
   querySelector(name) { return this.parts[name] ??= new Element(this.page) }
-  querySelectorAll() { return [] }
+  querySelectorAll(selector) {
+    if (selector === '*') return this.children.flatMap(c => [c, ...c.querySelectorAll('*')])
+    return []
+  }
   detach(items) { for (const c of items) c.remove() }
   append(...items) {
     this.detach(items)
@@ -53,7 +60,7 @@ class Element {
   }
 }
 
-function instrument({storage = {}, hash = '', navigator = {}, reduced = false} = {}) {
+function instrument({storage = {}, hash = '', search = '', protocol = 'http:', navigator = {}, reduced = false} = {}) {
   let now = 1000, serial = 0
   const jobs = new Map()
   const later = (fn, ms = 0) => { jobs.set(++serial, {at:now + Math.max(1,ms), fn}); return serial }
@@ -109,9 +116,9 @@ function instrument({storage = {}, hash = '', navigator = {}, reduced = false} =
   }
   AudioContext.prototype.createPeriodicWave = () => ({})
   const window = {AudioContext, listeners:{}, addEventListener(type, fn) { this.listeners[type] = fn }}
-  const location = {hash, protocol:'http:', href:'http://localhost/'}
+  const location = {hash, search, protocol, href:protocol+'//localhost/'+search+hash}
   const context = vm.createContext({
-    document, window, location, console, AudioContext, performance:{now:() => now}, navigator,
+    document, window, location, URL, URLSearchParams, console, AudioContext, performance:{now:() => now}, navigator,
     matchMedia:() => ({matches:reduced, addEventListener() {}}),
     localStorage:{getItem:k => storage[k] ?? null, setItem(k, v) { storage[k] = v }},
     setTimeout:later, clearTimeout:id => jobs.delete(id), clearInterval:id => jobs.delete(id),
@@ -120,6 +127,7 @@ function instrument({storage = {}, hash = '', navigator = {}, reduced = false} =
   })
   for (const name of files) vm.runInContext(read(name), context, {filename:name})
   const run = code => vm.runInContext(code, context)
+  run('languageListeners.push(translateBowls,translateStudio)')
   function advance(ms) {
     const end = now + ms
     for (;;) {

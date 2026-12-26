@@ -431,7 +431,11 @@ for (const wait of [1650, 1850, 1995, 2300]) {
   s.window.MediaMetadata = class { constructor(o) { Object.assign(this, o) } }
   s.run('globalThis.MediaMetadata=window.MediaMetadata;startPiece(0)')
   const {mediaSession, audioSession} = navigator
+  assert.equal(mediaSession.metadata.title, 'Exhale')
+  assert.equal(mediaSession.metadata.artist, 'Singing Bowls')
+  s.run("setLanguage('ru')")
   assert.equal(mediaSession.metadata.title, 'Выдох')
+  assert.equal(mediaSession.metadata.artist, 'Поющие чаши')
   assert.equal(mediaSession.playbackState + audioSession.type, 'playingplayback')
   s.advance(3000)
   actions.pause()

@@ -121,7 +121,7 @@ function syncLighting(){
   const select=$('daytime')
   select.value=settings.daytime
   const local=localLight(new Date().getHours())
-  select.options[0].textContent='Авто · '+select.querySelector('[value="'+local+'"]').textContent.toLowerCase()
+  select.options[0].textContent=tr('auto')+' · '+(lang==='de'?tr(local):tr(local).toLocaleLowerCase(lang))
   if(document.body.dataset.light!==currentLight(settings.daytime)||terrace.late)layout()
 }
 $('daytime').onchange=e=>{
@@ -137,8 +137,9 @@ function markView(){
   pressed($('higherView'),angle===50)
   pressed($('above'),angle===overhead)
   $('seatHeight').value=angle
-  $('angleValue').value=$('angleHint').textContent=angle+'°'
-  $('placeButton').title='Пространство · Угол обзора '+angle+'°'
+  const degrees=angle.toLocaleString(lang)+'°'
+  $('angleValue').value=$('angleHint').textContent=degrees
+  $('placeButton').title=tr('place')+' · '+tr('view')+' '+degrees
   const home=Math.abs(settings.yaw)<.001 && Math.abs(settings.elevation-settings.seat)<.05
   $('recenter').hidden=Math.abs(settings.zoom-1)<.001 && home
   body.classList.toggle('looking',!home)
@@ -209,7 +210,7 @@ function setLevel(value,immediate=false){
   }
   $('level').value=Math.round(settings.amount*100)
   $('percent').textContent=$('level').value+' %'
-  $('waterButton').title='Вода · '+$('percent').textContent
+  $('waterButton').title=tr('water')+' · '+$('percent').textContent
   syncSound();wake()
 }
 function chooseTool(id){
@@ -266,9 +267,24 @@ for(const [j,b] of [...document.querySelector('.scenery').children].entries())
 for(const [j,b] of [...$('mallets').children].entries())
   b.onclick=()=>{chooseTool(j);rememberSpace();closeDrawer(true)}
 
+function translateControls(){
+  $('placeButton').querySelector('span').dataset.short=tr('angle')
+  $('waterButton').title=tr('water')+' · '+$('percent').textContent
+  document.querySelectorAll('.marks span').forEach((el,i)=>el.textContent=ladder[i*12].name)
+  if(editing){
+    tunerLabels(editing)
+    showPitch(input.valueAsNumber||values[editing.i])
+  }
+  syncLighting()
+  markView()
+}
+initLanguage()
+languageListeners.push(translateBowls,translateStudio,translateControls)
+translateBowls()
+translateStudio()
 recallSpace({...settings,...load('room',{})})
-markView()
+translateControls()
 terrace.init().catch(err=>{
   console.error(err)
-  notice('Не удалось открыть сцену. Перезагрузите страницу.')
+  notice(()=>tr('noScene'))
 })

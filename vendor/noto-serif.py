@@ -1,4 +1,4 @@
-"""Make the small serif of the headings: Russian, basic Latin, digits, marks.
+"""Make the small serif of the headings: Latin, Russian, modern Greek and marks.
 
     python3 vendor/noto-serif.py /usr/share/fonts/noto/NotoSerif-Regular.ttf
 
@@ -12,7 +12,8 @@ import sys
 import tempfile
 
 here = Path(__file__).resolve().parent
-chars = sorted({*map(ord, 'Ёё№«»„“”‘’–—…·×−°©'), 0xA0, *range(0x20, 0x7F), *range(0x410, 0x450)})
+wanted = {*range(0x20, 0x7F), *range(0xA0, 0x180), *range(0x384, 0x3CF),
+          *range(0x410, 0x450), *map(ord, 'Ёёẞ№„“”‘’–—…−₂₃₄₅₆')}
 
 
 class Reader:
@@ -148,7 +149,9 @@ def subset(font):
     old = tables_of(font)
     r = {name: Reader(data) for name, data in old.items()}
     char_map = glyphs_by_char(old['cmap'])
-    missing = [chr(c) for c in chars if c not in char_map]
+    # The modern Greek block has gaps. Never map an absent character to .notdef.
+    chars = sorted(c for c in wanted if char_map.get(c))
+    missing = [c for c in 'Ёё¡¿ŒœẞßΆέΐΰς' if ord(c) not in chars]
     if missing:
         raise SystemExit('The font has no ' + ' '.join(missing))
     long = r['head'].i16(50)
