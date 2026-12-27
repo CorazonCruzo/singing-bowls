@@ -439,6 +439,11 @@ dialog::backdrop{background:#010b105e;backdrop-filter:blur(4px)}
 .pick-daytime label:nth-child(5):before{background:linear-gradient(#283460,#90699a 61%,#f09861)}
 .pick-daytime label:nth-child(6):before{background:radial-gradient(circle at 39% 27%,#223456 22%,transparent 25%),radial-gradient(circle at 52% 36%,#fde5ab 23%,transparent 26%),linear-gradient(#112342,#39587c)}
 #menu hr{border:0;border-top:1px solid var(--line);margin:9px 12px}
+.colophon{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;color:var(--muted)}
+#info .colophon{border-top:1px solid var(--line);margin-top:20px;padding-top:10px}
+.colophon a{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 10px;border-radius:10px;color:var(--gold);text-decoration:none;transition:background-color .2s,color .2s}
+.colophon a:after{content:'↗';font-size:12px;opacity:.7}
+@media(hover:hover){.colophon a:hover{background-color:var(--hover);color:var(--ink)}}
 #notice{position:fixed;z-index:7;left:50%;transform:translateX(-50%);bottom:15%;background:#182022f5;box-shadow:0 6px 24px #0003;padding:12px 20px;border-radius:16px;text-align:center;pointer-events:none}
 h2{font:400 29px/1.1 var(--serif);letter-spacing:-.015em;margin:0}
 h3{font-weight:500;font-size:15px;margin:26px 0 10px;color:var(--muted)}
@@ -755,6 +760,8 @@ body[data-mode=sessions] #placeMenu{display:flex}
 <div class="language"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span data-i18n="language">Language</span><select id="language"></select></div>
 <button id="full" data-i18n="full"><svg><use href="#expand"/></svg>Full screen</button>
 <button id="help" data-i18n="help"><svg><use href="#question"/></svg>How to play</button>
+<hr>
+<div class="colophon"><a href="https://chestnykh.net/" target="_blank" rel="noopener">chestnykh.net</a><span aria-hidden="true">·</span><a href="https://github.com/CorazonCruzo/singing-bowls" target="_blank" rel="noopener">GitHub</a></div>
 </dialog>
 <dialog id="bowls" aria-labelledby="bowlsTitle">
 <div class="dialogTop"><h2 id="bowlsTitle" data-i18n="bowls">Bowls</h2><button class="close" data-label="close" aria-label="Close" id="closeBowls"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
@@ -765,6 +772,7 @@ body[data-mode=sessions] #placeMenu{display:flex}
 <dialog id="info"><form method="dialog"><button class="close" data-label="close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
 <h2 data-i18n="help">How to play</h2>
 <div id="instructions"></div>
+<div class="colophon"><a href="https://chestnykh.net/" target="_blank" rel="noopener">chestnykh.net</a><span aria-hidden="true">·</span><a href="https://github.com/CorazonCruzo/singing-bowls" target="_blank" rel="noopener">GitHub</a></div>
 </dialog>
 <dialog id="tuner" aria-labelledby="tunerTitle">
 <form id="tone">
