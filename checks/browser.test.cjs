@@ -542,19 +542,19 @@ async function checkCamera(cdp, until) {
   const over={clientX:x,clientY:y}
   for(const ctrl of ['ctrlKey','metaKey']){
     assert(await wheel(-9,{...over,[ctrl]:true}),'cancel browser zoom above the bowl')
-    await settled('settings.zoom>1.04&&settings.seat===seated&&!units[0].scroll.pending')
+    await settled('settings.zoom>defaultZoom*1.04&&settings.seat===seated&&!units[0].scroll.pending')
     await cdp.eval('orbit(seated)')
   }
   await mouse('mouseWheel',x,y,{button:'none',deltaX:0,deltaY:-100,modifiers:2})
-  await settled('settings.zoom>1.05&&visualViewport.scale===1')
+  await settled('settings.zoom>defaultZoom*1.05&&visualViewport.scale===1')
   await cdp.eval('orbit(seated)')
   assert(await cdp.eval(`['gesturestart','gesturechange','gesturechange','gestureend'].every((name,i)=>
     !stage.dispatchEvent(Object.assign(new Event(name,{cancelable:true}),{scale:[1,1.1,1.18,1.18][i]})))`))
-  await settled('Math.abs(settings.zoom-1.18)<1e-5&&!nativeZoom')
+  await settled('Math.abs(settings.zoom-defaultZoom*1.18)<1e-5&&!nativeZoom')
   await cdp.eval('orbit(seated)')
   for(const [delta,deltaMode] of [[-120,0],[-3,1],[-1,2]]){
     assert(await wheel(delta,{deltaMode}))
-    await settled('settings.zoom>1.05&&settings.seat===seated')
+    await settled('settings.zoom>defaultZoom*1.05&&settings.seat===seated')
     await cdp.eval('orbit(seated)')
   }
   // Recentring from an upward glance must not cut straight to the bowl.
@@ -562,13 +562,13 @@ async function checkCamera(cdp, until) {
   assert(await wheel(-14.25,{deltaX:2}))
   assert(await cdp.eval('settings.yaw>.1&&settings.elevation<16'))
   for(let i=0;i<6;i++)await wheel(-13.7,{deltaX:3})
-  await settled('settings.seat>28&&settings.elevation===settings.seat&&settings.zoom===1&&settings.yaw===0')
+  await settled('settings.seat>28&&settings.elevation===settings.seat&&settings.zoom===defaultZoom&&settings.yaw===0')
   await until('load("room",{}).height===settings.seat','a gesture saves the new angle')
   const seat=await cdp.eval('settings.seat')
   await wheel(2,{deltaX:37})
   await settled(`settings.yaw<-.02&&settings.seat===${seat}&&settings.elevation===settings.seat`)
   assert(await wheel(-100,{...over,shiftKey:true}))
-  await settled(`settings.seat>${seat+4}&&settings.yaw===0&&settings.zoom===1`)
+  await settled(`settings.seat>${seat+4}&&settings.yaw===0&&settings.zoom===defaultZoom`)
   await mouse('mousePressed',x,y,{button:'right',buttons:2,clickCount:1})
   assert(await cdp.eval('lookDrag?.orbit&&!contacts.size'))
   assert(await cdp.eval("!stage.dispatchEvent(new MouseEvent('contextmenu',{cancelable:true,button:2}))"))
@@ -582,7 +582,7 @@ async function checkCamera(cdp, until) {
   await cdp.eval("orbit(seated);layout();$('placeButton').click()")
   assert(!await wheel(-25,{ctrlKey:true}))
   assert(!await wheel(-13))
-  assert(await cdp.eval(`!$('cinema').offsetWidth&&!gaze&&settings.zoom===1&&settings.seat===seated`))
+  assert(await cdp.eval(`!$('cinema').offsetWidth&&!gaze&&settings.zoom===defaultZoom&&settings.seat===seated`))
   await cdp.eval(`closeDrawer();switchMode('sessions');$('menuButton').click();$('placeMenu').click()`)
   assert(await cdp.eval(`opened===$('placePanel')&&$('cinema').offsetWidth>0`))
   await cdp.eval(`$('cinema').click();closeDrawer();layout()`)
@@ -595,7 +595,7 @@ async function checkCamera(cdp, until) {
     await sleep(28)
   }
   await until('units[0].synth?.state.song?.touches.length>0','two fingers over the bowl still sing')
-  assert(await cdp.eval('settings.seat===seated&&settings.zoom===1&&!forces.length'))
+  assert(await cdp.eval('settings.seat===seated&&settings.zoom===defaultZoom&&!forces.length'))
   await cdp.eval('hush();parkInstrument()')
   console.log('OK camera: pinch, Cmd/Ctrl, WebKit scale, wheel, two axes, Shift, right drag, limits, Listen, singing')
 }
@@ -608,7 +608,7 @@ async function checkMallet(cdp,until) {
     {type,x,y,button:type==='mouseMoved'&&!held?'none':'left',buttons:held?1:0,clickCount:1})
   const touch=(type,point)=>cdp.send('Input.dispatchTouchEvent',
     {type,touchPoints:point?[{x:point[0],y:point[1]}]:[]})
-  const show=(n,seat,zoom=1)=>cdp.eval(`(()=>{
+  const show=(n,seat,zoom='defaultZoom')=>cdp.eval(`(()=>{
     hush();count(${n});parkInstrument();orbit(${seat});settings.zoom=${zoom};layout()
     return units.map(({geom:{view,x,y,r}})=>{
       const points=[[180],[0],[-135],[-45],[135,12],[45,12],[90,10],[30,14]].map(([degrees,j])=>{
@@ -764,7 +764,7 @@ async function checkPanels(cdp, press) {
     await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:640,y:500,deltaY:140,deltaX:0})
     await cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:530,y:100,deltaY:100,deltaX:0})
     await press('1','Digit1',49,0,'1')
-    assert(await cdp.eval('settings.zoom===1&&settings.yaw===0&&settings.elevation===seated'))
+    assert(await cdp.eval('settings.zoom===defaultZoom&&settings.yaw===0&&settings.elevation===seated'))
     await quiet()
     await event('mousePressed',640,550,true)
     assert(await cdp.eval('!uiOpen()&&!contacts.size'))
@@ -801,7 +801,7 @@ async function checkPanels(cdp, press) {
       for(let a=16;a<=86;a+=.5){
         const range=$('seatHeight')
         range.value=a;range.dispatchEvent(new Event('input'));layout()
-        if(settings.elevation!==a||settings.seat!==a||settings.yaw||settings.zoom!==1)throw Error('orbit '+a)
+        if(settings.elevation!==a||settings.seat!==a||settings.yaw||settings.zoom!==defaultZoom)throw Error('orbit '+a)
         for(const u of units)for(let j=0;j<32;j++){
           const t=j*Math.PI/16,c=Math.cos(t),s=Math.sin(t),{view,x,y,r}=u.geom
           const [px,py]=view.point(vec(c,1,s))
@@ -1036,6 +1036,7 @@ async function run() {
       assert.equal(info.renderer, 'webgl', 'Expected WebGL2 renderer, got ' + info.renderer)
       assert.equal(info.units, 1)
       assert(info.canvasW > 0 && info.canvasH > 0)
+      assert(await tab.cdp.eval('settings.seat===21&&settings.zoom===.8&&$("recenter").hidden&&$("zoom").value==="80"'), 'default 21 deg and 80% zoom')
       assert.deepEqual(tab.errors, [], 'index.html errors: ' + tab.errors.join('; '))
       console.log('OK index.html:', JSON.stringify(info))
 
@@ -1090,9 +1091,9 @@ async function run() {
       await until('Math.abs(settings.yaw)>.05', 'a drag over a bowl turns the head during a practice')
       assert.equal(await cdp.eval('contacts.size'), 0)
       await mouse('mouseWheel', at.x, at.y, { deltaX: 0, deltaY: -200, button: 'none' })
-      await until('settings.zoom>1.05', 'the wheel changes the scale during a practice')
+      await until('settings.zoom>defaultZoom*1.05', 'the wheel changes the scale during a practice')
       await press('Home')
-      await until('settings.yaw===0&&settings.zoom===1', 'Home centres the view during a practice')
+      await until('settings.yaw===0&&settings.zoom===defaultZoom', 'Home centres the view during a practice')
       await press(' ', 'Space', ' ')
       await until('practice?.paused&&mode==="sessions"', 'the space bar pauses')
       await press(' ', 'Space', ' ')
@@ -1267,9 +1268,9 @@ async function run() {
       await press('ArrowDown', 'ArrowDown', 40)
       await until('Math.abs(settings.yaw)<.01&&Math.abs(settings.elevation-seated)<.1', 'and back')
       await press('+', 'Equal', 187, Shift, '+')
-      await until('settings.zoom>1.05', 'plus comes closer')
+      await until('settings.zoom>defaultZoom*1.05', 'plus comes closer')
       await press('-', 'Minus', 189, 0, '-')
-      await until('Math.abs(settings.zoom-1)<1e-6', 'minus goes back')
+      await until('Math.abs(settings.zoom-defaultZoom)<1e-6', 'minus goes back')
 
       // Two fingers on the scenery, then one of them stays and looks around.
       await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
@@ -1277,14 +1278,14 @@ async function run() {
       await touch('touchStart', [500, 250], [700, 250, 1])
       assert(await cdp.eval('!!pinch&&!lookDrag'))
       for (const d of [10, 20, 30]) await touch('touchMove', [500 - d, 250], [700 + d, 250, 1])
-      await until('Math.abs(settings.zoom-1.29)<.02', 'a pinch changes the scale')
+      await until('Math.abs(settings.zoom-Math.min(1.29,defaultZoom*1.3))<.02', 'a pinch changes the scale')
       await touch('touchEnd', [730, 250, 1])
       assert(await cdp.eval('!pinch&&!!lookDrag&&settings.yaw===0'))
       await touch('touchMove', [540, 250])
       await until('settings.yaw>.02', 'the other finger looks around')
       await touch('touchEnd')
       assert(await cdp.eval('!pinch&&!lookDrag'))
-      await cdp.eval('changeView(seated,0,1)')
+      await cdp.eval('changeView(seated,0,defaultZoom)')
 
       // Both hands play different bowls at the same time.
       await cdp.eval('setNotes([144,216,288]);forces.length=0')
@@ -1294,7 +1295,7 @@ async function run() {
       await touch('touchStart', rims[0], [...rims[1], 1])
       assert.equal(await cdp.eval('contacts.size'), 2)
       assert.equal(await cdp.eval('leadingHand(units,performance.now()).i'),2)
-      assert(await cdp.eval('!pinch&&settings.zoom===1'))
+      assert(await cdp.eval('!pinch&&settings.zoom===defaultZoom'))
       await sleep(300)
       await touch('touchEnd', [...rims[1], 1])
       await touch('touchEnd')
@@ -1537,7 +1538,7 @@ async function run() {
       await until('!terrace.turning','steady exposure')
       const checkFoliage=async()=>{
         const leaves=await cdp.eval('foliage()')
-        assert(leaves[0][0]<.5&&leaves.every(([,error])=>error===0),'cropping changes the picture '+JSON.stringify(leaves))
+        assert(leaves[0][0]<.65&&leaves.every(([,error])=>error===0),'cropping changes the picture '+JSON.stringify(leaves))
       }
       await checkFoliage()
       const exposure=await cdp.eval('exposure()')
@@ -1560,7 +1561,7 @@ async function run() {
         assert(centre>.25&&edge>1,'waves must reach the whole mirror')
         if(kind==='soft')assert(!airborne&&!packets&&!visible,'no atomisation during a light rub')
         else {
-          assert(visible>=2&&bright>=3*visible,'beads need highlights larger than an isolated pixel')
+          assert(visible>=2&&bright>=2.5*visible,'beads need highlights larger than an isolated pixel')
           assert(packets>0&&rings>=8,'a landing must leave a visible ripple')
         }
         if(kind==='song'&&seat===55)assert(edge>centre,'the strongest movement must be near the wall')

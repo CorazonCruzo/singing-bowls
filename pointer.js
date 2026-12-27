@@ -121,11 +121,11 @@ document.addEventListener('pointermove',e=>{
   // bowl must actually leave the pickup zone and come back, or press.
   const near=e.buttons||overControls(e)?null:closestBowl(e)
   if(!withdrawn||performance.now()<hoverAfter){
-    withdrawn=!e.buttons&&(!near||near.locate(e).screen>1.34)
+    withdrawn=!e.buttons&&(!near||near.locate(e).screen>1.48)
     return
   }
   const drawing=near&&units.find(v=>v.pose.hover&&v.path.free)
-  const u=drawing&&drawing!==near&&drawing.locate(e).screen<=2.1&&!nearMetal(near.locate(e))?drawing:near
+  const u=drawing&&drawing!==near&&drawing.locate(e).screen<=3&&near.locate(e).edge>.02?drawing:near
   for(const other of units)if(other!==u)other.leaveRim()
   if(u&&!u.pose.grip)moveMallet(u,e)
 })

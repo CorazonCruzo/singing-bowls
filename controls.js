@@ -160,7 +160,7 @@ function markView(){
   $('angleHint').textContent=degrees
   $('placeButton').title=tr('place')+' · '+tr('view')+' '+degrees
   const home=Math.abs(settings.yaw)<.001 && Math.abs(settings.elevation-settings.seat)<.05
-  $('recenter').hidden=Math.abs(settings.zoom-1)<.001 && home
+  $('recenter').hidden=Math.abs(settings.zoom-defaultZoom)<.001 && home
   body.classList.toggle('looking',!home)
   $('tilt').max=maxPitch(settings.seat)
   markScale('tilt',settings.elevation,'tiltValue','°')
@@ -215,12 +215,12 @@ function orbitBy(gesture,delta){
   // Keep the sub-step remainder for slow trackpads and dragging.
   gesture.angle=clip((gesture.angle??(gaze||settings).seat)+delta,16,overhead)
   const seat=Math.round(gesture.angle*2)/2
-  followView(seat,0,1,seat)
+  followView(seat,0,defaultZoom,seat)
 }
 function centerView(){
   if(contacts.size)return
   stopView()
-  if(reduce||terrace.still)return changeView(settings.seat,0,1)
+  if(reduce||terrace.still)return changeView(settings.seat,0,defaultZoom)
   returning={...settings,start:performance.now()}
   wake()
 }
@@ -248,7 +248,7 @@ terrace.updateView=t=>{
     const f=1-ease(clip((t-start)/320))
     settings.elevation=seat+f*(elevation-seat)
     settings.yaw=yaw*f
-    settings.zoom=1+f*(zoom-1)
+    settings.zoom=defaultZoom+f*(zoom-defaultZoom)
     if(!f)returning=null
     terrace.moved=true
   }
@@ -312,7 +312,7 @@ $('tilt').oninput=()=>changeView(+$('tilt').value,settings.yaw,settings.zoom)
 $('zoom').oninput=()=>changeView(settings.elevation,settings.yaw,+$('zoom').value/100)
 function orbit(angle){
   settings.height=angle
-  changeView(angle,0,1,angle)
+  changeView(angle,0,defaultZoom,angle)
   markView()
 }
 $('seatHeight').oninput=e=>orbit(+e.target.value)

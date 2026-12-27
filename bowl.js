@@ -79,7 +79,7 @@ function draw(){
   conduct(t)
   for(const u of units){
     u.advance(t)
-    if(u.locked||u.key||u.tap||u.stirring(t)||u.pose.needsFrame)wake()
+    if(u.locked||u.key||u.tap||u.impact||u.stirring(t)||u.pose.needsFrame)wake()
     else u.settle()
   }
   terrace.paint(t)
@@ -227,15 +227,23 @@ class Unit{
   }
   reachingHandle(e) {
     // After playing a note the cursor is usually on the lip. Let it
-    // approach the wood without turning the head away on every sample.
+    // approach the wood without turning the head away on every sample,
+    // without blocking a wider outward freehand wind-up or a return flick.
     const start = this.reach, {stick,r} = this.geom
     if (!start || !stick || this.pose.lift < .9 || this.pose.hover) return false
     const [[x,y],[ex,ey]] = stick
     const dx = mix(x,ex,.72)-start.x, dy = mix(y,ey,.72)-start.y
     const u = e.clientX-start.x, v = e.clientY-start.y
     const len = Math.hypot(dx,dy), along = (u*dx+v*dy)/(len||1)
-    if (along >= 0 && along <= len+.4*r &&
-        Math.abs(u*dy-v*dx) <= len*Math.min(.19*r,3+.39*along)) return true
+    if (along >= 0 && along <= len+.08*r &&
+        Math.abs(u*dy-v*dx) <= len*Math.min(.11*r,3+.22*along)) {
+      if (along + 8 < (start.far ?? 0)) {
+        this.reach = null
+        return false
+      }
+      start.far = Math.max(start.far ?? 0, along)
+      return true
+    }
     this.reach = null
     return false
   }
@@ -254,6 +262,7 @@ class Unit{
     studio?.giveWay()
     this.origin = {x:e.clientX, y:e.clientY, stamp:e.timeStamp}
     this.reach = null
+    this.reachPeak = null
     this.driftAt = null
     this.tap = null
     this.stroke = null
@@ -303,15 +312,17 @@ class Unit{
       }, palm ? palmAfter : 420)
     }
   }
-  leaveRim() {
+  leaveRim(drop = true) {
     this.hoverAt = null
     this.reach = null
+    this.reachPeak = null
     if (!this.pose.hover) return
     this.stroke = null
     this.path.clear()
     this.scroll = new ScrollTurn()
     this.pose.hover = false
-    this.pose.seen = -Infinity
+    this.pose.pull = 0
+    if (drop) this.pose.seen = -Infinity
     wake()
   }
   moveHandle(p,step) {
@@ -347,20 +358,33 @@ class Unit{
     const hand = this.pose
     if (this.impact || this.palm) return
     if (!hand.grip) {
+      const fromBowl = room?.ctx.state === 'running' && (this.path.free || this.hoverAt && nearMetal(this.hoverAt))
       const handle = this.handleAt(e)
-      if (handle >= 0 && !hand.moving && !nearMetal(p)) return this.leaveRim()
+      if (handle >= 0 && !hand.moving && !nearMetal(p) && !fromBowl) return this.leaveRim()
       if (this.reach && Math.hypot(e.clientX-this.reach.x,e.clientY-this.reach.y)<14) return
-      if (handle > .32 && !hand.hover && !nearMetal(p) || this.reachingHandle(e)) {
+      const reaching = this.reachingHandle(e)
+      if ((handle > .32 && !hand.hover && !nearMetal(p) && (!fromBowl || reaching)) || reaching) {
         if (hand.lift > .96) hand.seen = p.t
+        if (fromBowl) this.reachPeak = p
         return
+      }
+      if (this.reachPeak) {
+        const peak = this.reachPeak
+        this.reachPeak = null
+        if (fromBowl && this.hoverAt && peak.screen > this.hoverAt.screen + .05 && p.screen < peak.screen - .02) {
+          hand.hover = true
+          const from = handPolar(this.hoverAt), at = handPolar(peak)
+          this.path.open(this.hoverAt, Math.min(from.r + .06, mix(from.r, at.r, 2/3)), false)
+          this.path.last = peak
+          this.path.span = drawSpan(at.r - this.path.contactRadius + 1.06, false)
+        }
       }
       // After unlocking sound, an outward and back flick also works
       // without a button. Entering from the background alone is silent.
-      const fromBowl = room?.ctx.state === 'running' && this.hoverAt && nearMetal(this.hoverAt)
-      const outside = p.screen > (fromBowl ? 2.1 : 1.34)
+      const outside = p.screen > (this.path.free ? 3 : fromBowl ? 2.1 : 1.48)
       const returning = outside && this.path.contact(p)
       if (this.locked || this.key || (outside && !returning)) {
-        this.leaveRim()
+        this.leaveRim(this.locked || this.key)
         return
       }
       if (p.t - this.scroll.last < 230) return
@@ -378,7 +402,12 @@ class Unit{
           this.hoverAt = null
           return
         }
-        const draw = fromBowl && p.screen > this.hoverAt.screen+.05
+        if (nearMetal(p) && p.screen < this.hoverAt.screen && Math.abs(wrapAngle(p.bearing - this.hoverAt.bearing)) < .09) {
+          this.hoverAt = p
+          this.path.begin(p)
+          return
+        }
+        const draw = fromBowl && p.screen > this.hoverAt.screen+.045
         if (!draw && Math.abs(wrapAngle(p.bearing - this.hoverAt.bearing)) < .045) return
         hand.hover = true
         this.reach = null
@@ -400,9 +429,11 @@ class Unit{
       // Tolerate natural mouse/finger tremor during a click or long-press so
       // a slight sideways slip never cancels the backswing or the strike.
       if (this.tap) {
-        const pad = this.touch ? 14 : 10
+        const pad = this.touch ? Math.min(14,.22*this.geom.r) : Math.min(12,.16*this.geom.r)
         if (travel >= (this.touch ? 7 : 5)) this.driftAt ??= p.t
-        const deliberate = Math.abs(p.screen-this.tap.screen)>.055 || travel >= (this.touch ? 24 : 18)
+        const delta = p.screen - this.tap.screen
+        const radial = Math.abs(delta) * this.geom.r > .62 * travel
+        const deliberate = radial && (delta > .06 || delta < -.085) || travel >= (this.touch ? 28 : 25)
         if (travel < pad || !deliberate) {
           this.tap.pen = Math.max(this.tap.pen, p.pen)
           return
@@ -413,6 +444,10 @@ class Unit{
       this.pending = 0
     }
     const step = this.path.follow(p, !hand.grip)
+    if (!hand.grip && !this.path.free && !nearMetal(p) && p.screen > 1.48 && !step?.impact) {
+      this.leaveRim(false)
+      return
+    }
     if (this.tap && this.path.origin && !this.path.free) {
       if (this.grasp && step) this.moveHandle(p,step)
       return
@@ -457,6 +492,7 @@ class Unit{
     const anchor = this.tap && !this.grasp && !cancelled && !this.touch && this.pose.grip && this.path.last
     this.reach = !cancelled && !this.touch && this.pose.grip ?
       e ? {x:e.clientX,y:e.clientY} : this.origin : null
+    this.reachPeak = null
     this.touch = this.pose.grip = this.pose.hover = false
     this.grasp = this.origin = this.stroke = this.tap = null
     this.hoverAt = anchor && nearMetal(anchor) ? anchor : null

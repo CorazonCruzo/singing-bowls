@@ -605,4 +605,129 @@ function playByHand(measure) {
   frame(200)
   assert(sings>0 && hits.length===before)
 }
-console.log('OK: grip projection, long draws, return, repeated strikes, jitter, cancellation, hovering and re-gripping')
+// Freehand (no-button) and direct quick-tap striking at the default 80% zoom
+// and 21 deg seat: wide swings, soft strikes, handle-side diagonals, off-angle
+// returns on all 8 directions, 60 Hz side switching and slipped quick taps.
+{
+  const {instrument}=require('./instrument.cjs')
+  const page=instrument()
+  const {run,move,fire}=page
+  const ctx=run(`
+    globalThis.devicePixelRatio=1
+    terrace.daylight=()=>lightAt('day')
+    const events=[]
+    Unit.prototype.strike=function(r,force,angle,at){
+      const voice={i:this.i,force,angle,at};events.push(voice);return voice
+    }
+    const paint=()=>{
+      const t=performance.now()
+      for(const u of units)u.advance(t)
+      return sceneFrame(units,t,terrace.state,terrace.w,terrace.h,terrace.frame)
+    }
+    const show=(n=1)=>{
+      stage.clientWidth=1280;stage.clientHeight=820
+      Object.assign(settings,{seat:seated,elevation:seated,zoom:defaultZoom})
+      count(n);parkInstrument();layout();paint();unlock()
+      return units
+    }
+    ;({paint,show,vec,events,defaultZoom,seated})`)
+  assert.equal(ctx.defaultZoom,.8)
+  assert.equal(ctx.seated,21)
+  const stage=page.$('stage')
+  const ev=(type,x,y,buttons=0)=>{
+    const e={clientX:x,clientY:y,buttons,button:0,pointerType:'mouse',
+      timeStamp:page.now,pointerId:1,isTrusted:true,target:stage}
+    if(type==='pointerdown'){for(const l of stage.listeners)if(l.type===type)l.fn(e)}
+    else fire(type,e)
+  }
+  const step=dt=>{move(dt);ctx.paint()}
+  // Wide 220px swing, gentle 140px/s tap, handle-side diagonals, front belly from mat
+  for(const [label,deg,pullPx,diagDeg,speed,fromMat] of [
+    ['wide 220px',0,220,0,400,false],
+    ['soft 140px/s',0,45,0,140,false],
+    ['right toward handle',0,60,-25,400,false],
+    ['far lip diag',-90,60,30,400,false],
+    ['front belly from mat',45,84,0,400,true],
+  ]){
+    const [u]=ctx.show(1),{x,y,view}=u.geom,a=deg*Math.PI/180
+    const [px,py]=fromMat?view.point(ctx.vec(.96*Math.cos(a),.60,.96*Math.sin(a))):view.point(ctx.vec(Math.cos(a),1,Math.sin(a)))
+    const dir=Math.atan2(py-y,px-x)+diagDeg*Math.PI/180
+    if(fromMat){ev('pointerdown',x,y,1);step(20);ev('pointerup',x,y,0);step(2200);ev('pointermove',px,py,0);step(16)}
+    else{ev('pointerdown',px,py,1);step(24);ev('pointerup',px,py,0);step(160)}
+    const before=ctx.events.length
+    const outSteps=Math.max(4,Math.round(pullPx/12))
+    for(let i=1;i<=outSteps;i++){
+      const d=pullPx*i/outSteps
+      ev('pointermove',px+d*Math.cos(dir),py+d*Math.sin(dir),0);step(16)
+      assert(u.pose.seen!==-Infinity,'no drop during freehand pull: '+label)
+    }
+    const inSteps=Math.max(2,Math.round(1000*(pullPx+20)/(speed*16)))
+    for(let i=1;i<=inSteps;i++){
+      const f=i/inSteps,d=pullPx*(1-f)-20*f
+      ev('pointermove',px+d*Math.cos(dir),py+d*Math.sin(dir),0);step(16)
+    }
+    step(120)
+    assert.equal(ctx.events.length,before+1,'freehand strike: '+label)
+  }
+  // Off-angle returns (+25 deg) on all 8 directions at 21 deg
+  for(const deg of [0,45,90,135,180,-135,-90,-45]){
+    const [u]=ctx.show(1),{x,y,view}=u.geom,a=deg*Math.PI/180
+    const [px,py]=view.point(ctx.vec(Math.cos(a),1,Math.sin(a)))
+    const dir=Math.atan2(py-y,px-x)
+    ev('pointerdown',px,py,1);step(20);ev('pointerup',px,py,0);step(160)
+    const before=ctx.events.length
+    for(let i=1;i<=6;i++){ev('pointermove',px+(70*i/6)*Math.cos(dir),py+(70*i/6)*Math.sin(dir),0);step(16)}
+    const [tx,ty]=view.point(ctx.vec(Math.cos(a+.43),1,Math.sin(a+.43)))
+    const sx=px+70*Math.cos(dir),sy=py+70*Math.sin(dir)
+    for(let i=1;i<=5;i++){ev('pointermove',sx+(tx-sx)*i/5,sy+(ty-sy)*i/5,0);step(16)}
+    step(120)
+    assert.equal(ctx.events.length,before+1,'off-angle freehand return deg='+deg)
+  }
+  // Consecutive freehand strikes across 12 sides on the same bowl without clicking
+  {
+    const [u]=ctx.show(1),{x,y,view}=u.geom
+    ev('pointerdown',x,y,1);step(20);ev('pointerup',x,y,0);step(200)
+    for(const deg of [0,180,-90,90,45,-45,135,0,90,-135,0,-90]){
+      const a=deg*Math.PI/180,[px,py]=view.point(ctx.vec(Math.cos(a),1,Math.sin(a)))
+      const dir=Math.atan2(py-y,px-x),before=ctx.events.length
+      ev('pointermove',px,py,0);step(16)
+      for(let i=1;i<=6;i++){ev('pointermove',px+i*12*Math.cos(dir),py+i*12*Math.sin(dir),0);step(16)}
+      for(let i=5;i>=-2;i--){ev('pointermove',px+i*12*Math.cos(dir),py+i*12*Math.sin(dir),0);step(16)}
+      step(120)
+      assert.equal(ctx.events.length,before+1,'consecutive freehand side deg='+deg)
+    }
+  }
+  // Quick click-taps with natural 12-22px slip never vanish into silent rim sliding
+  for(const [n,dx,dy] of [[1,0,18],[1,0,22],[1,-8,18],[1,10,16],[3,-8,10]]){
+    const [u]=ctx.show(n),[px,py]=u.geom.view.point(ctx.vec(1,1,0)),before=ctx.events.length
+    ev('pointerdown',px,py,1);step(20)
+    ev('pointermove',px+dx,py+dy,1);step(20)
+    ev('pointerup',px+dx,py+dy,0);step(120)
+    assert.equal(ctx.events.length,before+1,'quick tap slip '+[n,dx,dy])
+  }
+  // Circling away from a freehand backswing (e.g. from right side down below
+  // the cushion) must abandon the old draw so the mallet never freezes.
+  {
+    const [u]=ctx.show(1),{x,y,r,view}=u.geom
+    const [rx,ry]=view.point(ctx.vec(1,1,0))
+    ev('pointerdown',rx,ry,1);step(20);ev('pointerup',rx,ry,0);step(160)
+    for(let i=1;i<=6;i++){ev('pointermove',rx+i*14,ry,0);step(16)}
+    assert(u.path.free && Math.abs(u.pose.target)<.2)
+    for(let i=1;i<=12;i++){
+      const a=(i/12)*Math.PI/2,rad=1.5-.25*(i/12)
+      ev('pointermove',x+rad*r*Math.cos(a),y+rad*r*Math.sin(a),0);step(16)
+    }
+    step(180)
+    assert(!u.path.free && Math.abs(u.pose.target-Math.PI/2)<.25 && u.pose.gap<.05,'mallet follows cursor instead of freezing')
+    // Also never stay frozen on this.stop after a strike when moving outside.
+    ev('pointermove',rx,ry,0);step(16)
+    for(let i=1;i<=6;i++){ev('pointermove',rx+i*12,ry,0);step(16)}
+    for(let i=5;i>=-1;i--){ev('pointermove',rx+i*12,ry,0);step(16)}
+    step(300)
+    ev('pointermove',x,y+1.25*r,0);step(16)
+    ev('pointermove',x-15,y+1.22*r,0);step(16)
+    step(180)
+    assert(!u.path.stop && Math.abs(u.pose.target-Math.PI/2)<.35,'stop clears cleanly after follow-through')
+  }
+}
+console.log('OK: grip projection, long draws, return, repeated strikes, jitter, cancellation, hovering, freehand and re-gripping')

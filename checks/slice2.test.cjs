@@ -414,7 +414,7 @@ const plain = [0,0,0,0,0]
   press('+', 'Equal', {shiftKey:true})
   press('=', 'Equal')
   press('-', 'Minus')
-  near(s.run('settings.zoom'), 1.06, 1e-9)
+  near(s.run('settings.zoom'), s.run('defaultZoom*1.06'), 1e-9)
   const turns = s.run('turns.length')
   press('ArrowLeft', 'ArrowLeft', {target:field})
   s.$('panel').open = true

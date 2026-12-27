@@ -179,7 +179,7 @@ class Mallet {
   }
   get needsFrame() {
     // A stationary hand can keep the mallet in place without redrawing it.
-    return this.moving && (!(this.grip || this.hover) || this.time - this.seen < 1200)
+    return this.moving && (!!this.swing || !!this.flight || !!this.carry || !(this.grip || this.hover) || this.time - this.seen < 1200)
   }
   advance(t, rest) {
     if (this.rest !== rest) {

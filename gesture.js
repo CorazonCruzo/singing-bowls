@@ -150,13 +150,26 @@ class RimPath {
     return Math.max(this.charge,swingForce(this.span))
   }
   contact(p) {
-    return this.free && this.last && rimContact(handPolar(this.last),handPolar(p),this.contactRadius)
+    if (!this.free || !this.last) return null
+    const hit = rimContact(handPolar(this.last),handPolar(p),this.contactRadius)
+    if (hit) return hit
+    if (p.grasp || p.edge == null || this.last.edge == null) return null
+    // At a low viewing angle the visible bowl is elliptical, so an off-axis
+    // return can reach the metal or lip outside the circular contactRadius.
+    const enteredEdge = this.last.edge > .02 && p.edge <= .015 && p.edge < this.last.edge - .005
+    const enteredLip = this.last.r > 1.05 && p.r <= 1.03 && this.last.r - p.r > .02
+    if (!enteredEdge && !enteredLip) return null
+    const a = handPolar(this.last), b = handPolar(p)
+    const travel = Math.hypot(b.r*Math.cos(b.a)-a.r*Math.cos(a.a), b.r*Math.sin(b.a)-a.r*Math.sin(a.a))
+    const fraction = enteredEdge ? clip((this.last.edge-.015)/Math.max(1e-6,this.last.edge-p.edge))
+      : clip((this.last.r-1)/Math.max(1e-6,this.last.r-p.r))
+    return {angle:p.bearing??p.a, travel, fraction}
   }
   strike(angle, speed, p, fraction) {
     const impact = Math.max(this.charge,swingForce(this.span,clip(speed/5.5)))
     const {axis,contactRadius} = this
     this.begin(p)
-    this.stop = {angle,axis,r:contactRadius}
+    this.stop = {angle,axis,r:contactRadius,at:p.t,cross:null}
     return {angle,gap:0,impact,transfer:false,fraction}
   }
   follow(p, hover = false, lifting = !!p.grasp) {
@@ -173,13 +186,24 @@ class RimPath {
     // A sweep through the bowl stops on entry. Accept another draw from
     // that side, or reacquire on a fresh approach after the follow-through.
     if (this.stop) {
-      const {angle,axis,r} = this.stop
+      const {angle,axis,r,at} = this.stop
       const same = Math.abs(wrapAngle(here.a-axis)) < 1.04
-      if (p.centre || here.r < r*.52) return null
+      if (hover && !same && p.r>=.65 && nearMetal(p)) this.stop.cross = p
+      if (p.centre || (nearMetal(p) ? p.r < .52 : here.r < r*.52)) return null
       const turning = turn && travel>.012 && Math.abs(da)<.8
+      const settled = p.t - at >= 140
       const fresh = hover && nearMetal(prev) && prev.r>.85 && Math.abs(da)<.8 && (dt>225 || turning)
       if (same && here.r > r+.045 && (radial < 0 || Math.abs(da)>1.04)) {
         this.open({a:axis,bearing:angle},r,!hover)
+      } else if (hover && !same && settled && radial < 0 && (this.stop.cross || nearMetal(prev) && prev.r>=.65)) {
+        const anchor = this.stop.cross ?? prev
+        const from = handPolar(anchor)
+        this.lead = anchor
+        if (here.r-from.r>.055 && p.screen>anchor.screen+.04) {
+          this.open(anchor,Math.min(from.r+.06,mix(from.r,here.r,2/3)),false)
+        }
+      } else if (hover && (p.t-at>=260 || !same && settled && nearMetal(p) && dt>110)) {
+        // After the follow-through window, never keep the mallet stuck.
       } else if (!fresh && !(same && turning) && !(hover && radial>.025 && nearMetal(p))) return null
       this.stop = null
     }
@@ -226,7 +250,7 @@ class RimPath {
     // speed of the returning segment, even if the device coalesced it.
     if (hit) {
       const speed = Math.max(this.inward*Math.exp(-dt/110),hit.travel*1000/(dt>225?160:dt))
-      if (!hover || this.span>=.2 && speed>=1.1) {
+      if (!hover || this.span>=.09 && speed>=.68) {
         return this.strike(this.drawAngle??hit.angle,speed,p,hit.fraction)
       }
       this.begin(p)
@@ -239,23 +263,39 @@ class RimPath {
     const transfer = this.crossing || Math.abs(da)>1.32
     this.crossing = false
     if (!this.free && !start && prev && !transfer) {
-      // Re-anchor on a turn. A series of tiny outward samples should
-      // work just like one fast flick, including on the front wall.
-      if (turn || radial>0) this.lead = null
-      else if (prev.r>=.65 && nearMetal(prev)) this.lead ??= prev
+      // Judge outward progress from the anchor rather than wiping it on a
+      // single jittery or slightly diagonal sample.
       if (this.lead) {
         const from = handPolar(this.lead)
-        const reach = here.r-from.r
-        if (reach>(hover?.07:.16) && p.screen>this.lead.screen+.045 &&
-            reach>Math.abs(Math.sin(here.a-from.a))*here.r &&
-            Math.abs(p.r-this.lead.r)>Math.max(.025,(p.tolerance??0)+(this.lead.tolerance??0))) {
-          this.open(this.lead,from.r+.06,false)
+        const out = here.r*Math.cos(here.a-from.a)-from.r
+        const side = Math.abs(here.r*Math.sin(here.a-from.a))
+        if (out<-.02 || radial>.035 || side>Math.max(.08,1.25*Math.max(0,out))) this.lead = null
+      }
+      if (!this.lead && radial<=.005 && prev.r>=.65 && nearMetal(prev)) this.lead = prev
+      if (this.lead) {
+        const from = handPolar(this.lead)
+        const out = here.r*Math.cos(here.a-from.a)-from.r
+        const side = Math.abs(here.r*Math.sin(here.a-from.a))
+        const tol = Math.max(.025,(p.tolerance??0)+(this.lead.tolerance??0))
+        if (out>(hover?.055:.16) && p.screen>this.lead.screen+.04 &&
+            out>(hover?.75:1)*side && p.r>Math.max(1.03,this.lead.r+tol)) {
+          this.open(this.lead,Math.min(from.r+.06,mix(from.r,here.r,2/3)),false)
         }
       }
     }
     if (this.free) {
+      const off = Math.abs(wrapAngle(here.a-this.axis))
+      const proj = here.r*Math.cos(here.a-this.axis)
+      // In freehand hover mode, circling away from the drawn side abandons
+      // that backswing so the mallet never freezes while the cursor moves on.
+      if (hover && !p.grasp && (off>.95 || proj<this.contactRadius-.08)) {
+        this.clear()
+        this.last = p
+        if (nearMetal(p)) this.lead = p
+        return {angle:p.bearing??p.a,gap:0,impact:0,transfer:false}
+      }
       this.inward = Math.max(0,radial*1000/dt,this.inward*Math.exp(-dt/110))
-      const reach = here.r-this.contactRadius
+      const reach = (hover && !p.grasp ? proj : here.r)-this.contactRadius
       const draw = drawSpan(reach+1.06,p.grasp)
       this.span = Math.max(this.span,draw)
       let gap = strikeGap(Math.max(draw,this.charge))

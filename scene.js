@@ -2,11 +2,11 @@
 const clip=(x,a=0,b=1)=>Math.max(a,Math.min(b,x))
 const mix=(a,b,t)=>a+(b-a)*t
 const radians=Math.PI/180
-const seated=21
+const seated=21, defaultZoom=.8
 const panLimit=75*radians, cinemaPan=.055
 const lookUp=-38, lookDown=78, overhead=86
 const maxPitch=seat=>Math.min(89,Math.max(lookDown,seat+3))
-const settings={place:0,amount:.76,tool:0,seat:seated,height:seated,elevation:seated,yaw:0,zoom:1,cinema:false,motion:true,daytime:'auto'}
+const settings={place:0,amount:.76,tool:0,seat:seated,height:seated,elevation:seated,yaw:0,zoom:defaultZoom,cinema:false,motion:true,daytime:'auto'}
 // Local civil time only. The two places keep their own skyline and acoustics.
 const sunlight={
   dawn:  {sky:['alpenglow','garden'],day:.69,light:[1.08,.90,.77],twilight:0},
