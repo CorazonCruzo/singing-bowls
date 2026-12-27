@@ -7,7 +7,7 @@ const {instrument, read} = require('./instrument.cjs')
 const near = (a, b, eps = 1e-6, what = '') => assert(Math.abs(a - b) <= eps, `${what} ${a} != ${b}`)
 const dB = x => 20 * Math.log10(x)
 const m = vm.runInNewContext(['i18n.js','modes.js','sound.js','tape.js','scores.js'].map(read).join(';\n') +
-  `;({BowlState,planHit,planSong,planRub,doublet,ladderOf,partials,tuned,palming,airOf,airs,wettest,Room,Bronze,
+  `;({BowlState,planHit,planSong,planRub,sympathy,doublet,ladderOf,partials,tuned,palming,airOf,airs,wettest,Room,Bronze,
     validTape,tapeProblem,tapeLength,postcard,reply,develop,defaultModel,ringTime})`,
   {Blob:class { constructor(parts) { this.text = parts.join('') } }})
 const bowl = (shape = {}, f = 147, id = 0) => new m.BowlState(id, f, {count:1,model:2,...shape}, 48000)
@@ -72,6 +72,10 @@ for (const id of [0,1,2]) {
   for (const tool of [0,1,2]) {
     const soft = hit(bowl({tool}), 0, .2), hard = hit(bowl({tool}), 0, 1)
     assert(share(hard) > share(soft) && hard.parts[0].attack < soft.parts[0].attack)
+    for (const v of [soft, hard]) for (const p of v.parts) {
+      if (p.j) assert(p.attack < v.parts[0].attack, 'upper partials peak first')
+      near(p.attack * 48000, Math.round(p.attack * 48000), .001, 'sample boundary')
+    }
   }
   // Wood blooms while the hand presses harder, without a jump to another mode.
   const blooms = [0,1,2].map(tool => {
@@ -94,6 +98,35 @@ for (const id of [0,1,2]) {
     return [v.parts[0].peak,v.parts[2].peak,plan.targets[0],plan.targets[2]]
   })
   for (const [i, share] of [1,.69,1,.69].entries()) near(full[i] / dry[i], share, 1e-9, 'water')
+}
+// An undriven bowl rings at its own frequency without a second contact.
+{
+  const v = hit(bowl({}, 144), .5)
+  const receiver = bowl({pulse:0}, 288, 1)
+  const response = receiver.add(m.sympathy(receiver, v))
+  assert(response.passive && response.parts.length === 1)
+  near(response.parts[0].hz, 288)
+  assert(response.force > 0 && m.sympathy(bowl({}, 144), v).force > response.force)
+  assert.equal(m.sympathy(bowl({}, 213), v), undefined)
+  assert.equal(m.sympathy(bowl({model:1}, 288), v), undefined)
+  const sample = receiver.read(.52)
+  assert(sample.level > 0 && sample.level < receiver.read(.575).level)
+  assert.equal(sample.contact + sample.blows.length + receiver.index + receiver.strikes.length, 0)
+  receiver.press(.6)
+  assert.equal(m.sympathy(receiver, hit(bowl({}, 144), .7)), undefined)
+  assert(receiver.read(1.6).level < .01 * receiver.read(.6).level)
+
+  const s = instrument()
+  const cancelled = s.run(`(()=>{
+    const hall=new Room(new AudioContext(),2)
+    const group=[144,288,144].map((f,i)=>new Bronze(hall,f,i,{model:2,count:3}))
+    const v=perform(hall,group,[0,0,0,144,1,1,0,.6,0,0],1)
+    const count=()=>group.map(b=>b.state.voices.length).join()
+    const booked=count()
+    group[0].cancel(v,.25)
+    return booked+' / '+count()
+  })()`)
+  assert.equal(cancelled,'1,1,1 / 0,0,0', 'one hop, cancelled with the planned hit')
 }
 // A round of the mallet brings four crests. A fast hand blurs them.
 {

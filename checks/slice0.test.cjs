@@ -7,6 +7,27 @@ const space = {code:'Space', key:' '}
 // Seconds until the first bowl falls silent.
 const left = s => s.run('units[0].synth.state.quietAt-room.ctx.currentTime')
 
+// The audio deadline falls between frames. At contact the kick has just
+// started, so it cannot already have carried the pad away from the wall.
+{
+  const s=instrument()
+  const due=s.run(`unlock()
+    const entry={at:room.ctx.currentTime+.259,line:[0,0,0,146.83,1,.98,-.8]}
+    announce(entry);conduct(performance.now())
+    room.clock.perfAt(entry.at)`)
+  s.advance(Math.floor(due-s.now)-1)
+  const p=s.run('units[0].pose')
+  assert.equal(p.struckAt,-Infinity)
+  s.advance(3)
+  assert(Math.abs(p.struckAt-due)<=1 && p.touching && p.kick>0)
+  assert.equal(p.recoil,0)
+  s.advance(16)
+  assert(p.recoil>0)
+  assert.equal(s.run('plan.length'),0)
+  s.advance(150)
+  assert.equal(s.run('beat'),0,'no extra timer after a booked impact')
+}
+
 // Б1. A strike rings to its natural end. Silence is not a gesture.
 {
   const s = instrument()
@@ -154,24 +175,46 @@ const left = s => s.run('units[0].synth.state.quietAt-room.ctx.currentTime')
 
 // Б8. A steady 30 Hz display keeps full detail. Real overload does not.
 {
-  const quality = (step, work) => {
+  const quality = (step, work, resume=false) => {
     const s = instrument()
     s.run(`sceneFrame=()=>({})
       units=[{stirring:()=>true,pose:{needsFrame:false}}]
       terrace.ready=true;terrace.w=1280;terrace.h=820;terrace.compose=()=>{}
       terrace.state={camera:{ray:()=>({x:0,y:0,z:1})}}`)
-    s.run('terrace').backend = {render:() => s.move(work)}
+    let renders=0
+    s.run('terrace').backend = {render:() => {renders++;s.move(work)}}
     const start = s.now
     for (let i = 1; i <= 400; i++) {
       s.move(start + i * step - s.now)
       s.run('terrace.paint(performance.now())')
     }
-    return s.run('terrace.quality')
+    if(resume){
+      // Keep singing after the load subsides. A small drawing buffer
+      // must not force a 60 Hz display into a permanent half cadence.
+      assert(s.run('terrace.quality')<.71)
+      const at=s.now
+      renders=0;work=4
+      for(let i=1;i<=400;i++){
+        s.move(at+i*1000/60-s.now)
+        s.run('terrace.paint(performance.now())')
+        if(i===12)assert(s.run('terrace.quality')<.71,'wait for sustained headroom')
+      }
+      assert.equal(renders,400,'no synthetic 30 Hz cap in WebGL')
+    }
+    const result=s.run('terrace.quality')
+    // A short, separate gesture must not inherit late frames from the last.
+    s.run('terrace.pressure=15;units[0].stirring=()=>false;terrace.paint(performance.now())')
+    assert.equal(s.run('terrace.quality'),1)
+    assert.equal(s.run('terrace.pressure'),0)
+    assert.equal(s.run('terrace.fastAt'),null)
+    return result
   }
   assert.equal(quality(1000/60, 5), 1)
+  assert.equal(quality(1000/43, 7), .76, 'GPU pressure with little CPU time')
   assert.equal(quality(1000/30, 6), 1, 'power saving is not overload')
   assert(quality(1000/18, 6) < .7, 'below 24 frames a second')
   assert(quality(1000/30, 27) < .7, 'drawing takes the whole frame')
+  assert.equal(quality(1000/18,6,true),1,'full detail can recover during the same note')
 }
 
 // Б13. An interrupted context is resumed, a refusal is not an error.

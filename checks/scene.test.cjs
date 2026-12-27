@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const src = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
 const api = vm.runInNewContext(
   ['vendor/geometry.js', 'gesture.js', 'water.js', 'scene.js', 'mallet.js', 'materials.js', 'modes.js', 'tape.js'].map(src).join(';\n') +
-    '\n;({Motion,RimPath,handPoint,tapForce,releaseForce,strikeGap,ScrollTurn,Mallet,wideRest,narrowRest,ensembleRest,striker,restHalfWidth,wrapAngle,headCamera,turnView,panLimit,lookUp,lookDown,vec,sceneFrame,waterY,wetRadius,models,validTape,settings,shaders,localLight,currentLight,sunlight,seated,prayerFlags,hillsideMap,sceneLens,shiftAt})'
+    '\n;({Motion,RimPath,handPoint,tapForce,releaseForce,strikeGap,ScrollTurn,Mallet,wideRest,narrowRest,ensembleRest,striker,restHalfWidth,wrapAngle,headCamera,turnView,panLimit,lookUp,lookDown,vec,sceneFrame,waterY,wetRadius,models,validTape,settings,shaders,localLight,currentLight,sunlight,seated,prayerFlags,hillsideMap,sceneLens,shiftAt,rugBounds,pivot,vessel})'
 )
 const { Motion, headCamera, vec, sceneFrame, waterY, wetRadius, models, validTape, settings } = api
 const near = (a,b,eps=1e-5) => assert(Math.abs(a-b)<eps, a+' != '+b)
@@ -44,6 +44,20 @@ function neutral(x,y,r,tilt,w,h){
   return headCamera(w,h,x,y,r,tilt,tilt,0).bowl([0,0,1]).view
 }
 assert(api.panLimit>=70*rad && api.lookUp<=-30 && api.lookDown>=70)
+// The enlarged solo framing and the narrower trio share the same level
+// horizon, including the wrap of the environment map behind the viewer.
+for(const [w,h,r] of [[1280,820,204],[1280,820,131],[360,740,120],[3440,1440,358]]){
+  const t=api.seated*rad, lens=api.sceneLens(w,h,r)
+  const camera=yaw=>headCamera(w,h,w/2,h*.54,r,t,t,yaw,1,lens)
+  const front=camera(0),u=front.uniforms
+  if(w===1280)near(2*Math.atan(w/(2*front.focal))/rad,r===204?80:70,1)
+  const horizon=u.camera[1]-front.focal*u.forward[1]/u.down[1]
+  if(w>2*h)assert(horizon>.10*h,'keep the ridge in view on ultrawide displays')
+  for(let degree=-180;degree<=180;degree+=5){
+    const view=camera(degree*rad)
+    for(const x of [0,w/2,w])near(view.ray(x,horizon).y,0,1e-9)
+  }
+}
 for(const [w,h] of [[1609,1039],[3440,1440],[390,844],[844,390]]){
   const cx=w/2, cy=h*.508, r=Math.min(w*.365,h*.262)
   for(const seat of [16*rad,api.seated*rad,21*rad,35*rad,48*rad,60*rad,68*rad,85*rad,86*rad]){
@@ -168,6 +182,29 @@ const red=(x,y)=>lamps.data[((y-320)*lamps.width+x-512)*4]
 assert(red(886,405)>86)
 assert(red(867,405)<12)
 for(const x of [723,818,838,934,950,1045])for(let y=374;y<433;y++)assert.equal(red(x,y),0)
+const spill=(x,y)=>lamps.data[((y-320)*lamps.width+x-512)*4+3]
+assert(spill(875,507)>spill(889,507)+60,'a recessed pair of lamps')
+assert(spill(881,522)>spill(872,536)&&spill(872,536)>spill(855,567),'steps receding into shadow')
+for(const x of [700,860,905,1224])assert.equal(spill(x,492),0)
+// One rectangular textile contains the feet and the full resting rod.
+// Test the long runner as well as the portrait arrangement of three.
+for(const [compact,places] of [
+  [false,[[0,0,1]]],[true,[[0,0,1]]],
+  [false,[[-1.68,0,1],[1.41,0,.96]]],
+  [false,[[-3.288,0,1],[-.278,-.087,.966],[2.811,-.177,.932]]],
+  [true,[[0,0,1],[-.609,2.38,.351],[.468,2.368,.329]]]
+]){
+  const mid=[],span=[]
+  api.rugBounds(places.map(place=>({geom:{place}})),compact,mid,span)
+  assert.equal(span[0]>span[1],!compact)
+  const inside=(x,z,r)=>assert(Math.abs(x-mid[0])+r<span[0]&&Math.abs(z-mid[1])+r<span[1],
+    'off the rug '+JSON.stringify({compact,places,x,z,r,mid,span}))
+  for(const [x,z,k] of places)inside(x,z,k)
+  const [x,z,k]=places.at(-1)
+  const rest=places.length>1?api.ensembleRest:compact?api.narrowRest:api.wideRest
+  for(const t of [-api.pivot,1.598-api.pivot])
+    inside(x+k*(rest.radius*Math.cos(rest.angle)+t*rest.dx),z+k*(rest.radius*Math.sin(rest.angle)+t*rest.dz),.111*k)
+}
 // Compare exactly the same gust as a slow idle sequence and at 60 Hz.
 // No stretch in the warp, no movement along the line or at a frozen time.
 const slow=api.prayerFlags(3).cloth,fast=api.prayerFlags(3).cloth
@@ -192,12 +229,28 @@ for(let tick=1;tick<=120;tick++){
   }
 }
 assert(motion>.17)
+// Repeating a colour must not repeat the cut or seed of the hem.
+for(const mesh of [geometry.flags,geometry.portraitFlags]){
+  const {points:p,start,stride,panelSize,rows}=mesh.cloth
+  const ids=new Set(),hems=new Set()
+  for(let i=start;i<p.length/3;i+=panelSize){
+    const id=Math.floor(mesh.attributes.uv.array[2*i])
+    assert(!ids.has(id))
+    ids.add(id)
+    const heights=[]
+    for(let j=i;j<i+stride;j++)heights.push(p[3*j+1]-p[3*(j+rows*stride)+1])
+    hems.add(heights.map(y=>Math.round(1000*(y-heights[0]))).join())
+  }
+  assert.equal(hems.size,ids.size)
+}
 // Inclination of the segment between seam and hem centroids, at 60 Hz.
 {
   const cloth=api.prayerFlags(11).cloth,p=cloth.points
-  let peak=0,sum=0,n=0,low=90
+  const history=[]
+  let peak=0,sum=0,n=0,low=90,curve=0,simultaneous=0,delayed=0
   for(let k=1;k<=1800;k++){
     cloth.advance(k/60)
+    const angles=[]
     for(let i=cloth.start;i<p.length/3;i+=cloth.panelSize){
       let x=0,y=0,z=0
       for(let j=0;j<cloth.stride;j++){
@@ -206,12 +259,52 @@ assert(motion>.17)
       }
       const angle=Math.atan2(Math.hypot(x,z),-y)/rad
       low=Math.min(low,angle);peak=Math.max(peak,angle);sum+=angle;n++
+      // A fold carries the free side away from the straight chord.
+      const depth=row=>p[3*(i+cloth.stride*row)+2]-p[3*i+2]
+      curve+=Math.abs(depth(3)-.3*depth(10))+Math.abs(depth(7)-.7*depth(10))
+      // Follow the gust rather than the much faster flutter of the corners.
+      const j=angles.length,mean=.94*(history.at(-1)?.[j]??angle)+.06*angle
+      if(j&&k>60){
+        simultaneous+=(mean-angles[j-1])**2
+        delayed+=(mean-history[0][j-1])**2
+      }
+      angles.push(mean)
     }
+    history.push(angles)
+    if(history.length>11)history.shift()
   }
-  console.log('Flags (degrees)',{peak,mean:sum/n,low})
+  console.log('Flags (degrees)',{peak,mean:sum/n,low,lagError:delayed/simultaneous})
+  assert(delayed<simultaneous,'a gust reaches the next flag about 11 frames later')
+  assert(curve/n>.04,'the free edge flexes along the warp')
   assert(peak<=22 && low<4 && sum/n>7 && sum/n<13)
 }
 assert(slow.normals.every(Number.isFinite))
+// The shorter inner rings in a small water mesh must close without
+// cracks. Every edge except the outer 168 joins two different triangles.
+{
+  const {index,attributes:{position}}=geometry.pool
+  const p=position.array,edges=new Map()
+  assert(index.count<geometry.liquid.index.count/2)
+  let area=0
+  for(let i=0;i<index.count;i+=3){
+    const [a,b,c]=index.array.subarray(i,i+3)
+    const x=3*a,y=3*b,z=3*c
+    const twice=(p[y+2]-p[x+2])*(p[z]-p[x])-(p[y]-p[x])*(p[z+2]-p[x+2])
+    assert(twice>0,'consistent winding')
+    area+=twice/2
+    for(const [u,v] of [[a,b],[b,c],[c,a]]){
+      const k=Math.min(u,v)*position.count+Math.max(u,v)
+      edges.set(k,(edges.get(k)||0)+1)
+    }
+  }
+  let rim=0
+  for(const [k,n] of edges)if(n===1){
+    rim++
+    for(const i of [Math.floor(k/position.count),k%position.count])near(Math.hypot(p[i*3],p[i*3+2]),1,1e-6)
+  }else assert.equal(n,2)
+  assert.equal(rim,168)
+  near(area,84*Math.sin(Math.PI/84),1e-6)
+}
 assert(geometry.canopy.attributes.joint.count===geometry.canopy.attributes.position.count)
 for(const mesh of Object.values(geometry)){
   assert.equal(mesh.index.array.BYTES_PER_ELEMENT,2)
@@ -297,6 +390,66 @@ for(const radius of [.25,.37,.50,.65,.85,.96,1.04]){
 const frontWall={...api.handPoint(seatedView,0,.85),t:0}
 assert(frontWall.body)
 near(api.tapForce(frontWall,0),api.tapForce({r:1,t:0},0))
+// A whole-pixel mouse tracing a foreshortened arc should get the same
+// uninterrupted song as a subpixel touch. Include both outer bowls.
+for(const seat of [21,35,60])for(const [w,h,r] of [[1280,820,131],[2560,850,210],[390,844,60]]){
+  const tilt=seat*rad
+  const camera=headCamera(w,h,w/2,h/2,r,tilt,tilt,0,1,api.sceneLens(w,h,r))
+  for(const centre of [.17,.5,.78])for(const hover of [false,true]){
+    const {view,x,y}=camera.bowl(camera.seatAt(w*centre,h/2,r))
+    for(let k=0;k<8;k++){
+      const path=new api.RimPath()
+      for(let j=0;j<=90;j++){
+        const a=k*Math.PI/4+j*Math.PI/45
+        const [px,py]=view.point(vec(Math.cos(a),1,Math.sin(a)))
+        const p={...api.handPoint(view,(Math.round(px)-x)/r,(Math.round(py)-y)/r),t:j*16}
+        if(!j)path.begin(p,false,!hover)
+        else {
+          const step=path.follow(p,hover)
+          assert(step && !step.impact && !step.gap,'rounded arc '+[w,seat,centre,hover,k,j])
+        }
+      }
+      assert.equal(path.release(),0)
+    }
+  }
+}
+// Aim at known points of the actual mesh. A screen diagonal distorts the
+// ray through the lip, but must neither steer nor cancel a loaded hand.
+for(const seat of [21,35,60]){
+  const tilt=seat*rad,radius=seat===60?222:204
+  const camera=headCamera(1280,820,640,430,radius,tilt,tilt,0,1,api.sceneLens(1280,820,radius))
+  const {view,x,y,r}=camera.bowl([0,0,1])
+  for(const [degrees,ring] of [[180],[0],[-135],[-45],[135,12],[45,12],[90,10],[30,14]]){
+    const a=degrees*rad,[radius,height]=api.vessel[ring]??[1,1]
+    const [px,py]=view.point(vec(radius*Math.cos(a),height,radius*Math.sin(a)))
+    const sx=(px-x)/r,sy=(py-y)/r
+    const start={...api.handPoint(view,sx,sy),t:0}
+    near(wrapAngle(start.bearing-a),0,.055)
+    if(ring && seat===21)assert(start.body && start.edge===0,'wall under the ray')
+    for(const diagonal of [-35,-30,0,30,35]){
+      const path=new api.RimPath()
+      const d=start.screenAngle+diagonal*rad
+      const at=(s,t)=>({...api.handPoint(view,sx+s*Math.cos(d),sy+s*Math.sin(d)),t})
+      path.begin(start,false,true)
+      for(let i=1;i<=16;i++){
+        const step=path.follow(at(i*.028,i*12))
+        assert(!step.impact && !step.transfer)
+        if(i>9)assert(path.canRelease && step.gap>0,[seat,degrees,diagonal,i].join())
+      }
+      const before=path.release()
+      for(const t of [792,1392,8192]){
+        const step=path.follow(at(.442,t))
+        near(wrapAngle(step.angle-start.bearing),0)
+        assert(!step.impact && step.gap>.34 && path.canRelease && before>.68,[seat,degrees,diagonal,before,step.gap].join())
+        near(path.release(),before)
+      }
+      const hit=path.follow(at(-.05,8224))
+      assert(hit.impact>.85 && !hit.transfer)
+      near(wrapAngle(hit.angle-start.bearing),0)
+      assert.equal(path.release(),0,'only one stroke even after a long pause')
+    }
+  }
+}
 // Dampen alternating samples, settle without oscillating and keep the
 // tracking error on a steady sweep below a few pixels at a 150px radius.
 const steady=new Mallet()
@@ -417,11 +570,19 @@ const hover=new api.RimPath()
 hover.begin(sample(1,0,0))
 hover.follow(sample(1.44,0,150),true)
 assert(hover.follow(sample(-.7,0,194),true).impact>.86)
+assert.equal(hover.follow(sample(-1,0,215),true),null,'follow-through stops on entry')
+assert(hover.follow(sample(-1.46,0,850),true).gap>.3,'a fresh draw on the other side')
+const back=hover.follow(sample(-.97,0,900),true)
+assert(back.impact>.8 && Math.abs(back.angle)>3,'no stuck stop after the cursor crossed the bowl')
 hover.begin(sample(1.6,0,0))
 assert(!hover.follow(sample(.95,0,48),true).impact)
 hover.begin(sample(1,0,0))
 hover.follow(sample(1.51,0,128),true)
-assert(!hover.follow(sample(.94,0,1400),true).impact)
+assert(hover.follow(sample(.94,0,1400),true).impact>.8,'a quiet pause does not cancel the return')
+hover.begin(sample(1,0,0))
+hover.follow(sample(1.51,0,128),true)
+for(let i=1;i<=12;i++)assert(!hover.follow(sample(1.51-.05*i,0,128+i*105),true)?.impact,
+  'setting the mallet down slowly is still silent')
 const wheel=new api.ScrollTurn()
 let delta=0
 for(let t=0;t<440;t+=10){
@@ -537,7 +698,7 @@ near(api.shiftAt(api.seated*rad)/rad,10)
 const landscape=api.shaders.shade.split('vec3 landscape(vec3 direction')[1]
 assert.match(landscape,/float altitude=atan\(d.y,length\(d.xz\)\);/)
 assert.equal(landscape.match(/altitude\s*[-+*/]?=/g).length,1)
-for(const yaw of [-75,-55,0,55,75]){
+for(let yaw=-180;yaw<=180;yaw+=5){
   const t=api.seated*rad
   const cam=headCamera(1280,820,640,494,155,t,t,yaw*rad,1,api.sceneLens(1280,820,155))
   const fov=2*Math.atan(640/cam.focal)/rad
@@ -570,6 +731,11 @@ for(const fill of [0,.15,1]){
   assert(frame.deck.rear>frame.deck.matSize[1])
   const commands=frame.bowls[0]
   assert.equal(commands.some(([cmd])=>cmd==='liquid'),!!fill)
+  if(fill){
+    const {water,wetRadius:r,meniscus:[rise,run]}=commands.find(([cmd])=>cmd==='liquid')[1]
+    assert(rise>0&&water+rise<1)
+    near(r+run,wetRadius(water+rise))
+  }
   assert.equal(commands.some(([,u])=>u.jet===1),!!fill)
   assert(commands.some(([cmd])=>cmd==='mallet'))
   assert.equal(!!frame.flags,s.place!==2)

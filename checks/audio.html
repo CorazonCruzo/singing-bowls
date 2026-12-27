@@ -110,6 +110,13 @@ async function model(){
     return [...list,song]
   }
   const cases={
+    'v2 отклик':[make=>{
+      const a=make(144,0,rich),b=make(288,1,rich)
+      const v=a.hit(1,.82,.39,.1,[a,b])
+      if(!b.state.voices[0]?.passive)throw Error('Нет отклика от октавы')
+      b.press(.8,.56);b.release(.78)
+      return [v,...b.state.voices]
+    }],
     'v2 удары':[blows],
     'v2 удары в экспорте':[blows,false],
     'v2 пение':[wood],
@@ -270,6 +277,7 @@ async function seams(){
     for(let t=40;t<edge*2+9000;t+=2130)events.push([t,1,0,216,.8,.7,.4,.6,0,0])
     // Right before the boundary, on it and right after.
     for(const n of [1,2])for(const d of [-7,0,5])events.push([n*edge+d,2,0,288,.9,.8,-1,.6,0,0])
+    if(model===2)events.push([edge-12,0,0,144,.92,.84,.4,.6,1,0])
     events.sort((a,b)=>a[0]-b[0])
     const tape={name:'Стык',notes:[144,216,288],shape:{rich:1,pulse:1},ms:edge*2+15000,events,...model===2?{model}:{}}
     const whole=(await renderTape(tape)).getChannelData(0)

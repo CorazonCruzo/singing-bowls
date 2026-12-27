@@ -92,23 +92,27 @@ function chartTable(i){
   })
   return chartTables[i]=table
 }
-// Sum of n complex waves, in place. n is a power of two.
-const twiddles={}
-function fourier(re,im,n){
-  const w=twiddles[n]??=Float64Array.from({length:n},(_,i)=>i<n/2?Math.cos(2*Math.PI*i/n):Math.sin(2*Math.PI*(i-n/2)/n)),half=n/2
-  for(let i=1,j=0;i<n;i++){
-    let bit=half
-    for(;j&bit;bit>>=1)j^=bit
-    j^=bit
-    if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}
+// Deposit each angular order in bit-reversed order once, as we sum the
+// modes. Both complex fields share the same FFT and the same twiddles.
+const transforms=charts.map(({around:n})=>{
+  const bin=new Uint16Array(n),w=new Float64Array(n)
+  for(let i=0;i<n;i++){
+    bin[i]=(bin[i>>1]>>1)+(i&1)*(n/2)
+    w[i]=i<n/2?Math.cos(2*Math.PI*i/n):Math.sin(2*Math.PI*(i-n/2)/n)
   }
+  return {bin,w}
+})
+function fourier(ar,ai,br,bi,w){
+  const n=w.length,half=n/2
   for(let size=1;size<n;size*=2){
     const step=half/size
     for(let k=0;k<size;k++){
       const c=w[k*step],s=w[half+k*step]
       for(let a=k;a<n;a+=2*size){
-        const b=a+size,x=re[b]*c-im[b]*s,y=re[b]*s+im[b]*c
-        re[b]=re[a]-x;im[b]=im[a]-y;re[a]+=x;im[a]+=y
+        const b=a+size,x=ar[b]*c-ai[b]*s,y=ar[b]*s+ai[b]*c
+        const dx=br[b]*c-bi[b]*s,dy=br[b]*s+bi[b]*c
+        ar[b]=ar[a]-x;ai[b]=ai[a]-y;ar[a]+=x;ai[a]+=y
+        br[b]=br[a]-dx;bi[b]=bi[a]-dy;br[a]+=dx;bi[a]+=dy
       }
     }
   }
@@ -120,8 +124,44 @@ function fourier(re,im,n){
 // All times and thresholds use the true length.
 const closeUp=3
 const orders=[2,3,4,5,6]
-const drive=9.6,steepness=[.45,.41,.36,.30,.24]
+const drive=9.6,steepness=[.49,.39,.32,.26,.20]
 const fanChart={sector:24,rows:24}
+// A landing used to repeat Miller's entire descent for each root. Expand
+// about the closest pressure row instead. J'_m = (J_{m-1}-J_{m+1})/2
+// gives all the derivatives, including at zero where J_{-m}=(-1)^m J_m.
+// |J_m^(n)| ≤ 1 by the integral representation. With 24 rows and α<40
+// the neglected term is bounded by (40/46)^18 / 18! < 1.4e-17.
+const terms=18
+let radialTable
+function pressureTable(){
+  if(radialTable)return radialTable
+  const {rows}=fanChart,modes=swells(),work=new Float64Array(2*terms+1),j=[]
+  radialTable=new Float64Array(rows*modes.length*terms)
+  for(let row=0;row<rows;row++)for(let i=0;i<modes.length;i++){
+    const {m,a}=modes[i],at=(row*modes.length+i)*terms
+    besselAt(a*row/(rows-1),m+terms,j)
+    for(let k=0;k<=2*terms;k++){
+      const order=m+k-terms
+      work[k]=order>=0?j[order]:order%2?-j[-order]:j[-order]
+    }
+    radialTable[at]=work[terms]
+    let factorial=1
+    for(let n=1;n<terms;n++){
+      for(let k=0;k<=2*(terms-n);k++)work[k]=.5*(work[k]-work[k+2])
+      factorial*=n
+      radialTable[at+n]=work[terms-n]/factorial
+    }
+  }
+  return radialTable
+}
+function radialAt(table,at,dx){
+  let value=table[at+terms-1]
+  for(let j=terms-2;j>=0;j--)value=value*dx+table[at+j]
+  return value
+}
+// Short waves launched on re-entry. Keep the most recent packets separate
+// from the low modes, which retain the momentum of every impact.
+const beadCount=10,beadK=2*Math.PI/.0084
 const bearings=Array.from({length:fanChart.sector},(_,s)=>{
   const b=2*Math.PI*s/fanChart.sector
   return [Math.cos(b),Math.sin(b)]
@@ -179,11 +219,14 @@ class Pond{
     // The strength of the ripples, 0…1: shape, distance, bearing within a sector.
     const cells=sizes*rows*sector
     this.envelopes=new Float32Array(2*cells)
-    this.fans=this.envelopes.subarray(0,cells);this.travel=this.envelopes.subarray(cells)
+    this.fans=new Float32Array(cells)
+    this.cross=this.envelopes.subarray(0,cells);this.travel=this.envelopes.subarray(cells)
+    this.rings=new Float32Array(4*beadCount);this.impacts=0
     this.reach=new Float64Array(sizes*rows)
     this.returns=[];this.origin=null
     this.tones=Array.from({length:sizes},()=>({hz:0,k:0,calm:0,lift:0,shake:0,grown:false,
       delay:new Float64Array(rows),attenuation:new Float64Array(rows),pump:new Float64Array(rows),
+      arrival:new Float64Array(rows),spread:new Float64Array(rows),
       history:[]}))
     this.shown=new Float32Array(4*sizes)
     this.swing=[0,0,0];this.glow=0;this.ripe=0
@@ -199,6 +242,7 @@ class Pond{
     if(water===this.water&&wet===this.wet)return
     const h=Math.max(2e-4,depthOf(water)),radius=basin*wet,{rows}=fanChart
     this.water=water;this.wet=wet;this.depth=h
+    this.ringSpeed=groupSpeed(beadK,swingOf(beadK,h),h)/basin
     swells().forEach(({m,a},i)=>{
       const k=a/radius,w=swingOf(k,h)
       this.k[i]=k;this.yields[i]=k*Math.tanh(k*h)
@@ -208,7 +252,7 @@ class Pond{
     // What a pressure along the wall gives to every swell, see `lift` and `kick`.
     this.lifts=this.project((j,r)=>this.reach[j*rows+r]**2,j=>[0,2*(j+2)])
     this.bends=this.project((j,r)=>this.reach[j*rows+r],j=>[j+2])
-    this.stepOf=null
+    this.stepOf=null;this.lastWidth=null
   }
   // The shares of the swells in a function of the distance times cos mθ.
   project(f,select){
@@ -223,12 +267,7 @@ class Pond{
   }
   // The shape of a swell on the rows of the fans.
   shape(i,r){
-    const {rows}=fanChart,n=swells().length
-    if(!Pond.shapes){
-      Pond.shapes=new Float64Array(n*rows)
-      swells().forEach(({m,a},k)=>{for(let row=0;row<rows;row++)Pond.shapes[k*rows+row]=besselAt(a*row/(rows-1),m)[m]})
-    }
-    return Pond.shapes[i*rows+r]
+    return pressureTable()[(r*swells().length+i)*terms]
   }
   // Give a swell a speed or, with `rise`, a height, `age` seconds ago. The motion
   // since then is exact, so it does not matter when the next frame comes.
@@ -243,15 +282,46 @@ class Pond{
   // `push` is its momentum over the density of water, in bowl radii.
   tap(x,z,wide,push,age=0){
     if(!this.wet)return
-    const r=Math.min(1,Math.hypot(x,z)/this.wet),a=Math.atan2(z,x),j=besselAt(0,0)
+    const r=Math.min(1,Math.hypot(x,z)/this.wet),a=Math.atan2(z,x)
+    const list=swells(),last=fanChart.rows-1,row=Math.round(r*last),dr=r-row/last
+    const table=pressureTable(),offset=row*list.length*terms
+    const weights=this.tapWeights??=new Float64Array(list.length)
+    if(wide!==this.lastWidth){
+      this.lastWidth=wide
+      for(let i=0;i<list.length;i++){
+        const {a,share}=list[i],soft=Math.exp(-.5*(a/this.wet*wide)**2)
+        weights[i]=soft<1e-4?0:-this.yields[i]*basin*soft/(share*this.wet*this.wet)
+      }
+    }
     let order=-1,cos=1,sin=0
-    swells().forEach(({m,a:alpha,share},i)=>{
+    for(let i=0;i<list.length;i++){
+      if(!weights[i])continue
+      const {m,a:alpha}=list[i]
       if(m!==order){order=m;cos=Math.cos(m*a);sin=Math.sin(m*a)}
-      const k=alpha/this.wet,soft=Math.exp(-.5*(k*wide)**2)
-      if(soft<1e-4)return
-      const v=-push*this.yields[i]*basin*soft*besselAt(alpha*r,m,j)[m]/(share*this.wet*this.wet)
+      const v=push*weights[i]*radialAt(table,offset+i*terms,alpha*dr)
       this.nudge(i,v*cos,v*sin,age)
-    })
+    }
+  }
+  // A short dispersive packet just beyond the cut-off of the chart. The
+  // front travels with dω/dk. Its slope decays with cylindrical spreading.
+  land(x,z,push,age){
+    this.tap(x,z,.04,2.1*push,age)
+    if(!this.wet||push<6e-6)return
+    const d=this.ringSpeed*age,size=.25*Math.min(1,Math.sqrt(push/7e-5))
+    if(d>.47)return
+    if(this.impacts===beadCount){this.rings.copyWithin(0,4);this.impacts--}
+    this.rings.set([x,z,d,size],4*this.impacts++)
+  }
+  spread(dt){
+    let n=0
+    for(let i=0;i<4*this.impacts;i+=4){
+      const d=this.rings[i+2]+dt*this.ringSpeed
+      if(d>.47)continue
+      if(n!==i)this.rings.copyWithin(n,i,i+4)
+      this.rings[n+2]=d;n+=4
+    }
+    this.rings.fill(0,n,this.impacts*4)
+    this.impacts=n/4
   }
   // The cushion first stops and then returns the bowl. Three impulses +1,-2,+1
   // cancel both net velocity and displacement. Split the step at each impulse
@@ -288,11 +358,12 @@ class Pond{
     this.last=Math.max(t,this.last??t)
     if(wet<.05){this.hush();return}
     this.settle(water,wet)
+    if(this.impacts)this.spread(dt)
     // At least 60 looks a second, the same water on a slow and a fast display.
     const parts=Math.min(24,Math.max(1,Math.ceil(dt*60-.1)))
     for(let i=1;i<=parts;i++){
       const heard=hear?.(t-1000*dt*(1-i/parts)),d=dt/parts
-      if(d)this.follow(d,heard,flow,pour)
+      if(d)this.follow(d,heard,flow,pour,i===parts)
       // A clock that starts anew brings new blows with small numbers.
       if(heard?.blows?.some(b=>b.at+b.age<this.heard-.3))this.heard=-Infinity
       for(const blow of heard?.blows??[])if(blow.at>this.heard){
@@ -306,7 +377,7 @@ class Pond{
     const {rows}=fanChart,h=this.depth,R=basin*this.wet,w=Math.PI*hz
     const k=waveNumber(hz,h),wall=waveNumber(2*hz,h)
     const calm=calmingOf(k,w,h),loss=calmingOf(wall,2*w,h)
-    const range=groupSpeed(k,w,h)/calm,speed=groupSpeed(wall,2*w,h)
+    const subSpeed=groupSpeed(k,w,h),range=subSpeed/calm,speed=groupSpeed(wall,2*w,h)
     // Threshold acceleration ~ γω/k. For a fixed displacement the acceleration
     // grows as ω². Calibrate one full fundamental in threshold units, not dB.
     const shake=j?drive*(w*k/calm)/(Math.PI*base.hz*base.k/base.calm):drive
@@ -319,18 +390,42 @@ class Pond{
       // both value and derivative at its edge without a singular pole.
       const spread=u<.20?.10+2.5*u*u:u
       tone.attenuation[r]=Math.exp(-loss*tone.delay[r])/Math.sqrt(spread)
+      tone.arrival[r]=distance/subSpeed
+      tone.spread[r]=Math.exp(-distance/range)/Math.sqrt(Math.max(.32,u))
       // Local excitation by the wall field, with viscous loss along the ray.
       tone.pump[r]=Math.sqrt(this.reach[j*rows+r]/Math.max(.32,u))*Math.exp(-distance/range)
     }
+    tone.strongest=Math.max(...tone.pump)
   }
   // The incoming train at r left the wall distance/c_g ago. Interpolate the
   // three Stokes components before projecting, so nodes can pass through zero.
-  incoming(tone,j,d,all,along,aside,scale){
-    const {history,delay,attenuation}=tone,{rows,sector}=fanChart
+  incoming(tone,j,d,all,along,aside,scale,display=true){
+    const {history,delay,attenuation,arrival,spread}=tone,{rows,sector}=fanChart
+    const sqrt=Math.sqrt
     const t=(history.at(-1)?.[0]??0)+d
-    history.push([t,all*scale,along*scale,aside*scale])
-    while(history.length>2&&history[1][0]<t-delay[0])history.shift()
-    let l=0
+    let packet
+    while(history.length>1&&history[1][0]<t-Math.max(delay[0],arrival[0]))packet=history.shift()
+    packet??=new Float64Array(5+sector)
+    packet[0]=t;packet[1]=all*scale;packet[2]=along*scale;packet[3]=aside*scale
+    // A saturated standing crest can outlive the local driving force.
+    // What radiates inwards is the part being fed *there*, at the rim.
+    // Keep all samples of the nonlinear source, including narrow minima
+    // between antinodes. Its mean alone is sufficient at the focus.
+    const rim=((j+1)*rows-1)*sector
+    let dc=0
+    for(let s=0;s<sector;s++){
+      const [c,b]=bearings[s],a=this.fans[rim+s]
+      const drive=.5*Math.max(0,all+along*c+aside*b)/(.04+all)
+      const emit=a*a*drive*(.24+1.02*drive)
+      dc+=emit;packet[5+s]=emit
+    }
+    packet[4]=dc/sector
+    history.push(packet)
+    // At a low display rate keep every source sample, including the
+    // crest of a short strike. Only the final step needs the full map.
+    // Write the last, silent map too, before the history can be retired.
+    if(!display&&(tone.grown||all>=1e-8))return
+    let l=0,q=0
     for(let r=0;r<rows;r++){
       const when=t-delay[r]
       while(l+2<history.length&&history[l+1][0]<when)l++
@@ -340,13 +435,20 @@ class Pond{
       // Opposing wave packets overlap at the focus. Keep the mean power
       // there and recover the angular contrast smoothly out to half radius.
       const u=Math.min(1,2*r/(rows-1)),contrast=u*u*(3-2*u)
+      const start=t-arrival[r]
+      while(q+2<history.length&&history[q+1][0]<start)q++
+      const h=history[q],k=history[q+1]??h,g=h===k?0:(start-h[0])/(k[0]-h[0])
+      const mean=(1-contrast)*(h[4]+g*(k[4]-h[4]))
+      const atten=start<h[0]?0:spread[r]
       for(let s=0;s<sector;s++){
         const pair=bearings[s],v=.5*(x+contrast*(y*pair[0]+z*pair[1]))
-        this.travel[offset+s]=v>0?fade*Math.sqrt(v):0
+        this.travel[offset+s]=v>0?fade*sqrt(v):0
+        const emitted=mean+contrast*(h[5+s]+g*(k[5+s]-h[5+s]))
+        this.cross[offset+s]=.16*this.fans[offset+s]+(emitted>0?.904*atten*sqrt(emitted):0)
       }
     }
   }
-  follow(d,heard,flow,pour){
+  follow(d,heard,flow,pour,display=true){
     const {fans,tones}=this,{sector,rows}=fanChart,waves=heard?.waves
     const power=waves?.[0].power??[0,0,0],ease=1-Math.exp(-d/.05)
     this.glow+=ease*(Math.min(1,heard?.level??0)-this.glow)
@@ -358,13 +460,15 @@ class Pond{
       const [all,along,aside]=wave?.power??[0,0,0],coupling=wave?.coupling??1
       if(hz&&(hz!==tone.hz||tone.base!==tones[0].hz))this.tune(tone,j,hz,tones[0])
       if(!tone.k||(!tone.grown&&all<1e-8&&!tone.history.length))continue
-      this.still=false;tone.grown=false
+      this.still=false
       const {calm,pump}=tone,shake=tone.shake*coupling
       // Saturate the slope of breaking harmonic waves, not their frequency.
-      const slope=.34/(1+.85*j),gain=8.0*Math.sqrt(coupling)
-      this.incoming(tone,j,d,all,along,aside,(slope*gain)**2/(1+all*gain*gain))
-      if(all<1e-8&&tone.history.every(v=>v[1]<1e-8))tone.history.length=0
-      for(let s=0;s<sector;s++){
+      const slope=.25/(1+.85*j),gain=2.7*Math.sqrt(coupling)
+      // No seed can grow when even the strongest possible crest is
+      // subcritical. Existing fans still decay through the same law.
+      const possible=tone.grown||shake*tone.strongest*Math.sqrt(.5*(all+Math.hypot(along,aside)))>1
+      tone.grown=false
+      if(possible)for(let s=0;s<sector;s++){
         const pair=bearings[s],swing=shake*Math.sqrt(Math.max(0,.5*(all+along*pair[0]+aside*pair[1])))
         for(let r=rows-1;r>=0;r--){
           const i=(j*rows+r)*sector+s,push=swing*pump[r]
@@ -379,6 +483,8 @@ class Pond{
           if(!j&&r===rows-2&&next>this.ripe)this.ripe=next
         }
       }
+      this.incoming(tone,j,d,all,along,aside,(slope*gain)**2/(1+all*gain*gain),display)
+      if(!tone.grown&&all<1e-8&&tone.history.every(v=>v[1]+v[4]<1e-8))tone.history.length=0
       const lift=.5*Math.min(tone.lift*all*coupling**2,loftiest)/Math.max(all,1e-9)
       for(const [n,i,share] of this.lifts)if(n===j){
         const size=lift*share*earth*this.yields[i]
@@ -437,11 +543,12 @@ class Pond{
       const k=this.k[i]*basin,w=this.pace[i]
       for(const n of [2*i,2*i+1])if(Math.abs(this.high[n])*k>3e-4||Math.abs(this.fast[n])*k>3e-4*w||this.push[n])return false
     }
-    return !this.returns.length&&this.envelopes.every(a=>a<.0004)
+    return !this.impacts&&!this.returns.length&&this.envelopes.every(a=>a<.0004)
   }
   hush(){
     if(this.still&&this.origin==null)return
-    for(const list of [this.high,this.fast,this.push,this.pull,this.envelopes])list.fill(0)
+    for(const list of [this.high,this.fast,this.push,this.pull,this.fans,this.envelopes,this.rings])list.fill(0)
+    this.impacts=0
     for(const tone of this.tones){tone.grown=false;tone.history.length=0}
     this.returns.length=0;this.origin=null
     this.ripe=0
@@ -460,6 +567,7 @@ class Pond{
     }
     this.blank=false;this.detail=detail;this.version++
     const table=chartTable(detail),list=swells(),{high}=this,mask=around-1
+    const {bin,w}=transforms[detail]
     const [ar,ai,br,bi]=this.waves?.[detail]??((this.waves??=[])[detail]=Array.from({length:4},()=>new Float64Array(around)))
     const loud=[]
     for(let i=0;i<list.length;i++)if(Math.abs(high[2*i])+Math.abs(high[2*i+1])>2e-7)loud.push(i)
@@ -467,16 +575,17 @@ class Pond{
       ar.fill(0);ai.fill(0);br.fill(0);bi.fill(0)
       for(const i of loud){
         const {m,a}=list[i],k=a/this.wet,at=3*(i*rows+row),c=high[2*i]/2,s=high[2*i+1]/2
-        const J=table[at+1],up=(m+1)&mask,down=(1-m)&mask,low=k*table[at],top=k*table[at+2],bend=-k*k*J
+        const J=table[at+1],low=k*table[at],top=k*table[at+2],bend=-k*k*J
         // η+i∇²η is c·cos mθ+s·sin mθ, a wave each way round.
-        ar[m]+=c*J+s*bend;ai[m]+=c*bend-s*J
-        const back=-m&mask
+        const front=bin[m],back=bin[-m&mask]
+        ar[front]+=c*J+s*bend;ai[front]+=c*bend-s*J
         ar[back]+=c*J-s*bend;ai[back]+=c*bend+s*J
         // ∂x+i∂z of J(kr)e^{imθ} is -kJ₊e^{i(m+1)θ}, ∂x-i∂z is kJ₋e^{i(m-1)θ}.
+        const up=bin[m+1],down=bin[(1-m)&mask]
         br[up]-=c*top;bi[up]+=s*top
         br[down]+=c*low;bi[down]+=s*low
       }
-      fourier(ar,ai,around);fourier(br,bi,around)
+      fourier(ar,ai,br,bi,w)
       for(let j=0,o=4*row*around;j<around;j++,o+=4){
         out[o]=ar[j];out[o+1]=br[j];out[o+2]=bi[j];out[o+3]=ai[j]
       }
@@ -486,10 +595,17 @@ class Pond{
   // Both displayed wave numbers, the incoming phase and the first contact.
   // Once a standing wave is born, moving the exciter cannot spin its carrier.
   lace(){
-    this.tones.forEach(({k,wall},j)=>{
+    this.radiating=this.sounding=0
+    this.tones.forEach(({k,wall,history,grown},j)=>{
+      // At a radial node an oblique ray can still arrive from a neighbouring
+      // crest. Cull a whole order only after the last packet has passed.
+      if(grown||history.some(packet=>packet[4]>1e-8))this.radiating|=1<<j
+      // Even the maximum geometrical gain sqrt(10) cannot bring this
+      // much power above the shader's .00025 slope threshold.
+      if(history.some(packet=>packet[1]>1e-9))this.sounding|=1<<j
       this.shown[4*j]=k*basin/closeUp;this.shown[4*j+1]=(wall||0)*basin/closeUp
       const n=orders[j]
-      this.shown[4*j+2]=n*Math.max(1,Math.round(.36*k*basin*this.wet/(closeUp*n)))
+      this.shown[4*j+2]=n*Math.max(1,Math.round(.43*k*basin*this.wet/(closeUp*n)))
       this.shown[4*j+3]=this.origin??0
     })
     return this.shown

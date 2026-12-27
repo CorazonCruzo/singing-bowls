@@ -224,6 +224,34 @@ for (const fill of [.08,.3,.76,1]) {
   }
   assert(crown > 200, 'a crown, fill ' + fill)
 }
+// Begin filling or draining after a bead has already left the surface.
+// Its velocity must not change until the exact descending intersection
+// with the moving water, even between two slow display frames.
+for(const rise of [-.42,0,.42])for(const fps of [30,60,144]){
+  const spray=new m.Spray(),still=wave({ripe:0})
+  spray.step(0,still,0,1)
+  const d=spray.flights[0],v=3.7,start=.015
+  Object.assign(d,{x:.1,z:.2,y:still.water,size:.012})
+  spray.leap(d,v,.7,0,still.wet)
+  spray.step(1000*start,still,0,1)
+  const speed=Math.sqrt((v-rise)**2+2*m.gravity*start*rise)
+  const due=(v-rise+speed)/m.gravity
+  let hits=0
+  for(let t=start+1/fps;t<.16;t+=1/fps){
+    const water=still.water+rise*(t-start)
+    spray.step(t*1000,{...still,water,wet:m.wetRadius(water)},0,1,(x,z,push,late)=>{
+      hits++
+      near(t-late,due,1e-10,'the bead lands on the moving level')
+      near(x,.1+.7*due,1e-10,'horizontal reach')
+      near(push,4.2*.012**3*speed,1e-12,'momentum relative to the surface')
+    })
+    if(spray.count){
+      near(spray.drops[1],still.water+v*t-.5*m.gravity*t*t,1e-6,'unperturbed parabola')
+      assert(spray.drops[1]>=water-1e-6)
+    }
+  }
+  assert.equal(hits,1)
+}
 // The clock may stop, run back or jump.
 {
   const spray = new m.Spray(), w = wave()

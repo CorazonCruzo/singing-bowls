@@ -30,8 +30,16 @@ const contacts=new Map()
 const softly=.32,plainly=.75,palmAfter=220
 const uiOpen=()=>!!document.querySelector('dialog[open],.drawer:not([hidden])')
 let lookDrag=null
+// Keep the same scale for the native thumb, the filled part of the track
+// and the accessible value, also after a preset or a keyboard shortcut.
+function setRange(field,value){
+  field.value=value
+  const part=(field.value-field.min)/(field.max-field.min)
+  field.style.setProperty('--fill',100*part+'%')
+}
 function volume(){
   const v=+$('volume').value
+  setRange($('volume'),v)
   if(v) oldVolume=v
   $('mute').querySelector('use').setAttribute('href',v?'#sound':'#silent')
   $('mute').ariaLabel=tr(v?'mute':'unmute')
@@ -63,8 +71,11 @@ function soundProfile(){
   return {...studio?.shape(),count:units.length,amount:settings.amount,tool:settings.tool,model}
 }
 function wake(){if(!frame)frame=requestAnimationFrame(draw)}
-function draw(t){
+function draw(){
   frame=0
+  // A rAF stamp belongs to the beginning of the refresh. The audio
+  // clock has kept running while other callbacks were painting.
+  const t=performance.now()
   conduct(t)
   for(const u of units){
     u.advance(t)
@@ -99,6 +110,7 @@ class Unit{
     }
     this.label=el.querySelector('.toneLabel')
     this.tuning=el.querySelector('.pitch')
+    this.resonance=0
     this.tuning.onclick=()=>openTuner(this)
     this.tune(values[i],false)
     // Space can switch :focus-visible on after a pointer strike. Show
@@ -109,10 +121,24 @@ class Unit{
     btn.ondragstart=e=>e.preventDefault()
     btn.onclick=e=>{if(e.detail===0&&!e.pointerType&&!uiOpen())this.hit(.7,e.shiftKey?softly:plainly)}
   }
+  // Show which note is sounding without a second animation clock.
+  resonate(level){
+    const pull=this.pose.grip&&!this.palm?clip(this.pose.gap*1.8):0
+    const next=reduce?0:Math.round(24*Math.max(pull,Math.sqrt(level)))
+    if(this.muffled!==!!this.palm){
+      this.muffled=!!this.palm
+      this.el.classList.toggle('muffled',this.muffled)
+    }
+    if(next===this.resonance)return
+    this.resonance=next
+    this.el.style.setProperty('--voice',next/24)
+  }
   locate(e) {
     const {x, y, r, view} = this.geom
     const sx = e.clientX - x, sy = e.clientY - y
     const p = handPoint(view, sx / r, sy / r)
+    p.clientX = e.clientX
+    p.clientY = e.clientY
     p.centre = p.screen < Math.min(.10, 11 / r)
     const now = performance.now()
     p.t = e.isTrusted && e.timeStamp > 0 && Math.abs(now-e.timeStamp)<1500 ? e.timeStamp : now
@@ -127,14 +153,18 @@ class Unit{
   get rest() {
     return units.length > 1 ? ensembleRest : terrace.w < terrace.h * 1.13 ? narrowRest : wideRest
   }
-  steer(angle, t, gap = 0, transfer = false) {
+  steer(angle, t, gap = 0, transfer = false, press = false) {
     if (!this.pose.rest) this.pose.advance(t, this.rest)
-    this.pose.guide(angle, t, gap, transfer)
+    this.pose.guide(angle, t, gap, transfer, press ? this.geom.rod : null)
+    const travel=units[0]?.pose?.traveller
+    if (press && travel && (travel.index!==this.i || travel.arc)) transferMallet(units,this,t,travel)
     wake()
   }
   prepareHit(r, strength, t, moving = false) {
     if (this.impact) this.contact()
-    this.pose.windUp(t, moving)
+    const travel=units[0]?.pose?.traveller
+    const arc=travel?.index===this.i && travel.arc
+    this.pose.windUp(t, moving, strength, arc ? arc.start+arc.duration : t)
     // The sound is due when the pad arrives. Let the device have it now
     // instead of after the next frame.
     const at = this.pose.swing.end
@@ -152,7 +182,7 @@ class Unit{
   roll(e) {
     if (this.pose.grip || this.impact || this.locked || this.key) return
     const p = this.locate(e)
-    const angle = this.pose.moving ? this.pose.target : p.centre ? this.rest.angle : p.a
+    const angle = this.pose.moving ? this.pose.target : p.centre ? this.rest.angle : p.bearing
     this.pose.hover = true
     this.hoverAt = null
     this.path.clear()
@@ -163,7 +193,7 @@ class Unit{
     const p = this.pose
     const frameMs = clip(t - (this.lastFrame ?? t), 0, 370)
     this.lastFrame = t
-    if (this.tap) p.pull = strikeGap(tapForce(this.tap, this.path.movedAt ?? t))
+    if (this.tap) p.pull = strikeGap(tapForce(this.tap, t))
     const turn = this.scroll.take(t)
     if (turn) {
       this.steer(wrapAngle(p.target + turn), t)
@@ -209,10 +239,16 @@ class Unit{
     this.reach = null
     return false
   }
+  holdingDraw(e) {
+    const p = this.path.last
+    return this.pose.hover && this.path.free && p &&
+      Math.hypot(e.clientX-p.clientX,e.clientY-p.clientY)<16
+  }
   down(e) {
     if (this.impact) this.contact()
     const p = this.locate(e)
     const hand = this.pose
+    const takeDraw = this.holdingDraw(e) && !nearMetal(p)
     this.touch = e.pointerType === 'touch'
     unlock()
     studio?.giveWay()
@@ -221,29 +257,42 @@ class Unit{
     this.driftAt = null
     this.tap = null
     this.stroke = null
+    this.motion.prev = null
     this.hoverAt = null
     this.scroll = new ScrollTurn()
     hand.grip = true
     hand.hover = false
+    hand.awaited = false
+    hand.rubAt = -Infinity
+    hand.speed = 0
+    hand.previousTarget = hand.angle
+    const travel = units[0]?.pose?.traveller
     const handle = this.handleAt(e)
-    if (!studio?.noRub() && handle >= 0 && (hand.lift < .72 || handle > .32)) {
+    // A projected stick can cover the intended lip, wall or palm. Only
+    // take the wood itself away from these targets and out of flight.
+    const wood = p.edge>.045 || p.r>=.31 && p.r<.99 && hand.lift>=.72
+    if (!studio?.noRub() && !takeDraw && wood && !hand.flight && !travel?.arc &&
+        handle >= 0 && (hand.lift < .72 || handle > .32)) {
       const table = hand.lift < .72
-      const angle = wrapAngle(hand.angle)
+      const angle = p.r>=.93 && nearMetal(p) ? p.bearing : wrapAngle(hand.angle)
       const g = this.grasp = new HandleDrag(p,handle,angle,table,hand.gap,this.geom.view.seat)
       hand.carry = gripPoint(this.geom,g)
-      const travel = units[0]?.pose?.traveller
-      if (travel?.index === this.i) travel.arc = null
       if (table) hand.pickup = hand.lift
-      const free = table || hand.gap > .06
-      this.path.begin(g.sample(p,0,0),free,!free)
+      this.tap = {...g.sample(p,0,0),body:true}
+      this.path.begin(this.tap,table || hand.gap > .06,true)
       this.point(angle,p.t,hand.gap)
       return
     }
+    if (takeDraw) {
+      this.path.canRelease = true
+      this.steer(this.path.drawAngle,p.t,hand.pull,false,true)
+      return
+    }
     const angle = p.centre ? hand.moving ? hand.angle : this.rest.angle : p.bearing
-    const free = p.r > 1.14 && !p.body
+    const free = p.edge > .10
     this.path.begin(p, free, true)
     this.tap = p
-    this.steer(angle, p.t, strikeGap(tapForce(p, p.t)))
+    this.steer(angle, p.t, strikeGap(tapForce(p, p.t)),false,true)
     if (p.r < .31 && this.peak(p.t) > .02) {
       // The first voice has no palm on its tapes, only silence.
       const palm = this.synth.state.model === 2
@@ -256,6 +305,7 @@ class Unit{
   }
   leaveRim() {
     this.hoverAt = null
+    this.reach = null
     if (!this.pose.hover) return
     this.stroke = null
     this.path.clear()
@@ -298,23 +348,23 @@ class Unit{
     if (this.impact || this.palm) return
     if (!hand.grip) {
       const handle = this.handleAt(e)
-      if (handle >= 0 && !hand.moving) return this.leaveRim()
-      if (handle > .32 && !hand.hover || this.reachingHandle(e)) {
+      if (handle >= 0 && !hand.moving && !nearMetal(p)) return this.leaveRim()
+      if (this.reach && Math.hypot(e.clientX-this.reach.x,e.clientY-this.reach.y)<14) return
+      if (handle > .32 && !hand.hover && !nearMetal(p) || this.reachingHandle(e)) {
         if (hand.lift > .96) hand.seen = p.t
         return
       }
       // After unlocking sound, an outward and back flick also works
       // without a button. Entering from the background alone is silent.
-      const fromBowl = room?.ctx.state === 'running' && this.hoverAt?.r <= 1.2
+      const fromBowl = room?.ctx.state === 'running' && this.hoverAt && nearMetal(this.hoverAt)
       const outside = p.screen > (fromBowl ? 2.1 : 1.34)
-      const returning = outside && this.path.free && p.t-this.path.drawnAt<850 &&
-        this.path.last && rimContact(this.path.last,p,this.path.contactRadius)
+      const returning = outside && this.path.contact(p)
       if (this.locked || this.key || (outside && !returning)) {
         this.leaveRim()
         return
       }
       if (p.t - this.scroll.last < 230) return
-      if (!this.hoverAt || (!hand.hover && this.hoverAt.r>1.2 && p.r<=1.2)) {
+      if (!this.hoverAt || (!hand.hover && !nearMetal(this.hoverAt) && nearMetal(p))) {
         this.hoverAt = p
         this.path.begin(p)
         return
@@ -324,20 +374,26 @@ class Unit{
         this.scroll = new ScrollTurn()
       }
       if (!hand.hover) {
-        if (p.centre || (!room && (p.r < .65 || p.r > 1.22))) {
+        if (p.centre || (!room && (p.r < .65 || !nearMetal(p)))) {
           this.hoverAt = null
           return
         }
-        const draw = fromBowl && p.r > 1.10 && p.screen > this.hoverAt.screen+.05
-        if (!draw && Math.abs(wrapAngle(p.a - this.hoverAt.a)) < .045) return
+        const draw = fromBowl && p.screen > this.hoverAt.screen+.05
+        if (!draw && Math.abs(wrapAngle(p.bearing - this.hoverAt.bearing)) < .045) return
         hand.hover = true
+        this.reach = null
       }
-      if (p.r <= 1.2) this.hoverAt = p
+      if (nearMetal(p)) this.hoverAt = p
     }
     if (this.grasp) {
       const dx = (e.clientX-this.origin.x)/this.geom.r
       const dy = (e.clientY-this.origin.y)/this.geom.r
       p = this.grasp.sample(p,dx,dy)
+      if (this.tap && Math.hypot(dx,dy)<.04) {
+        if (hand.carry) Object.assign(hand.carry,{dx,dy})
+        wake()
+        return
+      }
     } else if (this.origin) {
       const travel = Math.hypot(e.clientX - this.origin.x, e.clientY - this.origin.y)
       // Measure the beginning of the draw below the tap's jitter threshold.
@@ -346,10 +402,7 @@ class Unit{
       if (this.tap) {
         const pad = this.touch ? 14 : 10
         if (travel >= (this.touch ? 7 : 5)) this.driftAt ??= p.t
-        const dr = p.r - this.tap.r, ds = p.screen - this.tap.screen
-        const da = Math.abs(wrapAngle(p.a - this.tap.a))
-        const deliberate = (dr > .065 && ds > .025) || (dr < -.07 && ds < -.025) ||
-          da >= .22 || travel >= (this.touch ? 24 : 18)
+        const deliberate = Math.abs(p.screen-this.tap.screen)>.055 || travel >= (this.touch ? 24 : 18)
         if (travel < pad || !deliberate) {
           this.tap.pen = Math.max(this.tap.pen, p.pen)
           return
@@ -360,7 +413,10 @@ class Unit{
       this.pending = 0
     }
     const step = this.path.follow(p, !hand.grip)
-    if (this.tap && this.path.origin && !this.path.free) return
+    if (this.tap && this.path.origin && !this.path.free) {
+      if (this.grasp && step) this.moveHandle(p,step)
+      return
+    }
     this.tap = null
     if (!step) {
       this.stroke = null
@@ -388,6 +444,7 @@ class Unit{
       if (this.impact?.voice) this.synth?.cancel(this.impact.voice)
       this.impact = null
       this.pose.swing = null
+      this.pose.pull = 0
     }
     if (this.grasp && !this.impact) {
       this.pose.pull = 0
@@ -397,12 +454,12 @@ class Unit{
     this.pose.pickup = 1
     // A click can be the only sample on the rim before a large trackpad
     // flick. Retain that starting point, without keeping the button down.
-    const anchor = !this.grasp && !cancelled && !this.touch && this.pose.grip && this.path.last
+    const anchor = this.tap && !this.grasp && !cancelled && !this.touch && this.pose.grip && this.path.last
     this.reach = !cancelled && !this.touch && this.pose.grip ?
       e ? {x:e.clientX,y:e.clientY} : this.origin : null
     this.touch = this.pose.grip = this.pose.hover = false
     this.grasp = this.origin = this.stroke = this.tap = null
-    this.hoverAt = anchor && anchor.r <= 1.2 ? anchor : null
+    this.hoverAt = anchor && nearMetal(anchor) ? anchor : null
     if (this.hoverAt) this.path.begin(this.hoverAt)
     else this.path.clear()
     this.scroll = new ScrollTurn()
@@ -454,13 +511,15 @@ class Unit{
   // Hand a strike to the audio device for the moment `t` of the page.
   strike(r,strength,angle,t){
     unlock()
-    return this.voice().hit(Math.min(1,r),strength,angle,Math.max(room.soon,room.clock.audioAt(t)))
+    const group=units.length>1&&room.model===2?units.map(u=>u.voice()):undefined
+    return this.voice().hit(Math.min(1,r),strength,angle,Math.max(room.soon,room.clock.audioAt(t)),group)
   }
   // An immediate strike from the keyboard. The mallet catches up.
   hit(r,strength=1){
     const t=performance.now()
     const fixed = !this.pose.grip && t - this.pose.seen > 420
-    this.point(fixed ? this.bearing : this.pose.target, t)
+    if(fixed)this.steer(this.bearing,t)
+    else this.point(this.pose.target,t)
     this.knock(r,strength,this.strike(r,strength,this.pose.target,t))
   }
   get bearing(){return -.4 + this.i * .63}
@@ -468,7 +527,7 @@ class Unit{
   knock(r,strength,voice,touch=false,auto=false){
     const t=performance.now(),angle=voice?.angle??this.pose.target
     if(touch&&!reduce)navigator.vibrate?.(7)
-    if(!auto||!uiOpen())this.pose.strike(strength)
+    if(!auto||!uiOpen())this.pose.strike(strength,settings.tool)
     studio?.event(this,0,r,strength,auto,voice?.at,angle)
     wake()
   }
@@ -495,6 +554,7 @@ class Unit{
   // The hand is leading the pad along the rim right now.
   sing(v,s){
     const t=performance.now(),{angle}=this.pose
+    this.pose.press(v,s,t)
     this.sung=t
     studio?.event(this,1,v,s,false,room.soon,angle)
     this.voice().rub(v,s,angle)
@@ -541,6 +601,7 @@ class Unit{
   // A planned rub is heard now.
   glide(v,s,entry){
     const angle=this.bearingOf(entry)
+    if(!this.pose.grip&&!uiOpen())this.pose.press(v,s,performance.now())
     this.rubbed={at:entry.at,angle}
     this.pose.awaited=false
     this.pose.due=-Infinity

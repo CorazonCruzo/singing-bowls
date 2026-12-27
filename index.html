@@ -26,9 +26,9 @@
 <symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 116 0c0 2-3 2-3 4.5m0 3v.1"/></symbol>
 <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
 <symbol id="rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></symbol>
-<symbol id="crest" viewBox="0 0 42 42">
-<g stroke-width="1.35"><path d="M2 20h38c-1 11-9 16-19 16S3 31 2 20zm11 20h16M6 24h30"/>
-<path d="M21 20C12 13 18 5 21 2c4 4 8 11 0 18ZM20 20C9 20 7 12 7 7c8 0 12 6 13 13Zm2 0c11 0 13-8 13-13-8 0-12 6-13 13Z"/></g>
+<symbol id="crest" viewBox="0 0 48 48">
+  <g stroke-width="1.45"><circle cx="24" cy="23" r="20.3"/><path d="M4 25h40M7 29q8 3 17 3t17-3M14 36q10 3 20 0M8 23l9-9 5 5 6-9 12 13M14 23l4-4 3 3 7-12"/>
+  <circle cx="18" cy="10" r="2.2" fill="currentColor" stroke="none"/></g>
 </symbol>
 <symbol id="drop" viewBox="0 0 24 24"><path d="M12 2c-2 4-7.1 8.9-7.1 13.1a7.1 7.1 0 0 0 14.2 0C19.1 10.9 14 6 12 2Z"/><path d="M8 15a4 4 0 0 0 3 3.8"/></symbol>
 <symbol id="land" viewBox="0 0 24 24"><path d="M1.5 19 9 6l7.5 13h-15Zm12-5L17 9l6 10h-6.5"/><circle cx="16" cy="5" r="2.1"/></symbol>
@@ -58,8 +58,8 @@
 <button id="waterButton" data-label="water" aria-label="Water" aria-controls="waterPanel" aria-expanded="false" data-title="water" title="Water"><svg><use href="#drop"/></svg><span data-i18n="water">Water</span></button>
 <button id="toolButton" data-label="mallet" aria-label="Mallet" aria-controls="toolPanel" aria-expanded="false" data-title="mallet" title="Mallet"><svg><use href="#stick"/></svg><span data-i18n="mallet">Mallet</span></button></div>
 <div class="guide" aria-live="polite">
-  <span class="pointerHint" data-i18n="pointerHint">Hold the rim to draw back. To make the bowl sing, trace a circle or scroll with two fingers.</span>
-  <span class="touchHint" data-i18n="touchHint">Hold the rim to draw back. Trace a circle to make the bowl sing.</span>
+  <span class="pointerHint" data-i18n="pointerHint">Tap to strike · Trace the rim to sing</span>
+  <span class="touchHint" data-i18n="touchHint">Tap the bowl or trace the rim</span>
   <span class="drawHint" data-i18n="drawHint">Draw the mallet away from the rim. Bring it back or let go.</span>
   <span class="flickHint" data-i18n="flickHint">Now try it without clicking. Draw back and flick towards the rim.</span>
 </div>
@@ -74,18 +74,18 @@
 </div>
 </footer>
 <aside class="drawer" id="waterPanel" role="region" data-label="water" aria-label="Water" hidden>
-  <div class="drawerTitle"><h2 data-i18n="water">Water <output id="percent" for="level"></output></h2><button class="close" data-label="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+  <div class="drawerTitle"><h2 data-i18n="water"><svg aria-hidden="true"><use href="#drop"/></svg>Water <output id="percent" aria-hidden="true" for="level"></output></h2><button class="close" data-label="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
   <label class="slider"><input type="range" id="level" min="0" max="100" value="76" data-label="level" aria-label="Water level"></label>
   <div class="row"><button id="empty" data-i18n="empty">Empty</button><button id="pour" data-i18n="fill">Fill</button></div>
 </aside>
 <aside class="drawer" id="placePanel" role="region" data-label="place" aria-label="Setting" hidden>
-  <div class="drawerTitle"><h2 data-i18n="place">Setting</h2><button class="close" data-label="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
-  <label id="heightControl"><span data-i18n="view">Viewing angle <output id="angleValue" for="seatHeight">21°</output></span><input type="range" id="seatHeight" min="16" max="86" step="0.5" value="21"></label>
+  <div class="drawerTitle"><h2 data-i18n="place"><svg aria-hidden="true"><use href="#land"/></svg>Setting</h2><button class="close" data-label="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+  <label id="heightControl" for="seatHeight"><span data-i18n="view">Viewing angle <output id="angleValue" aria-hidden="true" for="seatHeight">21°</output></span><input type="range" id="seatHeight" data-label="view" min="16" max="86" step="0.5" value="21"></label>
   <div class="row camera"><button id="front" data-i18n="seated">Seated</button><button id="higherView" data-i18n="higher">Higher</button><button id="above" data-i18n="above">Overhead</button></div>
   <div class="scenery" role="group" data-label="scenery" aria-label="Surroundings">
     <button data-i18n="lake"><i></i>Phewa Lake</button><button data-i18n="peaks"><i></i>Annapurna</button><button data-i18n="dark"><i></i>Darkness</button>
   </div>
-  <label id="lighting" data-i18n="daytime">Time of day
+  <div id="lighting"><span data-i18n="daytime">Time of day</span>
     <select id="daytime">
       <option value="auto" data-i18n="auto">Auto</option>
       <option value="dawn" data-i18n="dawn">Dawn</option>
@@ -94,14 +94,14 @@
       <option value="dusk" data-i18n="dusk">Dusk</option>
       <option value="night" data-i18n="night">Night</option>
     </select>
-  </label>
-  <label class="tilt" data-i18n="look">Look around<input type="range" id="tilt" min="-38" max="78" value="21"></label>
-  <label data-i18n="zoom">Zoom<input type="range" id="zoom" min="72" max="129" value="100"></label>
+  </div>
+  <label class="tilt" for="tilt"><span data-i18n="look">Look around <output id="tiltValue" aria-hidden="true" for="tilt"></output></span><input type="range" id="tilt" data-label="look" min="-38" max="78" value="21"></label>
+  <label for="zoom"><span data-i18n="zoom">Zoom <output id="zoomValue" aria-hidden="true" for="zoom"></output></span><input type="range" id="zoom" data-label="zoom" min="72" max="129" value="100"></label>
   <label class="tilt" data-i18n="motion"><input type="checkbox" id="motion" checked>Wind and waves</label>
-  <label class="tilt" data-i18n="cinema"><input type="checkbox" id="cinema">Camera movement in Listen</label>
+  <label class="tilt cinema" data-i18n="cinema"><input type="checkbox" id="cinema">Gentle camera sway</label>
 </aside>
 <aside class="drawer" id="toolPanel" role="region" data-label="mallet" aria-label="Mallet" hidden>
-  <div class="drawerTitle"><h2 data-i18n="mallet">Mallet</h2><button class="close" data-label="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+  <div class="drawerTitle"><h2 data-i18n="mallet"><svg aria-hidden="true"><use href="#stick"/></svg>Mallet</h2><button class="close" data-label="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
   <div id="mallets" role="group" data-label="material" aria-label="Material">
     <button data-i18n="suede"><i></i>Suede<small data-i18n="velvet">Velvety sustain</small></button>
     <button data-i18n="wood"><i></i>Wood<small data-i18n="bright">Bright attack</small></button>
@@ -110,7 +110,7 @@
 </aside>
 
 <dialog id="menu" data-label="menu" aria-label="Menu">
-<div class="dialogTop"><h2 data-i18n="menu">Menu</h2><button class="close" data-label="close" aria-label="Close">×</button></div>
+<div class="dialogTop"><h2 data-i18n="menu"><svg aria-hidden="true"><use href="#crest"/></svg>Menu</h2><button class="close" data-label="close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
 <div id="miniModes"></div>
 <button id="placeMenu" data-i18n="place"><svg><use href="#land"/></svg>Setting</button>
 <button id="library" data-i18n="library"><svg><use href="#bookmark"/></svg>Saved</button>
@@ -118,23 +118,23 @@
 <button id="ear" data-i18n="ear"><svg><use href="#waves"/></svg>Tune by ear</button>
 
 <hr>
-<label class="language"><span data-i18n="language">Language</span><select id="language"></select></label>
+<div class="language"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span data-i18n="language">Language</span><select id="language"></select></div>
 <button id="full" data-i18n="full"><svg><use href="#expand"/></svg>Full screen</button>
 <button id="help" data-i18n="help"><svg><use href="#question"/></svg>How to play</button>
 </dialog>
 <dialog id="bowls" aria-labelledby="bowlsTitle">
-<div class="dialogTop"><h2 id="bowlsTitle" data-i18n="bowls">Bowls</h2><button class="close" data-label="close" aria-label="Close" id="closeBowls">×</button></div>
+<div class="dialogTop"><h2 id="bowlsTitle" data-i18n="bowls">Bowls</h2><button class="close" data-label="close" aria-label="Close" id="closeBowls"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
 <div id="counts" role="group" data-label="count" aria-label="Number of bowls"><button aria-pressed="true" data-i18n="one">One</button><button aria-pressed="false" data-i18n="two">Two</button><button aria-pressed="false" data-i18n="three">Three</button></div>
 <button id="saveSetup"><svg><use href="#bookmark"/></svg><span data-i18n="saveBowls">Save bowls</span></button>
 <div id="chords"></div>
 </dialog>
-<dialog id="info"><form method="dialog"><button class="close" data-label="close" aria-label="Close">×</button></form>
+<dialog id="info"><form method="dialog"><button class="close" data-label="close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
 <h2 data-i18n="help">How to play</h2>
 <div id="instructions"></div>
 </dialog>
 <dialog id="tuner" aria-labelledby="tunerTitle">
 <form id="tone">
-<div class="dialogTop"><h2 id="tunerTitle" data-i18n="tuneBowl">Tune the bowl</h2><button class="close" id="dismiss" data-label="close" aria-label="Close" type="button">×</button></div>
+<div class="dialogTop"><h2 id="tunerTitle" data-i18n="tuneBowl">Tune the bowl</h2><button class="close" id="dismiss" data-label="close" aria-label="Close" type="button"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
 
 <div class="pitchRow"><div class="stepper"><button type="button" id="stepDown" data-label="down" aria-label="Down a semitone">−</button><output id="selected" for="steps frequency"></output><button type="button" id="stepUp" data-label="up" aria-label="Up a semitone">+</button></div>
 <label><input id="frequency" type="number" min="60" max="1100" required step="any" data-label="frequency" aria-label="Frequency in hertz" inputmode="decimal"> <span data-i18n="hz">Hz</span></label></div>
@@ -145,7 +145,7 @@
 <div class="apply"><button id="listen" type="button" data-i18n="preview">Preview</button><button type="submit" data-i18n="choose">Choose</button></div>
 </form></dialog>
 <dialog id="panel" aria-labelledby="panelTitle">
-<div class="dialogTop"><h2 id="panelTitle"></h2><button class="close" id="closePanel" data-label="close" aria-label="Close">×</button></div>
+<div class="dialogTop"><h2 id="panelTitle"></h2><button class="close" id="closePanel" data-label="close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
 <div id="content"></div>
 </dialog>
 <div id="notice" role="status" aria-live="polite" hidden></div>

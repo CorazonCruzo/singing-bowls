@@ -1,6 +1,5 @@
-// A display may refresh at 30 Hz to save power. Frames are then a steady 33 ms
-// apart with little work in each. Give up detail only below about 24 frames
-// a second, or when drawing itself takes most of a long frame.
+// A display can refresh at a steady 30 Hz to save power. A device that
+// recently delivered faster frames can be GPU bound even if JS was cheap.
 const overloaded=(dt,renderMs)=>dt>42||dt>29&&renderMs>22
 // Enough pixels for a sharp rim on a dense display. Slower devices step down
 // from here by themselves.
@@ -13,13 +12,109 @@ const lightTurn=1200,patience=4000
 function disc(view,radius,height){
   const front=vec(0,height,radius),rear=vec(0,height,-radius)
   const [x1,y1]=view.point(front),[x0,y0]=view.point(rear)
-  const width=view.focal*radius/Math.sqrt(view.depth(front)*view.depth(rear))
-  return [(x1+x0)/2,(y1+y0)/2,width,(y1-y0)/2,(x1-x0)/2]
+  const a=view.depth(front),b=view.depth(rear),width=view.focal*radius/Math.sqrt(a*b)
+  return [(x1+x0)/2,(y1+y0)/2,width,(y1-y0)/2,(x1-x0)/2,(b-a)/(a+b)]
 }
 function onDisc(g,[x,y,w,h,skew]){
   g.transform(w,0,skew,h,x,y)
 }
 
+// A light map for the prepared Canvas 2D reflection. The same polar
+// chart drives both renderers. The fallback approximates highlights
+// and shadows, without a clock or a second source of surface waves.
+class StillWater{
+  constructor(detail){
+    this.detail=detail
+    const canvas=document.createElement('canvas')
+    const n=canvas.width=canvas.height=detail?116:168
+    this.g=canvas.getContext('2d')
+    this.image=this.g.createImageData(n,n)
+    this.lookup=new Float32Array(n*n*3)
+    const {around,rows}=charts[detail]
+    this.values=new Float32Array(around*rows)
+    this.phase=new Float32Array(around)
+    this.circle=Float32Array.from(this.phase,(_,i)=>Math.cos(i*2*Math.PI/around))
+  }
+  // The near half of a disc takes up more of its projected ellipse.
+  // Invert that projection once per change of water level or camera.
+  locate(skew,around,rows){
+    const n=this.image.width,scale=Math.sqrt(1-skew*skew),map=this.lookup
+    for(let j=0,k=0;j<n;j++){
+      const v=(2*j+1)/n-1,f=1/(1+skew*v),z=(v+skew)*f
+      for(let i=0;i<n;i++,k+=3){
+        const x=((2*i+1)/n-1)*scale*f
+        const a=around*(1+Math.atan2(z,x)/(2*Math.PI))
+        const r=Math.min(rows-1.0001,Math.sqrt(x*x+z*z)*(rows-1))
+        map[k]=Math.floor(r)*around+(Math.floor(a)&(around-1))
+        map[k+1]=a-Math.floor(a);map[k+2]=r-Math.floor(r)
+      }
+    }
+    this.skew=skew
+  }
+  // Use the slope and curvature of the returning packet. Its light
+  // joins the other waves before projection, also when fronts cross.
+  landings({rings,impacts,wet},sun,around,rows){
+    const {circle,values}=this
+    for(let i=0;i<4*impacts;i+=4){
+      const x=rings[i],z=rings[i+1],d=rings[i+2],centre=Math.hypot(x,z)
+      const size=rings[i+3]*Math.exp(-2.9*d)*(1-smoothstep(.35,.47,d))/Math.sqrt(1+6*d)
+      const width=Math.max(wet/rows,1/(beadK*basin)+.027*d)
+      const low=Math.max(0,d-width*4)**2,high=(d+width*4)**2
+      for(let row=0;row<rows;row++){
+        const r=wet*row/(rows-1)
+        if(Math.abs(r-centre)>d+width*4)continue
+        for(let j=0;j<around;j++){
+          const dx=r*circle[j]-x,dz=r*circle[(j-around/4)&(around-1)]-z
+          const q=dx*dx+dz*dz+.000049
+          if(q>high||q<low)continue
+          const dist=Math.sqrt(q),u=(dist-d)/width,b=u*u
+          const slope=u*(3-b)*(dx*sun[0]+dz*sun[2])/dist
+          values[row*around+j]+=size*Math.exp(-b/2)*(.48*(3+b*(b-6))+slope)
+        }
+      }
+    }
+  }
+  draw(g,pond,skew,sun){
+    const {detail,shown,wet,cross,travel}=pond,{around,rows}=charts[detail]
+    if(this.skew!==skew)this.locate(skew,around,rows)
+    const {values,phase,lookup,image}=this,chart=pond.chart[detail]
+    for(let i=0,k=0;i<values.length;i++,k+=4){
+      values[i]=5*(sun[0]*chart[k+1]+sun[2]*chart[k+2])-.13*chart[k+3]
+    }
+    const {sector}=fanChart,active=pond.sounding|pond.radiating
+    for(let j=0;j<orders.length;j++){
+      if(!(active&(1<<j)))continue
+      const k=shown[4*j]*wet,h=shown[4*j+1]*wet,m=shown[4*j+2],origin=shown[4*j+3]
+      const weight=steepness[j]/(1+(k/rows)**4*.12)
+      const band=1/(1+(h/rows)**4*.12)
+      if(weight+band<.002)continue
+      const span=2*orders[j]*sector/around
+      for(let i=0;i<around;i++)phase[i]=Math.cos(m*(i*2*Math.PI/around-origin))
+      for(let row=0;row<rows;row++){
+        const r=row/(rows-1),edge=smoothstep(.11,.55,r)
+        const base=(j*fanChart.rows+Math.round(r*(fanChart.rows-1)))*sector
+        const outer=weight*edge,arc=outer*Math.cos((1-r)*k)
+        const beam=band*edge*Math.sin((1-r)*h)
+        const turn=outer*smoothstep(m,m+5,r*k)*Math.sin((1-r)*k)
+        for(let i=0;i<around;i++){
+          const a=i*span,l=Math.floor(a),u=base+l%sector,v=base+(l+1)%sector
+          const b=mix(cross[u],cross[v],a-l),c=mix(travel[u],travel[v],a-l)
+          values[row*around+i]+=c*beam+b*(.64*arc+turn*phase[i])
+        }
+      }
+    }
+    if(pond.impacts)this.landings(pond,sun,around,rows)
+    const data=image.data
+    for(let p=0,i=0;p<data.length;p+=4,i+=3){
+      const k=lookup[i],next=(k&(around-1))===around-1?k+1-around:k+1,x=lookup[i+1]
+      const light=mix(mix(values[k],values[next],x),mix(values[k+around],values[next+around],x),lookup[i+2])
+      data[p]=light>0?255:25;data[p+1]=light>0?249:31;data[p+2]=light>0?222:36
+      data[p+3]=Math.min(158,Math.abs(light)*292)
+    }
+    this.g.putImageData(image,0,0)
+    g.drawImage(this.g.canvas,-1,-1,2,2)
+  }
+}
 class StillView{
   constructor(canvas,art){
     this.g=canvas.getContext('2d');this.art=art
@@ -77,8 +172,7 @@ class StillView{
         g.arc(0,0,1,0,2*Math.PI)
         g.restore()
         g.clip()
-        const energy=clip(a.glow+s.flow*.7)
-        this.surface(t,s,u.i,energy,a,disc(view,a.wetRadius,a.water))
+        this.surface(s,u.i,u.pond,a.sunDir,disc(view,a.wetRadius,a.water))
         g.restore()
         this.drops(view,r,s,a,u.spray)
       }
@@ -86,7 +180,7 @@ class StillView{
     }
     if(front)this.mallet(front,frame.bowls[front.i][0][1],s,t)
   }
-  surface(t,s,i,e,{sway:[,c,d]},ellipse){
+  surface(s,i,pond,sun,ellipse){
     const id=s.place===2?'water2':s.elevation>68?'waterTop':
       s.lightMode==='night'||s.lightMode==='dusk'?'water0':s.lightMode==='day'?'waterDay':'water1'
     const g=this.g,water=this.art[id]||this.art.water1
@@ -94,40 +188,33 @@ class StillView{
     onDisc(g,ellipse)
     g.beginPath();g.arc(0,0,1,0,2*Math.PI);g.clip()
     g.globalAlpha=clip(.55+s.fill,.51,1)
+    g.save()
     if(i===1)g.scale(-1,1)
     if(i===2)g.scale(1,-1)
     g.drawImage(water,-1,-1,2,2)
-    if(e>=.015){
-      const rows=Math.min(220,Math.round(ellipse[3]))
-      for(let j=0;j<rows;j++){
-        const z=j/rows*2-1,wave=Math.sin(z*48-t*.007)*e
-        const delta=wave*(.02+.026*Math.cos(z*25+t*.002))
-        g.drawImage(water,0,water.height*j/rows,water.width,water.height/rows,delta-1.035,z-.001,2.07,2/rows+.004)
-      }
-      g.lineWidth=.004
-      for(let j=0;j<18;j++){
-        const v=(j/18+t*.00035)%1
-        g.beginPath()
-        for(let k=0;k<=96;k++){
-          const ph=k*Math.PI/48
-          const rr=v*(1+.064*e*(c*Math.cos(4*ph)+d*Math.sin(4*ph))*Math.cos(t*.006-v*8))
-          g.lineTo(rr*Math.cos(ph),rr*Math.sin(ph))
-        }
-        g.strokeStyle='rgba(255,234,199,'+(e*v*.24)+')';g.stroke()
-      }
+    g.restore()
+    if(!pond.still){
+      const maps=this.maps??=[]
+      if(maps[i]?.detail!==pond.detail)maps[i]=new StillWater(pond.detail)
+      maps[i].draw(g,pond,ellipse[5],sun)
     }
     g.restore()
   }
   drops(view,r,s,a,spray){
     const g=this.g
     if(spray.count){
+      const [cx,cy,rx,ry,shear]=disc(view,.962,.992)
       g.save()
       for(let k=0;k<4*spray.count;k+=4){
         const point=vec(a.spray[k],a.spray[k+1],a.spray[k+2])
         const [x1,y1]=view.point(point)
-        const d=a.spray[k+3]*view.focal/view.depth(point)
-        g.fillStyle='#192338bc';g.beginPath();g.arc(x1,y1,d,0,Math.PI*2);g.fill()
-        g.fillStyle='#fff7d7aa';g.beginPath();g.arc(x1-d*.35,y1-d*.35,d*.41,0,Math.PI*2);g.fill()
+        const z=(y1-cy)/ry,x=(x1-cx-shear*z)/rx
+        if(point.y<.992&&x*x+z*z>1)continue
+        const radius=a.spray[k+3]*view.focal/view.depth(point)
+        const d=Math.min(1.8*radius,Math.max(1.45,1.16*radius))
+        g.fillStyle='#1b272bcb';g.beginPath();g.arc(x1,y1,d,0,Math.PI*2);g.fill()
+        g.fillStyle='#d0e3e1c4';g.beginPath();g.arc(x1,y1+d*.45,d*.41,0,Math.PI*2);g.fill()
+        g.fillStyle='#fffee8';g.beginPath();g.arc(x1-d*.21,y1-d*.33,d*.55,0,Math.PI*2);g.fill()
       }
       g.restore()
     }
@@ -158,6 +245,7 @@ class Terrace {
     this.canvas=$('scene')
     this.fill=settings.amount;this.flow=0
     this.last=0;this.pressure=0;this.renderMs=0;this.quality=1;this.wind=0
+    this.spare=0;this.raisedAt=-Infinity;this.retryAt=0
     this.art={}
     this.ready=false
     this.hour=null;this.losses=[];this.attempt=0
@@ -330,7 +418,8 @@ class Terrace {
     let camera
     // The words under a single bowl share the lowest row with the buttons.
     // A practice needs that row and the one above it for itself.
-    const rows=document.body.dataset.mode==='sessions'?document.querySelector('footer').offsetHeight+24:22
+    const rows=document.body.dataset.mode==='sessions'?document.querySelector('footer').offsetHeight+28:
+      w<=760&&h>540?96:h<=540?25:34
     for(const u of units){
       const row=stack&&u.i?1:0
       const cols=stack?(row?n-1:1):n
@@ -341,22 +430,24 @@ class Terrace {
       let rr,cy
       if(single){
         const top=smoothstep(30,overhead,angle)
-        const widthLimit=portrait?Math.min(.365,.5/restHalfWidth(narrowRest,seat,lens)):.204
-        const below=portrait?1.92:1.31
-        const bottom=playBottom-(h<540?2:portrait?12:6)
-        const fit=Math.max(h*.155,(bottom-h*.583)/below)
-        const low=Math.min(w*widthLimit,(portrait?.17:.202)*h,fit)
-        const high=Math.min(w*widthLimit,(portrait?.217:.262)*h,(playBottom-upper-24)/(yMin+yMax+.7))
+        // Reserve the whole silhouette down to the mallet or cushion.
+        // The note has its own row on a phone, under the horizontal handle.
+        const widthLimit=portrait?Math.min(.385,.5/restHalfWidth(narrowRest,seat,lens)):.202
+        const below=portrait?1.91:1.316
+        const bottom=Math.min(playBottom,h-rows-(w<=760?62:44))
+        const fit=Math.max(h*.16,(bottom-h*(portrait?.477:.517))/below)
+        const low=Math.min(w*widthLimit,(portrait?.18:.249)*h,fit)
+        const high=Math.min(w*widthLimit,(portrait?.228:.288)*h,(bottom-upper-24)/(yMin+yMax+.7))
         rr=Math.max(16,mix(low,high,top))
-        cy=mix(Math.min(h*(portrait?.562:.645),bottom-low*below),Math.min(h*.442,playBottom-high*yMax+8),top)
+        cy=mix(Math.min(h*(portrait?.516:.554),bottom-low*below),Math.min(h*.437,bottom-high*yMax),top)
       }else{
         rr=Math.max(28,Math.min(rowH/(yMin+yMax+.83),w/cols*(cols===2?.335:.355)))*(1-u.i*.064)
         cy=upper+(row+.5)*rowH-(yMax-yMin)*rr*.5-12
         if(!stack){
           const top=smoothstep(30,overhead,angle)
-          const limit=n===3?w*.096:w*.142
-          rr=mix(Math.min(rr,limit*(1-u.i*.046),Math.max(28,(playBottom-h*.521-28)/1.38)),rr,top)
-          cy=mix(Math.min(h*.576,playBottom-rr*1.37-36),cy,top)
+          const limit=n===3?w*.102:w*.154
+          rr=mix(Math.min(rr,limit*(1-u.i*.046),Math.max(28,(playBottom-h*.498-28)/1.38)),rr,top)
+          cy=mix(Math.min(h*.554,playBottom-rr*1.37-36),cy,top)
         }
       }
       if(!camera){
@@ -367,6 +458,10 @@ class Terrace {
       const {x,y,r}=u.geom=camera.bowl(camera.seatAt(cx,cy,rr))
       u.btn.hidden=x+1.4*r<0||x-1.4*r>w||y+1.6*r<0||y-1.4*r>h
       const round=v=>Math.round(v*100)*.01+'px'
+      if(u.i===0){
+        const opening=y-r*yMin-(stack?22:h<540?23:w<601?18:27)
+        document.body.style.setProperty('--invite',round(Math.max(h<540?62:89,opening)))
+      }
       const style=u.el.style
       style.left=round(x);style.top=round(y)
       style.setProperty('--d',round(2*r));style.setProperty('--up',round(r*yMin))
@@ -392,6 +487,12 @@ class Terrace {
       const matrix=[1,0,0,0, 0,down[2],0,forward[2]/focal, 0,0,1,0,
         0,shift*radius,0,depth/camera.lens]
       plane.setProperty('--surface','translate(-50%,-50%) matrix3d('+matrix.join(',')+')')
+      const center=[],span=[]
+      rugBounds(units,portrait,center,span)
+      plane.setProperty('--warp',2*radius*Math.max(...span)+'px')
+      plane.setProperty('--weft',2*radius*Math.min(...span)+'px')
+      plane.setProperty('--cloth','translate('+center.map(x=>x*radius+'px').join(',')+')'+
+        (span[0]<span[1]?' rotate(90deg)':''))
     }
     this.w=w;this.h=h
   }
@@ -420,7 +521,7 @@ class Terrace {
     this.moved=false
     const dt=clip(t-this.last,0,70)
     // Never skip the contact frame or throttle a live stroke during a decay.
-    if(!moved&&dt<29&&(this.still||this.quality<.71)&&
+    if(!moved&&dt<29&&this.still&&
       !units.some(u=>u.pose.needsFrame) &&
       (this.running||units.some(u=>u.stirring(t)||u.pose.grip))){wake();return}
     // Restore full detail after a gesture. Deliberately spaced quiet
@@ -428,15 +529,35 @@ class Terrace {
     const playing=moved||this.running||units.some(u=>u.pose.needsFrame||u.stirring(t))
     const turning=this.turning
     let reframe=moved||this.state.cinematic||turning
-    if(this.wasPlaying&&!playing&&this.quality<1&&!this.still){
-      this.quality=1;this.pressure=0
-      reframe=true
+    if(this.wasPlaying&&!playing&&!this.still){
+      // The next gesture gets its own timing window, even if the last
+      // one stopped just short of a resolution change.
+      if(this.quality<1)reframe=true
+      this.quality=1;this.pressure=0;this.fastAt=null
+      this.spare=0;this.raisedAt=-Infinity;this.retryAt=0
     }else if(this.wasPlaying&&playing&&dt>0&&t-this.last<500&&!this.still&&!turning){
       // Hysteresis avoids resizing the buffer on an occasional long frame.
-      this.pressure=clip(this.pressure+(overloaded(dt,this.renderMs)?1:-.38),0,16)
-      if(this.pressure>=16&&this.quality>.61){
-        this.quality=Math.max(.6,this.quality*.84);this.pressure=0
+      if(dt<29)this.fastAt=t
+      const slow=overloaded(dt,this.renderMs)
+      const missed=dt>20.5&&this.fastAt!=null&&t-this.fastAt<230
+      // A single long frame among several near misses cannot take
+      // resolution below .76. Require sustained overload at that size.
+      const floor=slow&&this.quality<=.76 ? .6 : .76
+      this.pressure=clip(this.pressure+((slow||missed)&&this.quality>floor?1:-.38),0,16)
+      if(this.pressure>=16){
+        this.quality=Math.max(floor,this.quality*(units.length===3?.79:.84))
+        this.pressure=this.spare=0
+        if(t-this.raisedAt<3000)this.retryAt=t+10000
         reframe=true
+      }else if(this.quality<1&&t>=this.retryAt){
+        // Leave WebGL on the display clock. Otherwise a temporary drop
+        // in frame rate makes recovery impossible during a long song.
+        this.spare=Math.max(0,this.spare+(dt<20.5?dt:-4*dt))
+        if(this.spare>=2600){
+          this.quality=this.quality<.76 ? .76 : 1
+          this.spare=0;this.raisedAt=t
+          reframe=true
+        }
       }
     }
     this.wasPlaying=playing
@@ -456,6 +577,8 @@ class Terrace {
     this.animateLandscape(t,outside,this.running||moved||!!frame)
     s.fill=this.fill;s.flow=this.flow
     const scene=sceneFrame(units,t,s,this.w,this.h,this.frame)
+    // The labels share the level already sampled for the bronze and water.
+    for(const u of units)u.resonate?.(this.frame.sets[u.i].all.energy)
     const began=performance.now()
     this.backend.render(scene,units,t,s,this.w,this.h)
     this.renderMs=mix(this.renderMs,performance.now()-began,.2)

@@ -3,7 +3,7 @@ const wrapAngle=a=>Math.atan2(Math.sin(a),Math.cos(a))
 // holding at the rim draws the head back. Keep the centre free for damping.
 function tapForce(p,t){
   if(p.pen)return .075+.925*clip(p.pen)
-  const r=p.body?1:p.r
+  const r=p.body?1:p.edge>0?1+p.edge:p.r
   const light=.14+.20*clip(r)**2
   if(r<.31)return light
   const start=Math.max(light,clip((r-1)/.5))
@@ -15,18 +15,34 @@ function releaseForce(p,down,up,now){
   const duration=up-down
   return tapForce(p,Number.isFinite(duration)&&duration>=0 ? p.t+duration : now)
 }
-// At a seated angle a small circle on the trackpad can extend far beyond
-// the projected ellipse. Keep exact rays for collisions. Soften the bearing
-// only on the inside, where a few vertical pixels can turn the wrist sharply.
+// Keep the unprojected lip for rubbing, the visible surface for aiming,
+// and screen coordinates for the hand. They differ most at a low seat.
 function handPoint(view,x,y){
   const p=view.locate(x,y)
-  p.screen=Math.hypot(x,y)
-  p.screenAngle=Math.atan2(y,x)
-  p.body=y>0 && p.r>1 && x*x+y*y<1.13
+  p.edge=0
+  if(p.r>1+1e-7){
+    const wall=view.wall(x,y)
+    p.body=wall!=null
+    if(p.body)p.bearing=wall
+    else {
+      Object.assign(p,view.edge(x,y))
+      // Away from the surface a horizontal pull still means the side,
+      // even when perspective puts the widest point below the centre.
+      p.bearing+=wrapAngle(p.screenAngle-p.bearing)*ease(clip(p.edge/.38))
+    }
+    // At the silhouette a rounded pixel can just miss the lip and hit a
+    // lower strip. Blend across the uncertainty of that single pixel.
+    const band=Math.min(.04,p.tolerance||0)
+    if (p.r-1<band) p.bearing=p.a+wrapAngle(p.bearing-p.a)*ease((p.r-1)/band)
+    return p
+  }
   p.bearing=p.a+wrapAngle(p.screenAngle-p.a)*.73*ease(clip((.96-p.r)/.75))
   return p
 }
 const strikeGap=force=>.045+.415*force
+// Inverse for the wrist while a stroke is still being drawn. Collision
+// speed and pen pressure give the actual strength on release.
+const drawWeight=gap=>clip((gap-.045)/.415)
 const drawSpan=(r,grasp)=>grasp ? grasp.force(r) : clip((r-1.06)/.44)
 function swingForce(span,speed=span){
   // A quick push adds energy. Slowing for the last few pixels should
@@ -36,7 +52,7 @@ function swingForce(span,speed=span){
 }
 
 // First intersection of the sampled stroke with the outside of the bowl.
-// Work in the rim plane, using the previous bearing as the local x-axis.
+// Work in the hand's chart, using the previous bearing as the local x-axis.
 // Both endpoints can be outside, even on opposite sides of the instrument.
 function rimContact(from,to,radius){
   const da=to.a-from.a
@@ -92,164 +108,162 @@ class HandleDrag {
   }
 }
 
-// The projected rim is an ellipse, but the hand often draws a small circle.
-// Use bearing to steer and screen distance to recognise a deliberate pull
-// away. A circular stroke must not leave the metal at the far side.
+// A picked side defines the axis of the stroke. Measure the hand in the
+// image, in bowl radii. A grip already supplies a circular local chart.
+const handPolar = p => p.screenAngle == null ? p : {r:p.screen,a:p.screenAngle}
+const nearMetal = p => p.edge == null ? p.r <= 1.2 : p.edge <= .10
 class RimPath {
   constructor() {
     this.clear()
   }
   clear() {
-    this.last = null
-    this.free = false
-    this.inward = 0
-    this.outward = 0
-    this.crossing = false
-    this.origin = this.stop = null
-    this.movedAt = null
-    this.drawAngle = null
-    this.span = this.charge = 0
+    this.last = this.origin = this.stop = this.lead = null
+    this.free = this.canRelease = this.crossing = false
+    this.movedAt = this.drawAngle = this.axis = null
+    this.span = this.charge = this.inward = 0
     this.contactRadius = 1.06
-    this.canRelease = false
-    this.drawnAt = -Infinity
   }
   begin(p, free = false, held = false) {
     this.clear()
-    this.free = free
-    if (held && p.r >= .31) this.origin = p
-    this.canRelease = free && held
-    if (free) {
-      this.span = drawSpan(p.r,p.grasp)
-      this.drawAngle = p.a
-      this.drawnAt = p.t
-    }
     this.last = p
+    if (held && p.r >= .31) {
+      this.origin = p
+      this.low = p.r-(p.tolerance??0)
+      this.high = p.r+(p.tolerance??0)
+    }
+    if (free) {
+      const {r} = handPolar(p)
+      const wall = p.grasp || p.edge == null ? 1 : r-p.edge
+      this.open(p,Math.min(r-.01,wall+.06),held)
+      this.span = drawSpan(r+1.06-this.contactRadius,p.grasp)
+    }
+  }
+  open(start, radius, held) {
+    this.free = true
+    this.canRelease = held
+    this.drawAngle = start.bearing
+    this.axis = handPolar(start).a
+    this.contactRadius = radius
   }
   release() {
-    // Letting go after a circular stroke must not add an unwanted knock.
     if (!this.free || !this.canRelease) return 0
     return Math.max(this.charge,swingForce(this.span))
   }
-  strike(angle, speed) {
+  contact(p) {
+    return this.free && this.last && rimContact(handPolar(this.last),handPolar(p),this.contactRadius)
+  }
+  strike(angle, speed, p, fraction) {
     const impact = Math.max(this.charge,swingForce(this.span,clip(speed/5.5)))
-    this.clear()
-    this.stop = angle
-    return {angle,gap:0,impact,transfer:false}
+    const {axis,contactRadius} = this
+    this.begin(p)
+    this.stop = {angle,axis,r:contactRadius}
+    return {angle,gap:0,impact,transfer:false,fraction}
   }
   follow(p, hover = false, lifting = !!p.grasp) {
-    let prev = this.last
+    const prev = this.last
+    const dt = prev ? Math.max(6,p.t-prev.t) : 0
+    const here = handPolar(p), before = prev && handPolar(prev)
+    const da = prev ? wrapAngle(here.a-before.a) : 0
+    const radial = prev ? before.r-here.r : 0
+    const travel = Math.abs(da)*here.r
+    const turn = travel > Math.max(.008,Math.abs(radial)*1.25)
+    const hit = this.contact(p)
     this.last = p
-    // After a collision the pointer may continue right through the bowl.
-    // Keep the head on the entry side until a new draw or a tangential turn.
-    if (this.stop != null) {
-      const turn = Math.abs(wrapAngle(p.a - this.stop))
-      if (p.centre || p.r < .56 || turn > 1.04) return null
-      if (p.r > 1.11 && (!prev || p.r > prev.r || Math.abs(wrapAngle(prev.a-this.stop))>1.04)) {
-        this.free = true
-        this.canRelease = !hover
-        this.drawnAt = p.t
-      } else if (!prev || turn < .055 ||
-                 Math.abs(wrapAngle(p.a-prev.a))*p.r <= Math.abs(p.r-prev.r)) return null
+
+    // A sweep through the bowl stops on entry. Accept another draw from
+    // that side, or reacquire on a fresh approach after the follow-through.
+    if (this.stop) {
+      const {angle,axis,r} = this.stop
+      const same = Math.abs(wrapAngle(here.a-axis)) < 1.04
+      if (p.centre || here.r < r*.52) return null
+      const turning = turn && travel>.012 && Math.abs(da)<.8
+      const fresh = hover && nearMetal(prev) && prev.r>.85 && Math.abs(da)<.8 && (dt>225 || turning)
+      if (same && here.r > r+.045 && (radial < 0 || Math.abs(da)>1.04)) {
+        this.open({a:axis,bearing:angle},r,!hover)
+      } else if (!fresh && !(same && turning) && !(hover && radial>.025 && nearMetal(p))) return null
       this.stop = null
-      prev = p
     }
-    const dt = prev ? Math.max(6, p.t - prev.t) : 0
-    const da = prev ? wrapAngle(p.a - prev.a) : 0
-    const radial = prev ? prev.r - p.r : 0
-    const speed = dt ? Math.max(0,radial * 1000 / dt) : 0
-    this.inward = Math.max(speed,this.inward*Math.exp(-dt/110))
-    const away = prev ? p.screen - prev.screen : 0
-    // A short outward flick can lift the head even on the foreshortened
-    // part of the rim. Changing perspective during a lap cannot.
-    this.outward = Math.max(0, this.outward + away - Math.abs(da) * p.screen)
 
     const start = this.origin
     if (start) {
-      // Decide the initial intent before testing the return segment.
-      // Shrinking unprojected radius alone is normal on the far arc.
-      const sideways=p.screenAngle==null?0:start.screen*Math.abs(Math.sin(p.screenAngle-start.screenAngle))
-      // At a low viewing angle even a small screen circle can start
-      // outside the far rim. Use angular travel for these short arcs.
-      const threshold=Math.min(.018,start.screen*.048)
-      const outward=p.r>start.r+.035&&p.screen>start.screen+.018
-      if(!start.grasp && !outward && start.screen<=1.16 && sideways>threshold && sideways>1.55*Math.abs(p.screen-start.screen)){
-        this.begin(p)
-        return {angle:p.bearing,gap:0,impact:0,transfer:false}
-      }
-      // Pressing, drawing out and pushing in can be parts of one gesture.
-      // A sideways start hands control to the circular stroke instead.
-      const forward = start.r - p.r*Math.cos(p.a-start.a)
-      const side = Math.abs(p.r*Math.sin(p.a-start.a))
-      // Only stationary time charges a held stroke. An outward movement
-      // that takes several slow frames must not count as a long press.
-      if (Math.hypot(forward,side)>.02) this.movedAt ??= p.t
+      const from = handPolar(start)
+      const out = here.r*Math.cos(here.a-from.a)-from.r
+      const side = Math.abs(here.r*Math.sin(here.a-from.a))
+      const away = p.screen-start.screen
+      if (Math.hypot(out,side)>.02) this.movedAt ??= p.t
       const until = this.movedAt ?? p.t
-      const hold = start.grasp ? 0 : tapForce(start,until)*ease(clip((until-start.t-85)/140))
-      if (!this.free && forward > .065 && forward > .95*side &&
-          (p.screen < start.screen-.024 || forward > .45)) {
-        this.charge = hold
-        return this.strike(start.a,Math.max(this.inward,forward*1000/Math.max(10,p.t-start.t)))
+      const hold = tapForce(start,until)*ease(clip((until-start.t-85)/140))
+      // A diagonal can coincide with the projected lip for a few pixels.
+      // Keep it undecided while all samples still fit the same circle,
+      // allowing for the projected width of one screen pixel.
+      const sweep = Math.abs(wrapAngle(p.a-start.a))
+      this.low = Math.max(this.low,p.r-(p.tolerance??0))
+      this.high = Math.min(this.high,p.r+(p.tolerance??0))
+      const lip = !lifting && this.low<=this.high+.001 && sweep>.045
+      const tracing = !lifting && (side>Math.min(.018,start.screen*.048) && side>1.32*Math.abs(out) ||
+        lip && sweep>.38)
+      if (tracing) {
+        this.begin(p)
+        return {angle:p.bearing??p.a,gap:0,impact:0,transfer:false}
       }
-      // A short sideways lead is common when taking hold on a trackpad.
-      // Keep the handle attached until a clear arc or an outward stroke.
-      const draw = start.grasp ? p.r-start.r > .055 && forward < .05 :
-        forward < -.055 && -forward > .58*side && p.screen > start.screen+.020
-      if (!this.free && draw) {
-        this.contactRadius = Math.min(1.06,start.r+(start.grasp ? .038 : .065),p.r-1e-4)
-        this.canRelease = this.free = true
+      if (lip && !this.free) return {angle:start.bearing??start.a,gap:0,impact:0,transfer:false}
+      if (!this.free && out < -.065 && -out > .95*side && (away < -.024 || out < -.45)) {
+        this.axis = from.a
+        this.contactRadius = from.r+.04
+        this.charge = hold
+        return this.strike(start.bearing??start.a,-out*1000/Math.max(10,p.t-start.t),p)
+      }
+      if (!this.free && out>.045 && out>.73*side && away>.022) {
+        // Leave clearance for tremor even at the first sample of a short draw.
+        const contact = from.r + (from.r<1 ? .065 : .06)
+        this.open(start,Math.min(contact,mix(from.r,here.r,2/3)),true)
       }
       if (this.free) this.charge = hold
-      if (this.free || side > (start.grasp ? .35 : (forward < -.02 ? .18 : .095)) || p.centre) this.origin = null
+      if (this.free || p.centre || side>(lifting?.35:.09)) this.origin = null
     }
 
-    // Test the whole segment before centre and side-transfer handling.
-    if (this.free && prev && dt) {
-      const hit = rimContact(prev,p,this.contactRadius)
-      if (hit) {
-        const velocity = Math.max(this.inward,hit.travel*1000/dt)
-        if (!hover || (this.span >= .20 && velocity >= 1.1 && p.t-this.drawnAt < 850)) {
-          return {...this.strike(hit.angle,velocity),fraction:hit.fraction}
-        }
+    // No deadline on a draw. A pause is silent. On resumption use the
+    // speed of the returning segment, even if the device coalesced it.
+    if (hit) {
+      const speed = Math.max(this.inward*Math.exp(-dt/110),hit.travel*1000/(dt>225?160:dt))
+      if (!hover || this.span>=.2 && speed>=1.1) {
+        return this.strike(this.drawAngle??hit.angle,speed,p,hit.fraction)
       }
+      this.begin(p)
     }
     if (p.centre) {
       this.crossing = true
-      this.free = false
-      this.span = this.outward = 0
+      this.lead = null
       return null
     }
-    const transfer = this.crossing || Math.abs(da) > 1.32
+    const transfer = this.crossing || Math.abs(da)>1.32
     this.crossing = false
-    if (p.screen > 1.29 || (p.r > 1.23 && this.outward > .16) ||
-        (hover && p.r > 1.10 && this.outward > .07)) this.free = true
-    if (this.free && this.outward > .07 && away > 0 && !transfer) this.drawnAt = p.t
-    const alongRim = p.screen < 1.16 && Math.abs(da) > Math.max(.008, Math.abs(radial)*1.25)
-    if (p.grasp && this.free && p.r > p.grasp.radius+.055) this.canRelease = true
-    const turn = this.drawAngle != null && Math.abs(wrapAngle(p.a-this.drawAngle)) > .23
-    const drawing = this.canRelease || (this.span >= .2 && p.t-this.drawnAt < 850)
-    if (this.free && (p.r <= this.contactRadius || (alongRim && !lifting && (!drawing || turn)))) {
-      this.free = false
-      this.canRelease = false
-      this.drawAngle = null
-      this.contactRadius = 1.06
-      this.span = this.charge = this.outward = this.inward = 0
-      this.drawnAt = -Infinity
+    if (!this.free && !start && prev && !transfer) {
+      // Re-anchor on a turn. A series of tiny outward samples should
+      // work just like one fast flick, including on the front wall.
+      if (turn || radial>0) this.lead = null
+      else if (prev.r>=.65 && nearMetal(prev)) this.lead ??= prev
+      if (this.lead) {
+        const from = handPolar(this.lead)
+        const reach = here.r-from.r
+        if (reach>(hover?.07:.16) && p.screen>this.lead.screen+.045 &&
+            reach>Math.abs(Math.sin(here.a-from.a))*here.r &&
+            Math.abs(p.r-this.lead.r)>Math.max(.025,(p.tolerance??0)+(this.lead.tolerance??0))) {
+          this.open(this.lead,from.r+.06,false)
+        }
+      }
     }
     if (this.free) {
-      this.drawAngle ??= p.a
-      const draw = drawSpan(p.r+1.06-this.contactRadius,p.grasp)
+      this.inward = Math.max(0,radial*1000/dt,this.inward*Math.exp(-dt/110))
+      const reach = here.r-this.contactRadius
+      const draw = drawSpan(reach+1.06,p.grasp)
       this.span = Math.max(this.span,draw)
       let gap = strikeGap(Math.max(draw,this.charge))
-      if (p.grasp) gap = p.r-this.contactRadius
-      else if (!hover && this.canRelease) {
-        // A draw starting on the rim can move beyond full volume. Soften
-        // the extra reach in screen space instead of hitting a hard stop.
-        const extra = Math.max(0,p.r-this.contactRadius-.44)*Math.min(1,p.screen/p.r)
-        gap += .72*Math.tanh(extra/.72)
-      }
-      return {angle:p.a,gap,impact:0,transfer}
+      if (p.grasp) gap = Math.max(0,reach)
+      else if (this.canRelease) gap += .72*Math.tanh(Math.max(0,reach-.44)/.72)
+      return {angle:this.drawAngle??p.a,gap,impact:0,transfer:false}
     }
-    return {angle:p.bearing??p.a, gap:0, impact:0, transfer}
+    return {angle:p.bearing??p.a,gap:0,impact:0,transfer}
   }
 }
 

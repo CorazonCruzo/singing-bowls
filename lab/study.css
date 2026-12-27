@@ -1,19 +1,28 @@
-.tune{display:none}
-.metal.keyFocus:focus + .toneLabel{display:flex;gap:6px}
-.guide{display:block;font-size:clamp(13px,1.6vw,20px);bottom:108px}
-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;pointer-events:auto}
-.modes{display:flex;border-radius:30px;border:1px solid var(--line);padding:3px;background:#0612249e}
-.modes button,#reveal{padding:0 19px}
-.modes button[aria-pressed=true]{background:var(--gold);color:#101717;border-radius:22px}
-#reveal{font-size:14px;color:var(--gold)}
-#hush{font-size:14px;gap:7px}
+/* A single listening desk below the three instruments. */
+.tune,.many ~ footer:before,.guide:before,.guide:after{display:none}
+.metal.keyFocus:focus + .toneLabel{display:flex;gap:6px;align-items:center}
+#hint{
+  display:block;top:auto;bottom:calc(var(--bottom) + 81px);transform:translateX(-50%);
+  font:400 clamp(14px,1.3vw,19px)/1.45 var(--serif);max-width:min(90vw,740px);padding:8px 21px;border-radius:22px
+}
+.many ~ footer{display:flex;justify-content:space-between;width:min(670px,94vw);gap:12px;padding-inline:12px}
+.modes{display:flex;gap:3px}
+.modes button{padding-inline:20px}
+#reveal,#hush{font-size:14px;gap:8px;flex-direction:row}
+#reveal{color:var(--gold);white-space:normal}
 header{display:flex;justify-content:space-between}
+#tools #help{font:400 20px var(--serif);color:var(--gold);border:1px solid var(--line)}
 @media(max-width:600px){
-  footer{gap:4px;bottom:6px}.modes button,#reveal{padding:0 11px}
-  #reveal{order:3;width:100%}.guide{bottom:112px}.modes button{font-size:14px}
+  #hint{bottom:auto;top:max(66px,env(safe-area-inset-top) + 54px);max-height:19vh;overflow:auto;padding:8px 13px;font:400 14px/1.4 system-ui}
+  .many ~ footer{gap:2px;border-radius:24px;flex-wrap:wrap;padding:5px 9px}
+  .modes button{font-size:14px;padding:0 12px}
+  #reveal{order:3;width:100%;min-height:42px;border-top:1px solid var(--line);border-radius:0}
+  #hush{padding:0 6px}
   #tools #volume{display:none}
 }
-@media(max-height:510px){
-  .guide{bottom:61px;font-size:12px}.modes button,#reveal{padding:0 7px}
-  .modes button,#hush,#reveal{min-height:34px}
+@media(max-height:580px){
+  #hint{bottom:auto;top:16%;padding:3px 10px;font:400 12px/1.35 system-ui}
+  .modes button,#reveal,#hush{padding:0 6px;font-size:12px;min-height:38px}
+  .many ~ footer{flex-wrap:nowrap}
+  #hush span{display:none}
 }

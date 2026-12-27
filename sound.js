@@ -8,13 +8,13 @@
 const wettest=.1
 const airs=[
   // The lake. Cedar boards, a railing and a wall behind, then open air.
-  {level:.07,tone:2400,tail:.7,from:.024,diffuse:.3,echoes:[],
+  {level:.079,tone:2900,tail:.85,from:.024,diffuse:.34,echoes:[[.087,.19,.54]],
     taps:[[.0034,1,-.3],[.0061,.8,.4],[.0097,.62,-.7],[.0143,.5,.65],[.0211,.34,-.15],[.0313,.22,.35]]},
   // Annapurna. Less wood, more distance, thin returns from the slopes.
-  {level:.085,tone:1700,tail:1.5,from:.05,diffuse:.45,echoes:[[.19,.5,-.8],[.33,.4,.75],[.52,.27,-.4],[.77,.17,.5]],
+  {level:.094,tone:1890,tail:1.94,from:.05,diffuse:.56,echoes:[[.19,.5,-.8],[.33,.4,.75],[.52,.27,-.4],[.77,.17,.5]],
     taps:[[.0067,1,.35],[.0131,.72,-.6],[.0232,.5,.8],[.0389,.36,-.85]]},
   // Darkness. A small quiet room, close walls.
-  {level:.03,tone:1300,tail:.16,from:.006,diffuse:.25,echoes:[],
+  {level:.048,tone:1080,tail:.28,from:.006,diffuse:.43,echoes:[],
     taps:[[.0021,1,-.2],[.0038,.8,.3],[.0056,.55,-.5],[.0083,.35,.5]]}
 ]
 // Impulse response of a place, left and right.
@@ -110,8 +110,12 @@ class Room {
     this.bus.connect(g).connect(echo).connect(this.comp)
     return g
   }
-  // The earliest moment that still leaves the whole attack in the future.
-  get soon(){return this.ctx.currentTime+(this.live?.006:0)}
+  // The earliest moment that still leaves the whole attack in the future,
+  // ahead of the current hardware audio block so live strikes never step-click.
+  get soon(){
+    if(!this.live)return this.ctx.currentTime
+    return this.ctx.currentTime+Math.max(.006,Math.min(.022,(this.ctx.baseLatency||0)+.006))
+  }
   space(place,at=this.ctx.currentTime){
     if(place===this.place)return
     this.place=place
@@ -121,12 +125,12 @@ class Room {
     if(this.model===2)for(const [i,g] of this.airs.entries())g?.gain.setTargetAtTime(i===place?1:0,at,.04)
     else this.wet.gain.setTargetAtTime([.049,.079,.009][place]??0,at,.04)
   }
-  rustle(output,frequency,t){
+  rustle(output,frequency,t,q=1.75,offset=t%1){
     const c=this.ctx,source=c.createBufferSource(),filter=c.createBiquadFilter(),v=c.createGain()
     source.buffer=this.noise;source.loop=true
-    filter.type='bandpass';filter.Q.value=1.75;filter.frequency.value=frequency
+    filter.type='bandpass';filter.Q.value=q;filter.frequency.value=frequency
     v.gain.value=0;source.connect(filter).connect(v).connect(output)
-    source.start(t,t%1)
+    source.start(t,offset)
     source.onended=()=>{source.disconnect();filter.disconnect();v.disconnect()}
     return {source,filter,g:v.gain}
   }
@@ -251,14 +255,34 @@ class Bronze {
     const pan=voice.out.pan.value+Math.cos(angle)*(this.state.count>1?.12:.24)
     voice.pad.pan.setTargetAtTime(pan,t,voice.song ? .045 : .001)
   }
-  hit(r,strength=1,angle,at=this.room.soon){
+  hit(r,strength=1,angle,at=this.room.soon,group){
     const s=this.state
     s.forget(this.room.live?Math.min(at,this.c.currentTime-1):at)
-    const ringing=s.heard(at).filter(v=>!v.song)
+    const ringing=s.heard(at).filter(v=>!v.song&&!v.passive)
     if(ringing.length>=12)this.fade(ringing[0],at)
     const voice=s.add(planHit(s,at,{r,force:strength,angle})),t=voice.at
     this.build(voice)
-    if(s.count){
+    if(s.count&&s.model===2){
+      this.position(voice,angle,t)
+      // A short yielding thud, then a brief covering grain drawn from
+      // balanced noise slices so strikes keep their knock without random hiss.
+      const tool=s.tool,span=voice.parts[0].attack
+      const grains=[.72,.07,.395,.5025,.9275,.28,.0025,.2075]
+      voice.taps=[]
+      for(const skin of [false,true]){
+        const center=skin?[1800,3100,1020][tool]:[537,1010,329][tool]
+        const start=s.snap(t+(skin?.29*span:0)),rise=s.snap(span*(skin?.42:.23))
+        const tau=span*(skin?.45:.62)
+        const offset=grains[(voice.index+(skin?4:0))&7]
+        const tap=this.room.rustle(voice.pad,center*(.74+.37*strength+.08*r),start,skin?2.8:2.3,offset)
+        const amp=skin?[.022,.036,.007][tool]:[.097,.158,.054][tool]
+        tap.g.setValueAtTime(0,start)
+        tap.g.linearRampToValueAtTime(amp*strength*(skin?.37+.79*r:1),start+rise)
+        tap.g.setTargetAtTime(0,start+rise,tau)
+        tap.source.stop(start+rise+tau*7)
+        voice.taps.push(tap.source)
+      }
+    }else if(s.count){
       this.position(voice,angle,t)
       const knock=this.room.rustle(voice.pad,[870,1730,510][s.tool],t)
       const end=t+[.034,.024,.042][s.tool]
@@ -267,6 +291,21 @@ class Bronze {
       knock.g.setTargetAtTime(0,t+.001,(end-t)/6)
       knock.source.stop(end)
     }
+    this.ring(voice)
+    if(group&&s.model===2)for(const other of group){
+      if(other===this)continue
+      const state=other.state,v=sympathy(state,voice)
+      if(!v)continue
+      state.forget(this.room.live?Math.min(t,this.c.currentTime-1):t)
+      const old=state.heard(t).filter(q=>q.passive)
+      if(old.length>=4)other.fade(old[0],t)
+      other.ring(other.build(state.add(v)))
+      ;(voice.responses??=[]).push([other,v])
+    }
+    return voice
+  }
+  ring(voice){
+    const s=this.state,t=voice.at
     for(const p of voice.parts){
       p.g.setValueAtTime(0,t)
       p.g.linearRampToValueAtTime(p.peak,t+p.attack)
@@ -335,8 +374,10 @@ class Bronze {
   // A planned strike disappears without a sound, a started one fades.
   cancel(voice,t=this.c.currentTime){
     if(voice.at<=t){this.fade(voice,t);return}
+    for(const [other,v] of voice.responses??[])if(other.state.voices.includes(v))other.cancel(v,t)
     this.state.cancel(voice)
     for(const p of voice.parts)p.osc.stop(t)
+    for(const tap of voice.taps??[])tap.stop(t)
     this.dismantle(voice)
   }
   fade(voice,t=this.c.currentTime){
@@ -368,7 +409,7 @@ function perform(hall,voices,[,i,kind,f,a,b,angle,amount,tool,place],at){
   }
   const v=voices[i]
   if(f&&v.f!==f)v.retune(f,at)
-  if(kind===0)return v.hit(a,b,angle,at)
+  if(kind===0)return v.hit(a,b,angle,at,voices)
   if(kind===1)return v.rub(a,b,angle,at)
   if(kind===3){
     v.press(a,at);v.release(at+b)

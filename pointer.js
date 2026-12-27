@@ -3,7 +3,7 @@
 // The pointer stays with the bowl it started on, even over another bowl.
 function bowlScore(u,e){
   const p=u.locate(e)
-  return (p.r<=1.05||p.body)?p.screen-4:p.screen
+  return p.edge===0 ? p.screen-4 : p.edge
 }
 function closestBowl(e){
   return units.reduce((a,b)=>bowlScore(a,e)<=bowlScore(b,e)?a:b)
@@ -11,7 +11,7 @@ function closestBowl(e){
 // Controls keep the whole gesture. A practice or a tape that plays by itself
 // (studio.blocked) only keeps the bowls, the player can still look around.
 // Two fingers on the scenery change the scale. A finger on a bowl plays on.
-let pinch=null
+let pinch=null,nativeZoom=null,swipe=null
 function spread(){
   const [a,b]=pinch.fingers.values()
   return Math.max(20,Math.hypot(a.x-b.x,a.y-b.y))
@@ -23,8 +23,7 @@ function parkInstrument(){
     if(id!=null&&stage.hasPointerCapture(id))stage.releasePointerCapture(id)
   }
   contacts.clear()
-  lookDrag=pinch=null
-  lastPan=-Infinity
+  lookDrag=pinch=nativeZoom=swipe=null
   cancelChimes()
   for(const u of units){
     u.up(true)
@@ -42,21 +41,38 @@ function parkInstrument(){
 function moveMallet(u,e){
   if(uiOpen())return
   const samples=e.getCoalescedEvents?.()
-  if(samples?.length>1){
+  // Some devices give us a single intermediate pen sample and a more
+  // recent endpoint. Do not lose either the turn or the final pressure.
+  if(samples?.length){
     for(const sample of samples)u.move(sample)
-  }else u.move(e)
+    const last=samples.at(-1)
+    if(last.clientX===e.clientX&&last.clientY===e.clientY&&last.pressure===e.pressure)return
+  }
+  u.move(e)
 }
 stage.addEventListener('pointerdown',e=>{
-  if(e.button!==0||overControls(e)||pinch||lookDrag&&e.pointerType!=='touch')return
+  if(overControls(e)||pinch||nativeZoom||lookDrag&&e.pointerType!=='touch')return
+  swipe=null
+  if(e.button===2&&e.pointerType==='mouse'&&!contacts.size){
+    e.preventDefault()
+    if(e.isTrusted)stage.setPointerCapture(e.pointerId)
+    units.forEach(u=>u.leaveRim())
+    lookDrag={id:e.pointerId,orbit:true,y:e.clientY}
+    return
+  }
+  if(e.button!==0||lookDrag?.orbit)return
   withdrawn=true
   hoverAfter=-Infinity
   const near=closestBowl(e),np=near.locate(e)
   const holder=units.find(u=>u.handleAt(e)>=0)
-  const u=holder&&(holder===near||(np.r>1.08&&!np.body))?holder:near
+  const drawn=units.find(u=>u.holdingDraw(e))
+  const u=nearMetal(np)?near:drawn||holder||near
   if(e.isTrusted)stage.setPointerCapture(e.pointerId)
   const p=u===near?np:u.locate(e)
-  const farR=units.length>1?1.52:1.62, farScreen=units.length>1?1.36:1.44
-  if(studio?.blocked()||(e.shiftKey&&!terrace.still)||(u.handleAt(e)<0&&p.r>farR&&p.screen>farScreen&&!e.target.closest('.metal'))){
+  // Allow a full draw beyond the visible silhouette, including above the
+  // far lip. The rest of the background stays available for the camera.
+  const beyond=p.edge>Math.max(22/u.geom.r,units.length>1?.39:.51)
+  if(studio?.blocked()||(e.shiftKey&&!terrace.still)||(!holder&&!drawn&&beyond)){
     if(lookDrag){
       const {id,x,y}=lookDrag
       lookDrag=null
@@ -74,7 +90,7 @@ stage.addEventListener('pointerdown',e=>{
   u.down(e)
 })
 document.addEventListener('pointermove',e=>{
-  if(uiOpen())return
+  if(uiOpen()||nativeZoom)return
   if(pinch){
     if(!pinch.fingers.has(e.pointerId))return
     pinch.fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
@@ -82,6 +98,12 @@ document.addEventListener('pointermove',e=>{
     return
   }
   if(lookDrag?.id===e.pointerId){
+    if(lookDrag.orbit){
+      const dy=lookDrag.y-e.clientY
+      lookDrag.y=e.clientY
+      if(dy)orbitBy(lookDrag,dy*105/stage.clientHeight)
+      return
+    }
     const target=gaze||settings
     const [tilt,yaw]=turnView(terrace.state.camera,target.elevation*radians,target.yaw,
       lookDrag.x,lookDrag.y,e.clientX,e.clientY)
@@ -103,7 +125,7 @@ document.addEventListener('pointermove',e=>{
     return
   }
   const drawing=near&&units.find(v=>v.pose.hover&&v.path.free)
-  const u=drawing&&drawing!==near&&drawing.locate(e).screen<=2.1&&(near.locate(e).r>1.15&&!near.locate(e).body)?drawing:near
+  const u=drawing&&drawing!==near&&drawing.locate(e).screen<=2.1&&!nearMetal(near.locate(e))?drawing:near
   for(const other of units)if(other!==u)other.leaveRim()
   if(u&&!u.pose.grip)moveMallet(u,e)
 })
@@ -129,40 +151,83 @@ for(const name of ['pointerup','pointercancel','lostpointercapture']){
     contacts.delete(e.pointerId)
   })
 }
-// Keep a horizontal two-finger look gesture over the scenery even if
-// the rim passes under the cursor. A vertical scroll still zooms.
-let lastScrollHint=-Infinity, lastPan=-Infinity
+stage.addEventListener('contextmenu',e=>{if(!overControls(e))e.preventDefault()})
+// WebKit reports absolute scale relative to gesturestart. Touchscreen
+// pointers keep their own pinch. Ignore duplicate wheel events.
+for(const type of ['gesturestart','gesturechange','gestureend']){
+  stage.addEventListener(type,e=>{
+    if(type==='gestureend')nativeZoom=null
+    if(overControls(e))return
+    e.preventDefault()
+    if(type==='gestureend'||contacts.size||lookDrag||pinch)return
+    if(type==='gesturestart'){
+      units.forEach(u=>u.leaveRim())
+      nativeZoom=(gaze||settings).zoom/(e.scale||1)
+      swipe=null
+    }else if(nativeZoom&&e.scale>0)zoomView(nativeZoom*e.scale)
+  },{passive:false})
+}
+// WheelEvent has no device type. Lines/pages and common fixed pixel
+// detents indicate a wheel. A continuous swipe retains its initial
+// axis and owner even if the moving bowl passes under the cursor.
+function wheelStep(e){
+  if(e.deltaMode)return true
+  const y=Math.abs(e.deltaY)
+  return !e.deltaX&&y>0&&(y%100===0||y%120===0||y>=48&&Math.abs(e.wheelDeltaY)===120)
+}
+let lastScrollHint=-Infinity
 stage.addEventListener('wheel',e=>{
-  if(e.ctrlKey||e.metaKey||overControls(e)||contacts.size||lookDrag||pinch)return
+  if(overControls(e))return
   e.preventDefault()
-  const u = closestBowl(e)
-  const p = u.locate(e)
-  const onBowl=!studio?.blocked()&&(p.screen<=1.20||u.handleAt(e)>=0||p.t-u.scroll.last<250)
-  const horizontal=Math.abs(e.deltaX)>.32*Math.abs(e.deltaY)
-  if(!terrace.still&&e.deltaMode===0&&(p.t-lastPan<190||(!onBowl&&horizontal))){
-    if(p.t-lastPan>=190)units.forEach(u=>u.leaveRim())
-    lastPan=p.t
-    const target=gaze||settings
-    const [tilt,yaw]=turnView(terrace.state.camera,target.elevation*radians,target.yaw,0,0,-e.deltaX,-e.deltaY)
-    turnHead(tilt/radians,yaw)
+  if(contacts.size||lookDrag||pinch||nativeZoom||!units[0]?.geom)return
+  const unit=e.deltaMode===1?32:e.deltaMode===2?180:1
+  const modified=e.ctrlKey||e.metaKey
+  const modifier=modified?'zoom':e.shiftKey?'orbit':''
+  const t=performance.now()
+  if(!swipe||t-swipe.last>180||swipe.modifier!==modifier||swipe.mode!==e.deltaMode||!units.includes(swipe.u)||
+      Math.hypot(e.clientX-swipe.x,e.clientY-swipe.y)>16){
+    const u=closestBowl(e),p=u.locate(e)
+    const bowl=!studio?.noRub()&&(p.r<=1.15||p.body||u.handleAt(e)>=0)
+    const horizontal=!terrace.still&&Math.abs(e.deltaX)>Math.abs(e.deltaY)
+    const route=modifier||(bowl?'sing':wheelStep(e)?'zoom':horizontal?'pan':'orbit')
+    swipe={route,modifier,mode:e.deltaMode,x:e.clientX,y:e.clientY,u}
+    if(route==='sing')stopView()
+    else units.forEach(v=>v.leaveRim())
+  }
+  swipe.last=t
+  const {route,u}=swipe
+  if(route==='zoom'){
+    // Fine ctrl-wheel deltas are a touchpad pinch. A detent with
+    // Ctrl or Cmd should have the same scale as an ordinary detent.
+    const gain=modified&&!wheelStep(e) ? .007 : .00085
+    zoomView((gaze||settings).zoom*Math.exp(-e.deltaY*unit*gain))
     return
   }
-  if (onBowl && !studio?.noRub()) {
+  if(route==='orbit'){
+    // Shift may move the wheel delta to the horizontal axis.
+    const delta=e.deltaY||(e.shiftKey?e.deltaX:0)
+    if(delta)orbitBy(swipe,-delta*unit*(e.shiftKey ? .055 : .093))
+    return
+  }
+  if(route==='pan'){
+    const {elevation,yaw}=gaze||settings
+    turnHead(elevation,yaw-.96*e.deltaX/terrace.state.camera.focal)
+    return
+  }
+  if(units.includes(u)&&!studio?.noRub()){
     if (room?.ctx.state !== 'running' && navigator.userActivation?.hasBeenActive) unlock()
     if (room?.ctx.state !== 'running') {
-      if (p.t - lastScrollHint > 2400) notice(()=>tr('unlock'))
-      lastScrollHint = p.t
+      if (t - lastScrollHint > 2400) notice(()=>tr('unlock'))
+      lastScrollHint = t
       return
     }
     u.roll(e)
-    return
   }
-  changeView(settings.elevation,settings.yaw,settings.zoom-e.deltaY*.00072)
 },{passive:false})
 const input=$('frequency'),steps=$('steps')
 function showPitch(hz){
   const i=nearest(hz)
-  steps.value=i
+  setRange(steps,i)
   $('selected').textContent=(Math.abs(ladder[i].hz-hz)>.006?'≈ ':'')+ladder[i].name
   steps.setAttribute('aria-valuetext',$('selected').textContent)
   $('lower').disabled=hz/2<60
@@ -259,7 +324,7 @@ document.onkeydown=e=>{
   }
 }
 document.onkeyup=e=>{const u=bowlOf(e);if(u){u.key=0;if(!u.locked)u.unhum()}}
-window.onblur=()=>{contacts.clear();lookDrag=pinch=null;units.forEach(u=>{u.up(true);u.key=0})}
+window.onblur=()=>{contacts.clear();lookDrag=pinch=nativeZoom=swipe=null;units.forEach(u=>{u.up(true);u.key=0})}
 document.onvisibilitychange=()=>{
   if(!document.hidden)return
   if(!studio?.background())hush()

@@ -155,12 +155,34 @@ function planBlow(bowl,at,{r,force,angle}){
   for(const p of parts){
     p.peak=force*p.level*gain(p)*(p.j?.18+.82*r*r:.81+.17*r)
     p.phase=p.j?0:phase
-    p.attack=attack
-    p.tau=p.natural*dampingOf(bowl)
-    p.lines=[{at:at+attack,from:p.peak,to:0,tau:p.tau}]
+    // The hard core of the pad leads its yielding outer layer. Short
+    // bright partials arrive first and shed their energy more readily.
+    p.attack=bowl.snap(attack/(1+[.32,.15,.24][bowl.tool]*p.j))
+    const loss=1+[.074,.038,.142][bowl.tool]*p.j
+    p.tau=p.natural*dampingOf(bowl)*(p.j===1?1.17:1)/loss
+    p.lines=[{at:at+p.attack,from:p.peak,to:0,tau:p.tau}]
   }
   return {at,angle,ring:ringOf(bowl,r),force,phase,
     f:bowl.f,index:bowl.index,parts,end:at+parts[0].life}
+}
+// A sympathetic response is a free vibration of the receiving doublet.
+// Approximate the spectrum of the brief contact by adding a weak octave
+// to the actual partials. It drives the neighbour, never the dry signal.
+function sympathy(bowl,source){
+  const {f,palm}=bowl,at=bowl.snap(source.at)
+  if(bowl.model!==2||palm&&palm.at<=at&&at<palm.until)return
+  const overlap=hz=>1/(1+((hz-f)/(.8+.0035*f))**2)
+  let drive=0
+  for(const p of source.parts)drive+=p.peak*(overlap(p.hz)+(p.j?0:.43*overlap(2*p.hz)))
+  if(drive<.005)return
+  const angle=Math.PI/8,force=Math.min(.072,drive*.156)
+  const parts=partials(bowl,0,angle).filter(p=>!p.j)
+  const attack=bowl.snap(.075),tau=1.42*dampingOf(bowl),life=attack+6.5*tau
+  for(const p of parts){
+    const peak=p.level*force
+    Object.assign(p,{phase:0,peak,attack,tau,life,lines:[{at:at+attack,from:peak,to:0,tau}]})
+  }
+  return {at,f,angle,force,phase:0,passive:true,parts,end:at+life}
 }
 // A blow inside the bowl also pushes its floor, and the water answers with a round
 // swell from the middle. The number is above that of the pad for a blow off the rim.
@@ -189,14 +211,18 @@ function planRub(bowl,song,at,{force,speed,angle}){
 // higher modes gradually, on wood most of all.
 function planStroke(bowl,song,at,{force,speed,angle}){
   const {sing,bloom}=mallets[bowl.tool],turn=angle??usualAngle,drive=force*(.55+.45*speed)
+  // Uneven grip at two scales around the hammered wall. Only the upper
+  // modes carry this texture. It stops changing when the hand stops.
+  const tooth=.65*Math.sin(13*turn)+.35*Math.sin(31*turn+.6)
   const shares=sing.map((_,j)=>doublet(j+2,angle,bowl.pulse))
   const targets=song.parts.map(p=>{
     const share=p.side?shares[p.j][p.side>0?1:0]:1.39
-    const pass=1+(p.j?.18:.25)*Math.cos(2*(p.j+2)*turn)
+    const grain=p.j?1+tooth*[.22,.31,.1][bowl.tool]*speed:1
+    const pass=grain*(1+(p.j?.18:.25)*Math.cos(2*(p.j+2)*turn))
     return p.weight*share*force*sing[p.j]*pass*(p.j?(.4+1.2*drive*drive)*(1-.31*bowl.amount):1.05)
   })
   return {at,until:at+timing.hold,force,angle,damping:dampingOf(bowl),targets,
-    builds:song.parts.map(p=>timing.build*(1+bloom*p.j))}
+    builds:song.parts.map(p=>timing.build*(1+bloom*p.j)*(p.j?1.68-.81*drive:1))}
 }
 
 // The latest entry of a list in time that has already begun.
@@ -284,12 +310,12 @@ class BowlState{
   }
   // A partial starts at zero exactly on a sample, as its oscillator does.
   snap(t){return Math.round(t*this.rate)/this.rate+(this.model===2?hair:0)}
-  get strikes(){return this.voices.filter(v=>!v.song)}
+  get strikes(){return this.voices.filter(v=>!v.song&&!v.passive)}
   // Voices that nobody has damped before this moment.
   heard(t){return this.voices.filter(v=>v.at<=t&&v.end>t&&!(v.fade<=t))}
   add(voice){
     if(voice.song)this.song=voice
-    else this.index=voice.index+1
+    else if(!voice.passive)this.index=voice.index+1
     this.voices.push(voice)
     return voice
   }
@@ -380,7 +406,7 @@ class BowlState{
   cancel(voice){
     this.voices=this.voices.filter(v=>v!==voice)
     if(this.song===voice)this.song=null
-    if(!voice.song)this.index=Math.min(this.index,voice.index)
+    if(!voice.song&&!voice.passive)this.index=Math.min(this.index,voice.index)
   }
   // A hand on the metal. Voices planned for later never start.
   damp(t){
@@ -449,7 +475,7 @@ class BowlState{
     for(const v of this.voices){
       if(t<v.at||t>=v.end)continue
       const dim=damping(v,t),touch=v.song?dim===1&&current(v.touches,t):t<v.at+.034&&v,angle=v.angle??usualAngle
-      if(touch&&(!v.song||t<touch.until))contact=Math.max(contact,touch.force)
+      if(!v.passive&&touch&&(!v.song||t<touch.until))contact=Math.max(contact,touch.force)
       const sizes=Array(shapes).fill(0),turns=[]
       for(const p of v.parts){
         const level=envelope(v,p,t)*dim,phase=2*Math.PI*p.hz*(t-v.at)+p.phase
@@ -486,7 +512,7 @@ class BowlState{
         sum[0]+=c*Math.cos(a);sum[1]+=c*Math.sin(a);sum[2]+=s*Math.cos(b);sum[3]+=s*Math.sin(b)
       })
       const age=t-v.at
-      if(age<1&&dim===1)blows.push({at:v.at,age,force:v.force,angle,inside:(v.ring/mallets[this.tool].ring-1)/2.4,soft:v.parts[0].attack})
+      if(!v.passive&&age<1&&dim===1)blows.push({at:v.at,age,force:v.force,angle,inside:(v.ring/mallets[this.tool].ring-1)/2.4,soft:v.parts[0].attack})
     }
     const {pair,all}=this.full
     const waves=swings.map(([a,b,c,d],j)=>{

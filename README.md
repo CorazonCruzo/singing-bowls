@@ -36,7 +36,10 @@ On a narrow screen the mode buttons move into **Menu**. **Tune by ear** lets you
 - Hold the centre of a sounding bowl for up to a second and a half to damp it. Release early to leave some resonance.
 - Press **1–3** to strike, hold **Shift** for a soft stroke or hold a number key to make a bowl sing. With a keyboard you can also focus a bowl with **Tab** and strike with **Enter**.
 - The first view is seated at **21°** above the rim plane. The mountain button opens **Setting**. The viewing angle runs from 16° to 86° in half-degree steps. Changing it centres the bowls and resets zoom. Earlier saved angles, including 20° and 30°, are preserved.
-- Drag the background in 3D to look around. Hold **Shift** to start a drag over a bowl. Use the arrow keys to turn, pinch or scroll over the background to zoom, or use **+** and **−**. **Home** returns to the instrument.
+- Drag the background in 3D to look around. Hold **Shift** to start a drag over a bowl. Use the arrow keys to turn, **+** and **−** to zoom and **Home** to return to the instrument.
+- On a trackpad, slide two fingers vertically over the background to change the viewing angle or horizontally to turn. Pinch anywhere on the scene to zoom. On a touchscreen, start the pinch on the background.
+- With a mouse, drag vertically with the right button or use **Shift + wheel** to change the angle. Zoom with the wheel over the background or **Ctrl/Cmd + wheel** anywhere on the scene. Scrolling over a bowl still makes it sing.
+- In **Listen**, open **Menu → Setting** to turn on **Gentle camera sway** for listening sessions.
 - Choose [Phewa Lake](docs/day.webp), [Annapurna](docs/annapurna.webp) or darkness. Automatic lighting follows the device clock without using your location.
 
 ## Languages

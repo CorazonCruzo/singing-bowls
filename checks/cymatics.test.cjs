@@ -10,7 +10,8 @@ const {read} = require('./instrument.cjs')
 const near = (a, b, eps, what = '') => assert(Math.abs(a - b) <= eps, `${what} ${a} != ${b}`)
 const m = vm.runInNewContext(['water.js','materials.js','modes.js'].map(read).join(';\n') +
   `;({Pond,swells,offsets,orders,fanChart,charts,moments,sharp,sweep,steepness,drive,closeUp,basin,tension,earth,viscosity,film,clinging,
-    besselAt,eigenvalues,waveNumber,swingOf,calmingOf,depthOf,shaders,BowlState,planHit,planSong,planRub,shapes})`)
+    besselAt,eigenvalues,waveNumber,swingOf,calmingOf,depthOf,shaders,BowlState,planHit,planSong,planRub,shapes,
+    pressureTable,radialAt,terms,beadCount,beadK})`)
 const full = {water:.225 + .69 * .76, wet:.955}, h = m.depthOf(full.water), radius = m.basin * full.wet
 const silent = {level:0,blows:[]}
 
@@ -111,6 +112,38 @@ for (const [i, {m:order, a}] of m.swells().entries()) {
   }
 }
 
+// A moving point of impact can fall anywhere between pressure rows.
+// Compare the expansion with independent Miller evaluations, including
+// both sides of the row boundaries and the low orders at the centre.
+{
+  const table=m.pressureTable(), list=m.swells(), last=m.fanChart.rows-1
+  let error=0
+  for(let i=0;i<list.length;i++){
+    const {m:n,a}=list[i]
+    for(let j=0;j<=last*4;j++){
+      const row=Math.round(j/4), x=j*a/(4*last)
+      const v=m.radialAt(table,(row*list.length+i)*m.terms,x-a*row/last)
+      error=Math.max(error,Math.abs(v-m.besselAt(x,n)[n]))
+    }
+  }
+  assert(error<1e-10, 'drop pressure '+error)
+  const p=new m.Pond()
+  p.settle(full.water,full.wet)
+  const k=m.beadK, speed=(m.swingOf(k+.01,h)-m.swingOf(k-.01,h))/.02/m.basin
+  p.land(.52,-.13,4e-5,.008)
+  assert(p.impacts===1&&p.rings[3]>0&&p.fast.some(v=>v!==0))
+  near(p.rings[2],speed*.008,1e-7,'distance during the remainder of the frame')
+  p.step(0,()=>silent,full);p.step(40,()=>silent,full)
+  near(p.rings[2],speed*.048,1e-6,'spreading ring')
+  for(let i=0;i<=m.beadCount;i++)p.land(.5,i/100,4e-5,0)
+  assert.equal(p.impacts,m.beadCount)
+  near(p.rings[1],.01,1e-8,'retain the latest landings')
+  p.spread(.5/speed)
+  assert(!p.impacts&&p.rings.every(v=>v===0))
+  p.land(.3,.1,1e-4,0);p.hush()
+  assert(!p.impacts&&!p.moving&&p.rings.every(v=>v===0))
+}
+
 // A drop raises a ring that runs outwards. The wall hears of it later.
 {
   const pond = new m.Pond()
@@ -132,6 +165,10 @@ const {sector, rows} = m.fanChart, fan = (pond, j, r, s) => pond.fans[(j * rows 
 {
   const run = (size, ms, f = 146.83, pond = new m.Pond(), from = 0) => { for (let t = from; t <= from + ms; t += 16) pond.step(t, ring(f, size), full); return pond }
   const quiet = run(.5 / m.drive, 3000), loud = run(1, 3000)
+  quiet.lace(); loud.lace()
+  assert.equal(quiet.radiating,0)
+  assert.equal(loud.radiating,1)
+  assert(loud.cross[0]>0&&loud.cross.slice(0,sector).every(v=>v===loud.cross[0]),'no angular seam at the focus')
   assert(Math.max(...quiet.fans) === 0, 'under the threshold ' + Math.max(...quiet.fans))
   near(fan(loud, 0, rows - 1, 0), Math.sqrt((m.drive - 1) / (m.drive + 2)), .02, 'grown')
   assert(fan(loud, 0, 3, 0) < .05, 'the middle over the lotus stays calm')
@@ -142,6 +179,48 @@ const {sector, rows} = m.fanChart, fan = (pond, j, r, s) => pond.fans[(j * rows 
   const k = m.waveNumber(146.83, h), calm = m.calmingOf(k, Math.PI * 146.83, h), start = fan(loud, 0, rows - 1, 0)
   for (let t = 3016; t <= 3016 + 160; t += 16) loud.step(t, () => silent, full)
   near(fan(loud, 0, rows - 1, 0) / start / Math.exp(-calm * .184), 1, .02, 'the ripples calm down by themselves')
+}
+
+// Launch a short packet at the rim only. Its nonlinear angular profile and
+// group delay must survive independently of the instantaneous local fans.
+{
+  const p=new m.Pond(), tone=p.tones[0], f=146.83, r=14, i=r*sector
+  p.settle(full.water,full.wet);p.tune(tone,0,f,tone)
+  const k=tone.k, speed=(m.swingOf(k+.01,h)-m.swingOf(k-.01,h))/.02
+  near(tone.arrival[r],radius*(1-r/(rows-1))/speed,1e-9,'subharmonic group delay')
+  assert(tone.arrival[r]>tone.delay[r])
+  p.fans.fill(.77,(rows-1)*sector,rows*sector)
+  const wait=tone.arrival[r],dt=wait/40
+  p.incoming(tone,0,dt,1,1,0,1)
+  const peak=p.cross[(rows-1)*sector]-.16*.77
+  p.fans.fill(0)
+  for(let j=1;j<=39;j++)p.incoming(tone,0,dt,0,0,0,1)
+  assert.equal(p.cross[i],0,'the nonlinear packet cannot outrun its group velocity')
+  p.incoming(tone,0,dt*1.01,0,0,0,1)
+  near(p.cross[i],peak*tone.spread[r]*Math.sqrt(.99),1e-6,'retarded nonlinear crest')
+  assert(p.cross[i+sector/4]>.3*p.cross[i]&&p.cross[i+sector/2]===0,'the node is still a node')
+  p.lace();assert.equal(p.radiating,1,'rays survive release')
+}
+
+// The wall can sound and fall silent entirely between displayed frames.
+// Every substep contributes to both retarded maps, even when only the last
+// one is sampled across the disc. Compare 16 ms and 64 ms displays.
+{
+  const fast=new m.Pond(), slow=new m.Pond()
+  const hear=t=>ring(146.83,t>=630 ? 0 : t%128===16 ? .97 : .042,t*.0027)()
+  for(let t=0;t<=896;t+=16){
+    fast.step(t,hear,full)
+    if(t%64)continue
+    slow.step(t,hear,full)
+    assert.deepEqual(slow.fans,fast.fans,'the growth law runs at every step')
+    assert.deepEqual(slow.envelopes,fast.envelopes,'wall packets survive between frames')
+    if(t===64){
+      const pulse=Math.max(...slow.travel.slice(15*sector,16*sector))
+      const wall=Math.max(...slow.travel.slice((rows-1)*sector,rows*sector))
+      assert(pulse>.09&&wall<.04,'strong pulse inside after the wall went quiet')
+    }
+  }
+  assert(!slow.travel.some(v=>v>0),'no stale wave train after the last pulse')
 }
 
 // Parseval on the disc, integrated for two seconds. Include the return itself
@@ -245,13 +324,14 @@ const variance = p => m.orders.map((_,j) => {
     }
     const lace = p.lace()
     for (const [j,n] of m.orders.entries()) {
-      const order = n*Math.max(1,Math.round(.36*full.wet*lace[4*j]/n))
+      const order = n*Math.max(1,Math.round(.43*full.wet*lace[4*j]/n))
       assert.equal(lace[4*j+2],order)
       for (let r = 0; r < rows; r++) for (let s = 0; s < sector; s++) {
         const a = s*Math.PI/(sector*n), b = a+angle-lace[4*j+3]
         near(Math.cos(order*b),Math.cos(order*a),1e-5,'curved carrier')
         const i = (j*rows+r)*sector, k = (s+step*sector*n/8)%sector
         near(fan(p,j,r,k),fan(first,j,r,s),1e-6,'standing wave')
+        near(p.cross[i+k],first.cross[i+s],1e-6,'radiated cross waves')
         near(p.travel[i+k],first.travel[i+s],1e-6,'incoming wave')
       }
     }
@@ -280,7 +360,9 @@ const variance = p => m.orders.map((_,j) => {
   // No carrier follows the rendering clock.
   const {liquid} = m.shaders, lattice = liquid.slice(liquid.indexOf('void wave('), liquid.indexOf('float lens('))
   assert(lattice.length > 2000 && !/\b(time|phase|wind|tip|handle|contact|sway|energy)\b/.test(lattice))
-  assert(lattice.includes('m*(a-spec.w)') && lattice.includes('action(kr,m)') && !/dot\(e,p\)|normalize\(now.full/.test(liquid))
+  assert(lattice.includes('m*(a-spec.w)') && lattice.includes('run=m*angle-path') && !/dot\(e,p\)|normalize\(now.full/.test(liquid))
+  assert(lattice.includes('uv+bearing') && lattice.includes('uv-bearing') && lattice.includes('path+kr-wall'),
+    'oblique arrivals have separate origins and a longer flight time')
   assert(!/\b(time|phase)\b/.test(liquid.slice(liquid.indexOf('void main'))), 'water at rest is a mirror, it does not tremble')
 }
 // A singing rim has its crests a quarter of a wave beside the pad. The fans go round
@@ -342,7 +424,7 @@ const variance = p => m.orders.map((_,j) => {
   // the radial family, plus a travelling train at the wall frequency.
   // Sample independent positions over many wavelengths, not just the eight
   // normalisation points. The spread of flux matters as much as the mean.
-  const light = (powers, across, wall = 0) => {
+  const light = (powers, across, wall = 0, nearRim = false) => {
     let mean = 0, top = 0, low = Infinity
     const count = 8192, H = new Float64Array(24), radial = Math.sqrt(1-across**2)
     const add = (amp, x, z, turn, pace, shift) => {
@@ -359,8 +441,18 @@ const variance = p => m.orders.map((_,j) => {
       for (let j = 0; j < powers.length; j++) {
         if (!powers[j]) continue
         const k = (1+1.7*j)**(2/3), p = powers[j]
-        add(p*Math.sqrt(.3),-1,0,-k*r,c[j])
-        for (const side of [-1,1]) add(p*Math.sqrt(.85),radial,side*across,k*(radial*r+side*across*arc),c[j])
+        if(nearRim){
+          // Two neighbouring angular orders, delayed unequally on the two sides.
+          const oblique=Math.sqrt(1-4*across*across)
+          add(.83*p*Math.sqrt(.26),-1,0,-k*r,c[j])
+          for(const side of [-1,1]){
+            add(.76*p*(side<0?.66:1),radial,side*across,k*(radial*r+side*across*arc)+(side<0?.78:0),c[j])
+            add(.78*p*(side<0?1:.47),oblique,2*side*across,k*(oblique*r+2*side*across*arc)+(side>0?.52:0),c[j])
+          }
+        }else{
+          add(p*Math.sqrt(.3),-1,0,-k*r,c[j])
+          for (const side of [-1,1]) add(p*Math.sqrt(.85),radial,side*across,k*(radial*r+side*across*arc),c[j])
+        }
       }
       if (wall) add(wall,-1,0,-r*1.59,[1,0,-1,0],[0,1,0,-1])
       let total = 0, here = 0
@@ -388,10 +480,11 @@ const variance = p => m.orders.map((_,j) => {
   }
   near(check([0],0).mean,1,.01,'still')
   for (const power of [.2,.5,.8,1.1,1.5,2,3,5]) for (const across of [.36,.55,.6,.7,.8,.9]) check([power],across)
+  for (const power of [.2,.6,1.1,2,5]) for (const across of [.39,.43,.48]) check([power],across,.45,true)
   for (const j of [1,2,3,4]) for (const power of [.4,.9,1.4])
     check(Array.from({length:j+1},(_,i) => i===j?power:0),.65)
   for (const mixed of [[.8,.5,.2],[1,.8,.4,.2,.1],[.4,.4,.4,.4,.4]]) {
-    check(mixed,.72); check(mixed,.72,.6)
+    check(mixed,.72); check(mixed,.72,.6); check(mixed,.43,.6,true)
   }
   check([0],0,1)
   const weak = check([.4],.7), {top,low} = check([1.6],.7)

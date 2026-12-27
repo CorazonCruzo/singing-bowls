@@ -55,6 +55,9 @@ function findChromium() {
 
 async function launchChromium(bin) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bowls-chrome-'))
+  // Exercise the display driver on a Linux desktop. Keep the deterministic
+  // software path on headless machines and for reproducing a driver issue.
+  const desktop = process.env.DISPLAY && fs.existsSync('/dev/dri/renderD128') && !process.env.BOWLS_SOFTWARE
   const proc = spawn(bin, [
     '--headless=new',
     '--mute-audio',
@@ -64,8 +67,8 @@ async function launchChromium(bin) {
     '--enable-webgl',
     '--ignore-gpu-blocklist',
     '--use-gl=angle',
-    '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader',
+    ...desktop ? ['--enable-gpu', '--ozone-platform=x11', '--use-angle=gl']
+      : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     '--autoplay-policy=no-user-gesture-required',
     '--window-size=1280,820',
     '--user-data-dir=' + userDataDir,
@@ -280,7 +283,7 @@ async function shelfAndWords(chrome, base) {
     await cdp.eval('switchMode("play")')
   }
 
-  // The first icons of a phone have names, until the first gesture.
+  // The five controls keep their names after the first gesture on a phone.
   for (const [w, h] of [[390, 844], [360, 640]]) {
     await resize(w, h)
     const row = () => cdp.eval(`(()=>{
@@ -297,7 +300,7 @@ async function shelfAndWords(chrome, base) {
       assert(items.every(a => a.l >= 0 && a.r <= w && a.b <= h))
     }
     await cdp.eval('document.body.classList.add("touched")')
-    assert((await row()).sizes.every(s => s === 0), 'after the first gesture only icons stay')
+    assert((await row()).sizes.every(s => s >= 12), 'labels remain legible after the first gesture')
   }
 
   // The names of the modes on a bright sky, against what is painted there.
@@ -305,6 +308,7 @@ async function shelfAndWords(chrome, base) {
   const contrast = async old => {
     const words = await cdp.eval(`(async()=>{
       body.style.cssText=${JSON.stringify(old ? '--idle:#f0f2f2bf;--shade:#03081482' : '')}
+      $('modes').style.cssText=${JSON.stringify(old ? 'background:none;backdrop-filter:none;border-color:transparent' : '')}
       const all=[...document.querySelectorAll('#modes button')]
       for(const b of all)b.style.cssText='transition:none'
       const found=all.filter(b=>b.ariaPressed==='false').map(b=>{const r=document.createRange();r.selectNodeContents(b);const {x,y,width,height}=r.getBoundingClientRect();return {x,y,width,height,color:getComputedStyle(b).color}})
@@ -442,14 +446,23 @@ async function checkLanguages(cdp, study) {
       setLanguage('ru')
       chooseTuning();showTunings(3);$('bowls').close()
       openTuner(units[0]);$('tuner').close()
-      choosePiece();panel.close()
-      startPiece(0)
+      choosePiece()
+      const duration=document.querySelector('.pick-duration')
+      duration.querySelector('summary').click()
+      duration.querySelector('input[value="420"]').click()
+      check(duration.querySelector('summary').textContent===tr('min',7),'chosen duration')
+      content.querySelector('.choice[data-id="0"]').click()
+      check(practice.duration===420,'session uses the chosen duration')
     }
     const ctx=room.ctx,voice=units[0],state=study?fixed:practice
     $(study?'help':'menuButton').click()
+    const languages=document.querySelector('.pick-language')
+    check(picker.hidden&&languages.querySelectorAll('input[type=radio]').length===9,'language choices')
+    languages.querySelector('summary').click()
     for(const code of ['ru','es','de','fr','pt','ja','zh','el','en']){
-      picker.value=code
-      picker.dispatchEvent(new Event('change',{bubbles:true}))
+      const chosen=languages.querySelector('input[value="'+code+'"]')
+      chosen.click()
+      check(chosen.checked&&picker.value===code&&languages.open,'current language')
       check(document.documentElement.lang===code&&lang===code,'lang')
       check(document.title===tr(study?'lab':'app'),'title')
       check(document.querySelector('h1').textContent===document.title,'heading')
@@ -458,7 +471,7 @@ async function checkLanguages(cdp, study) {
       check(voice.btn.ariaLabel.includes(tr('hz')),'pitch')
       check([...document.querySelectorAll('.close')].every(b=>b.ariaLabel===tr('close')),'close')
       if(code!=='ru'){
-        const words=[...document.querySelectorAll('body *:not(script,style,option[lang])')]
+        const words=[...document.querySelectorAll('body *:not(script,style,option[lang],.pick-language span[lang])')]
           .flatMap(e=>[e.title,e.ariaLabel,...[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data)])
         check(!/[а-яё]/i.test(words.join('')),'Russian text or attribute')
       }
@@ -499,9 +512,9 @@ async function finished(chrome, base) {
     await tab.close()
   }
 
-  // And the laboratory
-  {
-    const tab = await openTab(chrome.wsUrl, `${base}/dist/echo.html`)
+  // And the laboratory, with and without a local server.
+  for (const url of [`${base}/dist/echo.html`, 'file://' + path.join(root, 'dist/echo.html')]) {
+    const tab = await openTab(chrome.wsUrl, url)
     for (let i = 0; i < 60; i++) {
       const r = await tab.cdp.eval('document.body.dataset.renderer')
       if (r) break
@@ -512,9 +525,205 @@ async function finished(chrome, base) {
     assert.equal(renderer, 'webgl')
     await checkLanguages(tab.cdp, true)
     assert.deepEqual(tab.errors, [], 'echo.html errors: ' + tab.errors.join('; '))
-    console.log('OK dist/echo.html and live switching in 9 languages')
+    console.log('OK dist/echo.html and live switching in 9 languages', new URL(url).protocol)
     await tab.close()
   }
+}
+
+// Trusted mouse input for capture and browser zoom. Synthetic events
+// additionally cover line units, fractional trackpad deltas and WebKit scale.
+async function checkCamera(cdp, until) {
+  const wheel=(deltaY,options={})=>cdp.eval(`!stage.dispatchEvent(new WheelEvent('wheel',{
+    bubbles:true,cancelable:true,clientX:110,clientY:201,deltaY:${deltaY},...${JSON.stringify(options)}}))`)
+  const settled=code=>until('!gaze&&('+code+')',code)
+  const mouse=(type,x,y,more)=>cdp.send('Input.dispatchMouseEvent',{type,x,y,...more})
+  await cdp.eval('hush();count(1);orbit(seated);layout();forces.length=0')
+  const [x,y]=await cdp.eval('[units[0].geom.x,units[0].geom.y].map(Math.round)')
+  const over={clientX:x,clientY:y}
+  for(const ctrl of ['ctrlKey','metaKey']){
+    assert(await wheel(-9,{...over,[ctrl]:true}),'cancel browser zoom above the bowl')
+    await settled('settings.zoom>1.04&&settings.seat===seated&&!units[0].scroll.pending')
+    await cdp.eval('orbit(seated)')
+  }
+  await mouse('mouseWheel',x,y,{button:'none',deltaX:0,deltaY:-100,modifiers:2})
+  await settled('settings.zoom>1.05&&visualViewport.scale===1')
+  await cdp.eval('orbit(seated)')
+  assert(await cdp.eval(`['gesturestart','gesturechange','gesturechange','gestureend'].every((name,i)=>
+    !stage.dispatchEvent(Object.assign(new Event(name,{cancelable:true}),{scale:[1,1.1,1.18,1.18][i]})))`))
+  await settled('Math.abs(settings.zoom-1.18)<1e-5&&!nativeZoom')
+  await cdp.eval('orbit(seated)')
+  for(const [delta,deltaMode] of [[-120,0],[-3,1],[-1,2]]){
+    assert(await wheel(delta,{deltaMode}))
+    await settled('settings.zoom>1.05&&settings.seat===seated')
+    await cdp.eval('orbit(seated)')
+  }
+  // Recentring from an upward glance must not cut straight to the bowl.
+  await cdp.eval('changeView(-14,.71,1.16);layout()')
+  assert(await wheel(-14.25,{deltaX:2}))
+  assert(await cdp.eval('settings.yaw>.1&&settings.elevation<16'))
+  for(let i=0;i<6;i++)await wheel(-13.7,{deltaX:3})
+  await settled('settings.seat>28&&settings.elevation===settings.seat&&settings.zoom===1&&settings.yaw===0')
+  await until('load("room",{}).height===settings.seat','a gesture saves the new angle')
+  const seat=await cdp.eval('settings.seat')
+  await wheel(2,{deltaX:37})
+  await settled(`settings.yaw<-.02&&settings.seat===${seat}&&settings.elevation===settings.seat`)
+  assert(await wheel(-100,{...over,shiftKey:true}))
+  await settled(`settings.seat>${seat+4}&&settings.yaw===0&&settings.zoom===1`)
+  await mouse('mousePressed',x,y,{button:'right',buttons:2,clickCount:1})
+  assert(await cdp.eval('lookDrag?.orbit&&!contacts.size'))
+  assert(await cdp.eval("!stage.dispatchEvent(new MouseEvent('contextmenu',{cancelable:true,button:2}))"))
+  await mouse('mouseMoved',x,y-172,{button:'right',buttons:2})
+  await mouse('mouseReleased',x,y-172,{button:'right',buttons:0,clickCount:1})
+  await settled('!lookDrag&&settings.seat>52&&settings.seat===settings.elevation&&!forces.length')
+  for(const [delta,limit] of [[-1600,86],[1800,16]]){
+    await wheel(delta,{shiftKey:true})
+    await settled(`settings.seat===${limit}&&settings.height===${limit}&&settings.elevation===${limit}`)
+  }
+  await cdp.eval("orbit(seated);layout();$('placeButton').click()")
+  assert(!await wheel(-25,{ctrlKey:true}))
+  assert(!await wheel(-13))
+  assert(await cdp.eval(`!$('cinema').offsetWidth&&!gaze&&settings.zoom===1&&settings.seat===seated`))
+  await cdp.eval(`closeDrawer();switchMode('sessions');$('menuButton').click();$('placeMenu').click()`)
+  assert(await cdp.eval(`opened===$('placePanel')&&$('cinema').offsetWidth>0`))
+  await cdp.eval(`$('cinema').click();closeDrawer();layout()`)
+  assert(await cdp.eval('terrace.state.cinematic&&load("room",{}).cinema'))
+  await cdp.eval(`switchMode('play');layout()`)
+  assert(await cdp.eval('!terrace.state.cinematic&&settings.cinema'))
+  await cdp.eval('settings.cinema=$("cinema").checked=false;rememberSpace();layout()')
+  for(let i=0;i<18;i++){
+    await wheel(12,over)
+    await sleep(28)
+  }
+  await until('units[0].synth?.state.song?.touches.length>0','two fingers over the bowl still sing')
+  assert(await cdp.eval('settings.seat===seated&&settings.zoom===1&&!forces.length'))
+  await cdp.eval('hush();parkInstrument()')
+  console.log('OK camera: pinch, Cmd/Ctrl, WebKit scale, wheel, two axes, Shift, right drag, limits, Listen, singing')
+}
+
+// Trusted CDP events exercise hit testing, pointer capture and release.
+// Observe the angle received by Web Audio and the one shared rod on the
+// contact frame, including a click that interrupts a hover flight.
+async function checkMallet(cdp,until) {
+  const mouse=(type,[x,y],held=false)=>cdp.send('Input.dispatchMouseEvent',
+    {type,x,y,button:type==='mouseMoved'&&!held?'none':'left',buttons:held?1:0,clickCount:1})
+  const touch=(type,point)=>cdp.send('Input.dispatchTouchEvent',
+    {type,touchPoints:point?[{x:point[0],y:point[1]}]:[]})
+  const show=(n,seat,zoom=1)=>cdp.eval(`(()=>{
+    hush();count(${n});parkInstrument();orbit(${seat});settings.zoom=${zoom};layout()
+    return units.map(({geom:{view,x,y,r}})=>{
+      const points=[[180],[0],[-135],[-45],[135,12],[45,12],[90,10],[30,14]].map(([degrees,j])=>{
+        const a=degrees*radians,[d,h]=vessel[j]??[1,1]
+        return [view.point(vec(d*Math.cos(a),h,d*Math.sin(a))),a]
+      })
+      return {x,y,r,points}
+    })
+  })()`)
+  await cdp.eval(`(()=>{
+    forces.length=0
+    const log=globalThis.playedByHand=[],knock=Unit.prototype.knock,render=terrace.backend.render
+    Unit.prototype.knock=function(r,v,voice,...rest){
+      log.push({i:this.i,angle:voice.angle,force:v,touching:this.pose.touching})
+      knock.call(this,r,v,voice,...rest)
+    }
+    terrace.backend.render=function(...args){
+      const last=log.at(-1)
+      if(last && !last.visible){
+        last.visible=units.filter(u=>u.geom.stick).map(u=>u.i)
+        const rod=units[last.i].geom.rod
+        if(rod){
+          const pad=rod.tip.clone().lerp(rod.end,(pivot-.103)/1.407)
+          last.physical=Math.atan2(pad.z,pad.x)
+        }
+      }
+      render.apply(this,args)
+    }
+    globalThis.stopChecking=()=>{Unit.prototype.knock=knock;terrace.backend.render=render}
+  })()`)
+  let hits=0
+  const check=async(i,angle,min=.12)=>{
+    hits++
+    await until('playedByHand.length>='+hits+'&&playedByHand.at(-1).visible','contact '+[hits,i,angle])
+    const [n,m,last]=await cdp.eval('[forces.length,playedByHand.length,playedByHand.at(-1)]')
+    const err=a=>Math.abs(Math.atan2(Math.sin(a-angle),Math.cos(a-angle)))
+    const label=JSON.stringify({hits,i,angle,last})
+    assert(n===hits && m===hits && last.force>=min && last.touching,label)
+    assert.deepEqual(last.visible,[i],label)
+    assert(last.i===i && err(last.angle)<.10 && err(last.physical)<.10,label)
+  }
+  const capture=async i=>assert(await cdp.eval(`!lookDrag&&contacts.size===1&&[...contacts.values()][0]===units[${i}]`),'capture '+i)
+  for(const seat of [21,35,60])for(const n of [1,2,3]){
+    const bowls=await show(n,seat)
+    for(const [i,{points}] of bowls.entries())for(const [point,a] of points.slice(0,n===1?8:2)){
+      await mouse('mousePressed',point,true)
+      await capture(i)
+      await mouse('mouseReleased',point)
+      await check(i,a)
+    }
+  }
+  const [{x,y,r,points}]=await show(1,21)
+  await until('units[0].geom.stick','resting handle')
+  const [wood,side]=await cdp.eval(`(()=>{
+    const u=units[0],[[x,y],[a,b]]=u.geom.stick
+    return [[mix(x,a,.61),mix(y,b,.61)],u.rest.angle]
+  })()`)
+  await mouse('mousePressed',wood,true)
+  assert(await cdp.eval('!!units[0].grasp'))
+  const pulled=[wood[0]+.32*r,wood[1]+.19*r]
+  await mouse('mouseMoved',pulled,true)
+  await mouse('mouseReleased',pulled)
+  await check(0,side,.45)
+  await mouse('mouseMoved',[x-.6*r,y])
+  await mouse('mouseMoved',[x-.92*r,y])
+  const [right,a]=points[1]
+  await mouse('mousePressed',right,true)
+  await mouse('mouseMoved',[right[0]+2,right[1]+7],true)
+  await sleep(600)
+  assert(await cdp.eval('units[0].tap && units[0].pose.gap>.40 && forces.length===playedByHand.length'))
+  await mouse('mouseReleased',right)
+  await check(0,a,.98)
+  await mouse('mouseMoved',[right[0]-3,right[1]+6])
+  assert(await cdp.eval('!units[0].pose.hover&&!units[0].pose.flight'))
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5})
+  const [left,angle]=points[0]
+  await touch('touchStart',left)
+  await capture(0)
+  const end=[left[0]-.34*r,left[1]+.23*r]
+  await touch('touchMove',end)
+  await sleep(1200)
+  assert(await cdp.eval('units[0].path.canRelease && units[0].pose.gap>.30 && forces.length===playedByHand.length'))
+  await touch('touchEnd')
+  await check(0,angle,.60)
+  // Trace an ellipse with a finger. Releasing a rub never adds a tap.
+  await touch('touchStart',right)
+  for(let j=1;j<=36;j++){
+    const a=j*Math.PI/18
+    await touch('touchMove',[x+.96*r*Math.cos(a),y+.36*r*Math.sin(a)])
+  }
+  await touch('touchEnd')
+  assert(await cdp.eval('!!units[0].sung && !units[0].impact && forces.length===playedByHand.length'))
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false})
+  await mouse('mouseMoved',[x-2.4*r,y])
+  await mouse('mouseMoved',left)
+  await mouse('mouseMoved',[x-1.47*r,y])
+  assert(await cdp.eval('units[0].pose.hover&&units[0].path.free'))
+  await sleep(1100)
+  await mouse('mouseMoved',[x-1.28*r,y])
+  await mouse('mouseMoved',left)
+  await check(0,angle,.72)
+  const [big]=await show(1,21,1.29)
+  for(const [point,bearing] of [[[big.x,big.y-.78*big.r],-Math.PI/2],[[big.x+1.46*big.r,big.y],0]]){
+    await mouse('mousePressed',point,true)
+    await capture(0)
+    await mouse('mouseReleased',point)
+    await check(0,bearing)
+  }
+  await mouse('mousePressed',[73,234],true)
+  assert(await cdp.eval('!!lookDrag&&!contacts.size'))
+  await mouse('mouseMoved',[118,234],true)
+  await mouse('mouseReleased',[118,234])
+  await until('Math.abs(settings.yaw)>.01','background drag')
+  await cdp.eval('stopChecking();hush();parkInstrument();orbit(seated);layout();forces.length=0')
+  console.log('OK mallet: '+hits+' contacts, mouse, touch, diagonal hold, hover return, wood, rub, zoom, ensemble')
 }
 
 // Actual mouse sequences, including the up and click retargeted after dismissal.
@@ -539,6 +748,13 @@ async function checkPanels(cdp, press) {
       plan.some(e=>e.chime),units.some(u=>u.pose.hover||u.pose.grip||u.impact||u.stroke||u.motion.prev||u.scroll.last!==-Infinity)]`)
     assert.deepEqual(state,[0,0,0,false,false,false,false])
   }
+  await click('#placeButton')
+  await click('.pick-daytime input[value="night"]')
+  assert(await cdp.eval("settings.daytime==='night'&&$('daytime').hidden&&uiOpen()"))
+  await click('.pick-daytime input[value="day"]')
+  assert(await cdp.eval("settings.daytime==='day'&&uiOpen()"))
+  await press('Escape','Escape',27)
+  await quiet()
   for(const id of ['water','place','tool']){
     await click('#'+id+'Button')
     assert(await cdp.eval(`uiOpen()&&!$('${id}Panel').hidden&&!body.classList.contains('immersed')`),id)
@@ -617,7 +833,160 @@ async function checkPanels(cdp, press) {
   assert(await cdp.eval('!contacts.size&&!forces.length&&!units.some(u=>u.pose.grip||u.impact)'))
   await click('#info button')
   assert(await cdp.eval('!uiOpen()'))
+  // On a phone, let the player see the bowl while moving the range. The
+  // same input keeps the finger, even when the native control drops :active.
+  await cdp.send('Emulation.setDeviceMetricsOverride',{width:360,height:740,deviceScaleFactor:1,mobile:true})
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true})
+  await cdp.eval("count(1);orbit(seated);$('placeButton').click()")
+  await sleep(260)
+  const [x,y,w] = await cdp.eval("(({x,y,width})=>[x+20,y+22,width])($('seatHeight').getBoundingClientRect())")
+  const slide = (type,part) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:part==null?[]:[{x:x+w*part,y}]})
+  const otherRows = () => cdp.eval("+getComputedStyle($('front').parentElement).opacity")
+  await slide('touchStart',0)
+  for(const part of [.15,.3,.5])await slide('touchMove',part)
+  assert.equal(await otherRows(),0)
+  assert(await cdp.eval(`settings.seat>45&&uiOpen()&&!contacts.size&&!lookDrag&&
+    $('angleValue').value===$('seatHeight').getAttribute('aria-valuetext')`))
+  await slide('touchEnd')
+  assert.equal(await otherRows(),1)
+  await cdp.eval('closeDrawer();orbit(seated);rememberSpace()')
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false})
   console.log('OK panels: 3 drawers, wheels, chord, 5 backdrops, Escape, capture, saved angle, rim',checked)
+}
+
+// Read the real pennant vertex shader over 30 seconds at 60 Hz. The
+// instanced input supplies the clock of each frame in a single dispatch.
+function farCloth() {
+  const gl=terrace.backend.gl,model=votiveFlags().attributes
+  const vao=gl.createVertexArray(),p=gl.createProgram(),buffers=[]
+  gl.bindVertexArray(vao)
+  const source=shaders.pennant.replace('uniform float wind,air;','layout(location=4) in vec2 tick;')
+    .replace('void main(){','void main(){float wind=tick.x,air=tick.y;')
+  for(const [type,src] of [[gl.VERTEX_SHADER,source],[gl.FRAGMENT_SHADER,'#version 300 es\nvoid main(){}']]){
+    const s=gl.createShader(type)
+    gl.shaderSource(s,src);gl.compileShader(s);gl.attachShader(p,s);gl.deleteShader(s)
+  }
+  gl.transformFeedbackVaryings(p,['P'],gl.SEPARATE_ATTRIBS)
+  gl.linkProgram(p);gl.useProgram(p)
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p))
+  const hems=[],ticks=1800
+  for(let i=0;i<model.normal.count;i++)if(model.normal.array[3*i+1]===1)hems.push(i)
+  const put=(slot,n,array)=>{
+    const b=gl.createBuffer();buffers.push(b)
+    gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,array,gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,n,gl.FLOAT,false,0,0)
+  }
+  for(const [slot,name] of ['position','normal','uv'].entries()){
+    const {array,itemSize:n}=model[name],v=new Float32Array(n*hems.length)
+    hems.forEach((i,j)=>v.set(array.subarray(n*i,n*i+n),j*n))
+    put(slot,n,v)
+  }
+  const clock=new Float32Array(ticks*2)
+  for(let i=0;i<ticks;i++)clock.set([(i+1)/60,breezeAt((i+1)/60)],2*i)
+  put(4,2,clock);gl.vertexAttribDivisor(4,1)
+  gl.uniformMatrix4fv(gl.getUniformLocation(p,'model'),false,matrix().elements)
+  const out=gl.createBuffer(),count=ticks*hems.length,result=new Float32Array(count*3)
+  gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER,out)
+  gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER,result.byteLength,gl.STREAM_READ)
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,0,out)
+  gl.enable(gl.RASTERIZER_DISCARD);gl.beginTransformFeedback(gl.POINTS)
+  gl.drawArraysInstanced(gl.POINTS,0,hems.length,ticks)
+  gl.endTransformFeedback();gl.disable(gl.RASTERIZER_DISCARD)
+  gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER,0,result)
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,0,null)
+  gl.bindVertexArray(null);gl.useProgram(null);gl.deleteProgram(p);gl.deleteVertexArray(vao)
+  for(const b of [...buffers,out])gl.deleteBuffer(b)
+  const base=model.position.array
+  let peak=0,sum=0
+  for(let i=0;i<count;i++){
+    const j=3*hems[i%hems.length]
+    const angle=Math.atan2(Math.hypot(result[3*i]-base[j],result[3*i+2]-base[j+2]),base[j+1]-result[3*i+1])*180/Math.PI
+    peak=Math.max(peak,angle);sum+=angle
+  }
+  return {peak,mean:sum/count,count,error:gl.getError()}
+}
+
+// Twelve successive exposures at 30 Hz following the same Motion and
+// BowlState as a real drag. Omit the drops on a second draw to measure
+// what reaches the screen, even at a low seat behind the near lip.
+function waterMotion(kind,seat) {
+  const u=units[0],gl=terrace.backend.gl,was=settings.amount
+  const p=u.pose=new Mallet(),motion=new Motion(),rate={soft:1.14,song:2.95}[kind]
+  const b=new BowlState(0,146.83,{model:2,count:1,tool:0,amount:.76})
+  const first=kind==='song'?120:rate?95:0
+  u.sound=ms=>b.read(ms/1000)
+  u.spray=new Spray(275);u.pond=new Pond()
+  if(rate)b.add(planSong(b,0))
+  else b.add(planHit(b,0,{force:.98,angle:-.52,r:1}))
+  settings.amount=terrace.fill=.76
+  orbit(seat);layout();terrace.quality=1;terrace.compose(performance.now())
+  cancelAnimationFrame(frame);clearTimeout(terrace.idle);frame=0
+  const {width,height}=terrace.canvas,s=terrace.state,wet=wetRadius(waterY(.76))
+  s.fill=.76;s.flow=0
+  const sample=r=>Array.from({length:96},(_,i)=>{
+    const a=i*Math.PI/48
+    const [x,y]=u.geom.view.point(vec(wet*r*Math.cos(a),waterY(.76),wet*r*Math.sin(a)))
+    return 4*(Math.floor(x*width/terrace.w)+(height-1-Math.floor(y*height/terrace.h))*width)
+  })
+  const zones=[[.10,.21,.32],[.68,.77,.86]].map(rows=>rows.flatMap(sample))
+  const draw=scene=>{
+    terrace.backend.render(scene)
+    const image=new Uint8Array(4*width*height)
+    gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,image)
+    return image
+  }
+  let previous,visible=0,bright=0,airborne=0,packets=0,rings=0
+  const change=[0,0]
+  p.advance(0,u.rest)
+  for(let i=0;i<=first+22;i++){
+    const t=1000*i/60
+    if(rate){
+      p.grip=true
+      p.guide(wrapAngle(-.52+rate*i/60),t)
+    }
+    p.advance(t,u.rest)
+    if(rate&&p.touching){
+      const a=p.angle,m=motion.move({t,a,r:1,x:210*Math.cos(a),y:210*Math.sin(a),active:true,pen:kind==='soft'?.18:0})
+      if(m?.force&&!(i%2)){
+        p.press(m.force,m.speed,t)
+        b.rub(planRub(b,b.song,t/1000,{angle:a,force:m.force,speed:m.speed}))
+      }
+    }
+    const scene=sceneFrame(units,t,s,terrace.w,terrace.h,terrace.frame)
+    if(i<first||(i-first)%2)continue
+    airborne+=u.spray.count;packets+=u.pond.impacts
+    let water=draw(scene)
+    if(u.spray.count){
+      const index=scene.bowls[0].findIndex(([name])=>name==='drops')
+      if(index<0)throw Error('missing drop draw')
+      scene.bowls[0].splice(index,1)
+      const withDrops=water
+      water=draw(scene)
+      const started=bright
+      for(let k=1;k<water.length;k+=4)
+        if(withDrops[k]>208&&withDrops[k]-water[k]>22)bright++
+      if(bright>started)visible++
+    }
+    // A nonempty pool of impacts does not guarantee that a ring is
+    // visible above the rim. Isolate the transient in the same exposure.
+    if(rings<8&&u.pond.impacts){
+      const liquid=scene.bowls[0].find(([name])=>name==='liquid')[1]
+      liquid.impacts=0
+      const flat=draw(scene)
+      liquid.impacts=u.pond.impacts
+      let seen=0
+      for(let k=1;k<water.length;k+=4)if(Math.abs(flat[k]-water[k])>5)seen++
+      rings=Math.max(rings,seen)
+    }
+    if(previous)zones.forEach((zone,j)=>{
+      for(const k of zone)change[j]+=(water[k+1]-previous[k+1])**2/(zone.length*11)
+    })
+    previous=water
+  }
+  delete u.sound;u.pose=new Mallet();u.pond=u.spray=null
+  settings.amount=terrace.fill=was;orbit(seated);layout()
+  const [centre,edge]=change.map(v=>+Math.sqrt(v).toFixed(2))
+  return {kind,seat,centre,edge,airborne,visible,bright,packets,rings,error:gl.getError()}
 }
 
 async function run() {
@@ -883,6 +1252,8 @@ async function run() {
         Bronze.prototype.hit = function(...a) { forces.push(+a[1].toFixed(2)); return hit.apply(this, a) }
       })()`)
 
+      // On a cold shader cache the first frame can still be in flight.
+      await cdp.eval('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
       await press('1', 'Digit1', 49, 0, '1')
       await press('!', 'Digit1', 49, Shift, '!')
       await cdp.eval('units[0].btn.focus()')
@@ -927,7 +1298,7 @@ async function run() {
       await sleep(300)
       await touch('touchEnd', [...rims[1], 1])
       await touch('touchEnd')
-      await until('forces.length===2&&units[0].synth&&units[2].synth&&!units[1].synth', 'two hands, two bowls')
+      await until('forces.length===2&&units[0].synth?.state.strikes.length&&units[2].synth?.state.strikes.length&&units[1].synth?.state.strikes.length===0', 'two hands, two struck bowls')
       await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
 
       // A palm in the middle of a ringing bowl.
@@ -943,6 +1314,9 @@ async function run() {
       await until('units[0].palm', 'the palm lies on the bowl')
       await sleep(200)
       await mouse('mouseReleased')
+      // A device can queue more than 200 ms of audio. Sample the sound
+      // after the release reaches the listener, even on those devices.
+      await until('heardTime()>=units[0].synth.state.palm.until', 'the release reaches the output')
       const half = await peak()
       assert(half < .6 * loud && half > .02 * loud, `half damped: ${loud} ${half}`)
       await mouse('mousePressed')
@@ -964,6 +1338,8 @@ async function run() {
       await sleep(600)
       assert.equal(await shade(), 0)
 
+      await checkCamera(cdp, until)
+      await checkMallet(cdp, until)
       await checkPanels(cdp, press)
       assert.deepEqual(tab.errors, [], 'slice 2 errors: ' + tab.errors.join('; '))
       console.log('OK by hand: two strengths, glances, scale, pinch, both hands, palm, light')
@@ -1007,6 +1383,10 @@ async function run() {
       await until('terrace.ready&&units[0].geom', 'scene')
       await cdp.eval('unlock();space(0);settings.motion=false;settings.daytime="day";syncLighting()')
 
+      const flags=await cdp.eval(`(${farCloth})()`)
+      console.log('Distant flags (degrees)',flags)
+      assert(flags.error===0&&flags.count>300000&&flags.peak<=22&&flags.mean>=7&&flags.mean<=13)
+
       // The vertex shader reads the height of the water from the chart. Read the
       // raised surface back and compare it with the sum of all swells.
       const relief = await cdp.eval(`(() => {
@@ -1036,21 +1416,31 @@ async function run() {
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, around, rows, 0, gl.RGBA, gl.FLOAT, pond.paint(detail))
           gl.uniform1i(at('pond'), 0); gl.uniform1f(at('wetRadius'), full.wet)
           gl.uniformMatrix4fv(at('model'), false, id); gl.uniformMatrix4fv(at('view'), false, id)
-          gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, out)
-          gl.enable(gl.RASTERIZER_DISCARD); gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, count); gl.endTransformFeedback()
-          gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null); gl.bindBuffer(gl.ARRAY_BUFFER, out)
-          const y = new Float32Array(3 * count); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, y); gl.bindBuffer(gl.ARRAY_BUFFER, null)
-          let top = 0, off = 0
+          function surface(rise, run) {
+            gl.uniform2f(at('meniscus'), rise, run)
+            gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, out)
+            gl.enable(gl.RASTERIZER_DISCARD); gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, count); gl.endTransformFeedback()
+            gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null); gl.bindBuffer(gl.ARRAY_BUFFER, out)
+            const y = new Float32Array(3 * count); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, y); gl.bindBuffer(gl.ARRAY_BUFFER, null)
+            return y
+          }
+          const rise = .019, run = wetRadius(full.water + rise) - wetRadius(full.water)
+          const y = surface(0, 0), raised = surface(rise, run)
+          let top = 0, off = 0, edge = 0
           for (let i = 0; i < count; i++) {
             const x = points[3 * i], z = points[3 * i + 2], a = Math.atan2(z, x), j = besselAt(0, 0)
             const h = swells().reduce((sum, w, k) => sum + besselAt(w.a * Math.hypot(x, z) / full.wet, w.m, j)[w.m] * (pond.high[2 * k] * Math.cos(w.m * a) + pond.high[2 * k + 1] * Math.sin(w.m * a)), 0)
             top = Math.max(top, Math.abs(h)); off = Math.max(off, Math.abs(h - y[3 * i + 1]))
+            const r = Math.hypot(x, z), lift = Math.exp((r - full.wet) * basin / Math.sqrt(tension / earth))
+            edge = Math.max(edge, Math.abs(raised[3*i+1] - y[3*i+1] - rise*lift),
+              Math.abs(Math.hypot(raised[3*i], raised[3*i+2]) - r - run*lift))
           }
-          seen.push({top, off, error: gl.getError()})
+          seen.push({top, off, edge, error: gl.getError()})
         }
         return seen
       })()`)
       for (const {top, off, error} of relief) assert(error === 0 && top > .001 && off < .03 * top, 'the water on the card is the water of the model: ' + JSON.stringify(relief))
+      for (const {edge} of relief) assert(edge < 1e-6, 'capillary profile on top of the moving surface: ' + edge)
 
       // Water at rest is a mirror: with the wind off not one pixel changes, for one
       // bowl and for three, before a strike and after the last wave has died.
@@ -1062,6 +1452,44 @@ async function run() {
           return px
         }
         const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; return n }
+        // Cropping the indexed draw must be lossless even with the wind
+        // at full force, along the silhouette and while looking upwards.
+        globalThis.foliage = () => {
+          const b=terrace.backend,seen=[]
+          for(const [elevation,yaw] of [[21,0],[-9,.45],[1,1.21],[6,-1.09]]){
+            Object.assign(settings,{elevation,yaw});layout()
+            terrace.quality=1;terrace.compose(performance.now())
+            const s=terrace.state
+            s.air=1;s.wind=4.13+elevation*.17;s.fill=settings.amount;s.flow=0
+            const q=sceneFrame(units,0,s,terrace.w,terrace.h,terrace.frame)
+            // Even shade alone can vary by one colour step between GPU
+            // draws. Reuse the exact background under the two index spans.
+            const {gl,draw}=b
+            let background
+            b.draw=function(name,u,...args){
+              if(name!=='shade')return draw.call(this,name,u,...args)
+              if(!background){
+                draw.call(this,name,u,...args)
+                const {drawingBufferWidth:w,drawingBufferHeight:h}=gl
+                background=this.canvas(18,w,h)
+                for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST)
+                gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,w,h)
+              }
+              draw.call(this,'blend',Object.assign(Object.create(u),{earlier:18,later:18,before:18,turn:1,part:1}),'deck')
+            }
+            b.render(q)
+            const partial=px(),trees=b.meshes.canopy,cloth=b.meshes.votive
+            const ratio=trees.visible/trees.count
+            for(const mesh of [trees,cloth]){mesh.visible=mesh.count;mesh.offset=0}
+            b.render(q)
+            seen.push([ratio,differ(partial,px())])
+            delete b.draw
+            gl.deleteTexture(background)
+            if(gl.getError()!==gl.NO_ERROR)throw Error('Foliage comparison')
+          }
+          orbit(seated);layout()
+          return seen
+        }
         const ring = f => ({level: .9, peak: 1, contact: 0, blows: [], waves: [1, 2.7, 5, 8, 11].map((r, j) => ({hz: f * r, power: j ? [0, 0, 0] : [.8, .7, .3]}))})
         // Isolate the incoming carrier. The wall keeps a constant low
         // amplitude below onset, with neither slow motion nor splashing.
@@ -1107,6 +1535,11 @@ async function run() {
         }
       })()`)
       await until('!terrace.turning','steady exposure')
+      const checkFoliage=async()=>{
+        const leaves=await cdp.eval('foliage()')
+        assert(leaves[0][0]<.5&&leaves.every(([,error])=>error===0),'cropping changes the picture '+JSON.stringify(leaves))
+      }
+      await checkFoliage()
       const exposure=await cdp.eval('exposure()')
       assert(exposure.centre>0 && exposure.changed===0, JSON.stringify(exposure))
       console.log('OK carrier at 60 Hz, 12 frames',exposure)
@@ -1118,6 +1551,20 @@ async function run() {
         assert(seen.calm && seen.again === 0, `the water of ${n} returns to the same mirror: ` + JSON.stringify(seen))
       }
       await cdp.eval('count(1)')
+
+      for(const [kind,seat] of [['soft',55],['hit',55],['song',55],['song',21]]){
+        const result=await cdp.eval(`(${waterMotion})("${kind}",${seat})`)
+        const {centre,edge,airborne,packets,visible,bright,rings,error}=result
+        console.log('12 frames of water',JSON.stringify(result))
+        assert.equal(error,0)
+        assert(centre>.25&&edge>1,'waves must reach the whole mirror')
+        if(kind==='soft')assert(!airborne&&!packets&&!visible,'no atomisation during a light rub')
+        else {
+          assert(visible>=2&&bright>=3*visible,'beads need highlights larger than an isolated pixel')
+          assert(packets>0&&rings>=8,'a landing must leave a visible ripple')
+        }
+        if(kind==='song'&&seat===55)assert(edge>centre,'the strongest movement must be near the wall')
+      }
 
       // The number of calls does not depend on the number of drops.
       const calls = await cdp.eval(`(() => {
@@ -1211,6 +1658,7 @@ async function run() {
       assert.equal(back.error, 0)
       assert(back.fresh && !back.still && back.bright > 120, JSON.stringify(back))
       assert(back.difference < .5, 'the same picture as before the loss: ' + back.difference)
+      await checkFoliage()
       // Lost again in the middle of the repair.
       await cdp.eval('cut.loseContext()')
       await until('!terrace.ready', 'the second loss')
@@ -1245,6 +1693,45 @@ async function run() {
         painter.mallet=draw
         return counts
       })()`),Array(9).fill(1),'one Canvas 2D mallet, even in transit')
+      // The prepared view keeps the simulated chart. Advancing just the
+      // display clock must not move a wave or a highlight on its own.
+      const fallback=await cdp.eval(`(()=>{
+        count(1);orbit(55);settings.amount=terrace.fill=.76;layout()
+        const u=units[0],s=terrace.state,b=terrace.backend
+        const voice=new BowlState(0,146.83,{model:2,count:1,tool:0,amount:.76})
+        u.pose=new Mallet();u.pond=new Pond();u.spray=new Spray(275)
+        u.sound=t=>voice.read(t/1000)
+        const step=t=>sceneFrame(units,t,s,terrace.w,terrace.h,terrace.frame)
+        // Repeated direct readback can change Chromium's canvas raster
+        // backend halfway through the comparison. Read a copy each time.
+        const output=document.createElement('canvas')
+        output.width=b.g.canvas.width;output.height=b.g.canvas.height
+        const read=output.getContext('2d',{willReadFrequently:true})
+        const draw=(frame,t)=>{
+          b.render(frame,units,t,s,terrace.w,terrace.h)
+          read.clearRect(0,0,output.width,output.height)
+          read.drawImage(b.g.canvas,0,0)
+          return read.getImageData(0,0,output.width,output.height).data
+        }
+        const difference=(a,b)=>{
+          let n=0
+          for(let j=1;j<a.length;j+=4)if(Math.abs(a[j]-b[j])>4)n++
+          return n
+        }
+        const still=draw(step(0),0)
+        voice.add(planHit(voice,0,{force:.98,angle:-.52,r:1}))
+        let current
+        for(let j=1;j<=14;j++)current=step(j*1000/60)
+        const hit=draw(current,233),light=b.maps[0].image.data.slice(),same=draw(current,573)
+        if(!b.maps[0].image.data.every((v,i)=>v===light[i]))throw Error('animated fallback carrier')
+        const falling=u.pond.impacts
+        u.pond.land(-.39,-.53,.00006,.026)
+        const ring=draw(current,573)
+        delete u.sound
+        return {impact:difference(still,hit),clock:difference(hit,same),ring:difference(same,ring),falling}
+      })()`)
+      console.log('Canvas water',fallback)
+      assert(fallback.impact>200&&fallback.clock===0&&fallback.ring>3,JSON.stringify(fallback))
       assert.deepEqual(tab.errors, [], 'slice 3 errors: ' + tab.errors.join('; '))
       console.log(`OK slice 3: the water of the model, a still mirror for one bowl and three, ${busy.all} calls for three bowls with ${busy.drops.join('+')} drops, ` +
         `passage ${passage.ms.toFixed(0)} ms, context lost and returned (difference ${back.difference.toFixed(3)} of 255), fallback`)

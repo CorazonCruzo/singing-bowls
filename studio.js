@@ -123,6 +123,7 @@ function translateStudio(){
     if(item.caption)item.firstChild.data=item.caption()
     item.refreshLabels?.()
   }
+  content.querySelector('.timing select')?.refreshChoices?.()
   if(practice||playing)tellSystem()
 }
 function tuningLabel(){
@@ -395,7 +396,8 @@ function choosePiece(){
     }
   }
   box.onchange=timer.onchange=refresh
-  timer.refreshLabels=refresh
+  showChoices(timer,'duration')
+  timer.refreshLabels=()=>{refresh();timer.refreshChoices?.()}
   pieces.forEach((piece,id)=>{
     const duration=piece[1]
     if(id===4)return

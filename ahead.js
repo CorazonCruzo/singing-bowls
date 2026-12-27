@@ -64,7 +64,9 @@ function contact(entry,t){
   if(kind===0){
     if(!u.pose.grip&&!uiOpen()){
       u.pose.aim(u.bearingOf(entry),t)
-      if(!u.pose.touching)u.pose.land()
+      // Start the impulse here. Otherwise advance() immediately counts
+      // the whole previous frame as part of the rebound.
+      u.pose.land(t)
     }
     u.knock(a,b,entry.voice,false,true)
   }
@@ -99,14 +101,26 @@ function conduct(t){
   const heard=clock.audioAt(t)
   while(plan[0]?.booked&&plan[0].at<=heard)contact(plan.shift(),t)
   if(!document.hidden&&plan.length&&!uiOpen())for(const u of units)u.expect(plan.find(e=>e.line[1]===u.i&&e.line[2]<2),t)
+  // Between two animation frames the audio clock keeps running. Bring
+  // the normal housekeeping tick forward for a booked impact. Recheck
+  // the clock above when it fires, since the output latency can change.
+  if(!document.hidden)for(const e of plan){
+    if(!e.booked||e.at>heard+.1)break
+    if(e.line[2]===0){keepTime(clock.perfAt(e.at));break}
+  }
 }
-let beat=0
-function keepTime(){
-  if(!beat)beat=setTimeout(()=>{
+let beat=0,beatAt
+function keepTime(at=performance.now()+100){
+  if(beat){
+    if(at>=beatAt-1)return
+    clearTimeout(beat)
+  }
+  beatAt=at
+  beat=setTimeout(()=>{
     beat=0
     const t=performance.now()
     conduct(t)
     studio?.tick()
     if(plan.length||units.some(u=>u.locked||u.key)||studio?.busy())keepTime()
-  },100)
+  },Math.max(1,Math.ceil(at-performance.now())))
 }

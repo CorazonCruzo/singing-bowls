@@ -27,10 +27,10 @@ const copies={
     bowls:"Bowls",
     water:"Water",
     mallet:"Mallet",
-    pointerHint:"Hold the rim to draw back. To make the bowl sing, trace a circle or scroll with two fingers.",
-    touchHint:"Hold the rim to draw back. Trace a circle to make the bowl sing.",
-    drawHint:"Draw the mallet away from the rim. Bring it back or let go.",
-    flickHint:"Now try it without clicking. Draw back and flick towards the rim.",
+    pointerHint:"Tap to strike · Trace the rim to sing",
+    touchHint:"Tap the bowl or trace the rim",
+    drawHint:"Pull back and release",
+    flickHint:"Flick towards the rim to strike",
     place:"Setting",
     placeTitle:"Setting and viewing angle",
     angle:"Angle",
@@ -65,7 +65,7 @@ const copies={
     look:"Look around",
     zoom:"Zoom",
     motion:"Wind and waves",
-    cinema:"Camera movement in Listen",
+    cinema:"Gentle camera sway",
     material:"Material",
     suede:"Suede",
     velvet:"Velvety sustain",
@@ -271,9 +271,9 @@ const copies={
     help4:"Singing. Trace small circles around the centre. The mallet follows the rim. After one click, you can let go of the mouse button. With several bowls, hold it down to stay on one.",
     help5:"Mallet. Pull the wooden handle back and release. For repeated strikes, keep hold and move it back and forth. Choose suede, wood or felt below.",
     help6:"Water. Tap the drop to add, drain or refill. The water level changes the overtones and how long a note rings.",
-    help7:"Setting. The mountains open the viewing angle, place and time of day. Raise your gaze from rim level to overhead. Auto follows the device clock. In 3D, drag the background to look around, or hold Shift and drag a bowl. Scroll over the background or pinch to zoom. Press Home or the framed bowl to return.",
+    help7:"Setting. Tap the mountains to choose the view, place and time. Auto follows your clock. Drag the background to look around, or hold Shift and drag a bowl. Home or the framed bowl brings you back.\nTrackpad. Slide two fingers up or down on the background to change the viewing angle, or sideways to turn. Pinch anywhere on the scene to zoom.\nMouse. Drag up or down with the right button or use Shift + wheel to change the angle. Zoom with the wheel over the background or with Ctrl/Cmd + wheel anywhere.",
     help8:"Together. Play a few notes and wait two seconds. The bowls answer a little slower, matching soft strokes and singing in kind. Join in at any time. Press ∞ to let them carry on.",
-    help9:"Listen. Choose how you’d like to feel. The bowls start on their own. Each label shows the nearest note and the frequency. ≈ means the pitch differs slightly. The bookmark saves up to 30 minutes from the start.",
+    help9:"Listen. Choose how you’d like to feel. The bowls start on their own. Each label shows the nearest note and the frequency. ≈ means the pitch differs slightly. The bookmark saves up to 30 minutes from the start. In Menu → Setting, you can turn on a slow, gentle camera sway for listening sessions.",
     help10:"Presence. In Play, choose Presence from the menu. Notice what’s around you. You decide when the next note sounds. The light fades with each note and returns with the next stroke.",
     help11:"Tuning. Open Bowls, choose how many, then a harmony or Custom frequencies. Tap a note below a bowl to tune it or keep it singing.",
     help12:"Palm. Hold the centre of a ringing bowl. The sound softens and stops after a second and a half. Release earlier to damp it partway.",
@@ -305,10 +305,10 @@ const copies={
     bowls:"Чаши",
     water:"Вода",
     mallet:"Пестик",
-    pointerHint:"Зажмите край для замаха. Для пения ведите по кругу или прокручивайте двумя пальцами.",
-    touchHint:"Зажмите край для замаха. Для пения ведите по кругу.",
-    drawHint:"Отведите пестик от края. Верните его к чаше или отпустите.",
-    flickHint:"Теперь можно без клика. Отведите пестик от края и быстро верните к чаше.",
+    pointerHint:"Коснитесь чаши · Для пения ведите по ободу",
+    touchHint:"Коснитесь чаши или ведите по ободу",
+    drawHint:"Отведите пестик и отпустите",
+    flickHint:"Попробуйте взмах к ободу без клика",
     place:"Пространство",
     placeTitle:"Пространство и угол обзора",
     angle:"Угол",
@@ -343,7 +343,7 @@ const copies={
     look:"Оглядеться",
     zoom:"Масштаб",
     motion:"Ветер и волны",
-    cinema:"Движение камеры в «Слушать»",
+    cinema:"Лёгкое покачивание камеры",
     material:"Материал",
     suede:"Замша",
     velvet:"Бархатное пение",
@@ -549,9 +549,9 @@ const copies={
     help4:"Пение. Рисуйте небольшие круги вокруг центра чаши. Пестик сам держится за обод. После первого клика можно отпустить кнопку мыши. При игре на нескольких чашах удерживайте кнопку, чтобы остаться на выбранной.",
     help5:"Пестик. Возьмитесь за деревянную ручку, потяните её от чаши и отпустите. Для нескольких ударов подряд держите ручку и двигайте её к ободу и обратно. Внизу можно выбрать замшу, дерево или войлок.",
     help6:"Вода. Капля открывает регулятор. Можно долить, убрать или налить воду заново. С уровнем воды меняются обертоны и длительность звука.",
-    help7:"Пространство. Кнопка с горами открывает «Угол обзора», выбор места и времени суток. Ползунок угла поднимает взгляд от края к виду сверху и удерживает чашу в кадре. В режиме «Авто» свет меняется по часам устройства. В 3D потяните за фон, чтобы оглядеться. С зажатой Shift можно тянуть и за саму чашу. Прокрутка над фоном или щипок двумя пальцами меняет масштаб. Кнопка с чашей в рамке или клавиша Home возвращает взгляд к инструменту.",
+    help7:"Пространство. Нажмите на горы, чтобы выбрать угол обзора, место и время суток. «Авто» следует часам устройства. Потяните за фон или с Shift за чашу, чтобы оглядеться. Home или кнопка с чашей в рамке вернёт взгляд к чашам.\nТачпад. Над фоном ведите двумя пальцами вверх или вниз, чтобы изменить угол обзора, и вбок, чтобы повернуться. Щипок меняет масштаб в любой точке сцены.\nМышь. Меняйте угол движением вверх или вниз с зажатой правой кнопкой либо сочетанием Shift + колесо. Для масштаба крутите колесо над фоном или с Ctrl/Cmd в любой точке.",
     help8:"Вместе. Когда хочется почувствовать, что вам отвечают. Сыграйте пару нот и подождите две секунды. Чаши повторят ваш ритм чуть медленнее. На тихую игру они отвечают тихо, на пение пением. Вступайте в любой момент. Нажмите ∞ внизу, чтобы чаши продолжали игру без остановки.",
-    help9:"Слушать. Выберите, как хочется себя чувствовать. Чаши начнут сами. Под каждой видны ближайшая нота и частота. Знак ≈ означает, что частота немного отличается от указанной ноты. Закладка вверху сохранит всё, что прозвучало с начала практики, до 30 минут.",
+    help9:"Слушать. Выберите, как хочется себя чувствовать. Чаши начнут сами. Под каждой видны ближайшая нота и частота. Знак ≈ означает, что частота немного отличается от указанной ноты. Закладка вверху сохранит всё, что прозвучало с начала практики, до 30 минут. В «Меню → Пространство» можно включить медленное покачивание камеры на время практики.",
     help10:"Присутствие. В режиме «Играть» откройте меню и выберите «Присутствие». Попробуйте вернуться к ощущениям здесь и сейчас. Вы сами решаете, когда прозвучит следующая нота. Экран темнеет вместе со звуком, удар возвращает свет.",
     help11:"Настройка. Нажмите «Чаши», выберите количество, затем созвучие или «Свои частоты». Нота под чашей открывает настройку высоты и непрерывное пение.",
     help12:"Ладонь. Нажмите в центре звучащей чаши и держите. Звук станет мягче, а через полторы секунды смолкнет. Отпустите раньше, чтобы приглушить чашу наполовину.",
@@ -583,10 +583,10 @@ const copies={
     bowls:"Cuencos",
     water:"Agua",
     mallet:"Mazo",
-    pointerHint:"Mantén pulsado el borde para tomar impulso. Para hacer cantar el cuenco, traza un círculo o desliza dos dedos.",
-    touchHint:"Mantén pulsado el borde para tomar impulso. Traza un círculo para hacer cantar el cuenco.",
-    drawHint:"Aleja el mazo del borde. Acércalo de nuevo o suéltalo.",
-    flickHint:"Ahora sin hacer clic. Aleja el mazo y vuelve al borde con un gesto rápido.",
+    pointerHint:"Toca para golpear · Recorre el borde para cantar",
+    touchHint:"Toca el cuenco o recorre el borde",
+    drawHint:"Retira el mazo y suéltalo",
+    flickHint:"Haz un gesto hacia el borde sin hacer clic",
     place:"Entorno",
     placeTitle:"Entorno y ángulo de visión",
     angle:"Ángulo",
@@ -621,7 +621,7 @@ const copies={
     look:"Mirar alrededor",
     zoom:"Zoom",
     motion:"Viento y olas",
-    cinema:"Movimiento de cámara al escuchar",
+    cinema:"Balanceo suave de la cámara",
     material:"Material",
     suede:"Ante",
     velvet:"Canto aterciopelado",
@@ -827,9 +827,9 @@ const copies={
     help4:"Canto. Traza círculos pequeños alrededor del centro. El mazo sigue el borde. Tras el primer clic puedes soltar el botón. Si hay varios cuencos, mantenlo pulsado para seguir en el mismo.",
     help5:"Mazo. Tira del mango de madera y suéltalo. Para repetir, sujeta el mango y muévelo de ida y vuelta. Debajo puedes elegir ante, madera o fieltro.",
     help6:"Agua. La gota permite añadir agua, vaciar o llenar el cuenco. El nivel cambia los armónicos y la duración del sonido.",
-    help7:"Entorno. Las montañas abren el ángulo de visión, el paisaje y la hora. Sube la vista desde el borde hasta mirar desde arriba. Auto sigue el reloj del dispositivo. En 3D, arrastra el fondo o un cuenco con Mayús. Para acercarte, usa la rueda sobre el fondo o pellizca con dos dedos. Vuelve con Inicio o el cuenco enmarcado.",
+    help7:"Entorno. Toca las montañas para elegir el ángulo, el lugar y la hora. Auto sigue el reloj del dispositivo. Arrastra el fondo o, con Mayús, un cuenco para mirar alrededor. Vuelve con Inicio o el cuenco enmarcado.\nPanel táctil. Sobre el fondo, desliza dos dedos en vertical para cambiar el ángulo o en horizontal para girar. Junta o separa los dedos para ajustar el zoom en toda la escena.\nRatón. Arrastra en vertical con el botón derecho o usa Mayús + rueda para cambiar el ángulo. Ajusta el zoom con la rueda sobre el fondo o con Ctrl/Cmd + rueda en cualquier punto.",
     help8:"A dúo. Toca unas notas y espera dos segundos. Los cuencos responden algo más despacio, con suavidad si tocas suave y con canto si cantan. Entra cuando quieras. Pulsa ∞ para que sigan tocando.",
-    help9:"Escuchar. Elige cómo te gustaría sentirte. Los cuencos empiezan solos. Debajo ves la nota más cercana y la frecuencia. ≈ indica una ligera diferencia. El marcador guarda hasta 30 minutos desde el inicio.",
+    help9:"Escuchar. Elige cómo te gustaría sentirte. Los cuencos empiezan solos. Debajo ves la nota más cercana y la frecuencia. ≈ indica una ligera diferencia. El marcador guarda hasta 30 minutos desde el inicio. En Menú → Entorno puedes activar un suave balanceo de la cámara durante la sesión.",
     help10:"Presencia. En Tocar, elige Presencia en el menú. Observa lo que te rodea y decide cuándo volver a tocar. La luz se apaga con el sonido y vuelve al dar otro golpe.",
     help11:"Afinación. En Cuencos elige la cantidad y una armonía o Frecuencias propias. Pulsa la nota bajo el cuenco para afinarlo o mantener el canto.",
     help12:"Palma. Mantén pulsado el centro de un cuenco que suena. El sonido se suaviza y se apaga en segundo y medio. Suelta antes para amortiguarlo solo un poco.",
@@ -861,10 +861,10 @@ const copies={
     bowls:"Schalen",
     water:"Wasser",
     mallet:"Schlägel",
-    pointerHint:"Zum Ausholen den Rand gedrückt halten. Zum Singen Kreise ziehen oder mit zwei Fingern scrollen.",
-    touchHint:"Zum Ausholen den Rand gedrückt halten. Zum Singen Kreise ziehen.",
-    drawHint:"Zieh den Schlägel vom Rand weg. Führe ihn zurück oder lass los.",
-    flickHint:"Jetzt geht es ohne Klick. Hol aus und führe den Schlägel zügig zum Rand zurück.",
+    pointerHint:"Antippen zum Anschlagen · Am Rand entlang zum Singen",
+    touchHint:"Tippe auf die Schale oder folge dem Rand",
+    drawHint:"Zieh den Schlägel zurück und lass los",
+    flickHint:"Schwinge ohne Klick zum Rand",
     place:"Umgebung",
     placeTitle:"Umgebung und Blickwinkel",
     angle:"Winkel",
@@ -899,7 +899,7 @@ const copies={
     look:"Umsehen",
     zoom:"Zoom",
     motion:"Wind und Wellen",
-    cinema:"Kamerafahrt beim Zuhören",
+    cinema:"Sanftes Schwenken der Kamera",
     material:"Material",
     suede:"Veloursleder",
     velvet:"Samtiger Gesang",
@@ -1105,9 +1105,9 @@ const copies={
     help4:"Gesang. Zieh kleine Kreise um die Mitte. Der Schlägel bleibt am Rand. Nach dem ersten Klick kannst du loslassen. Bei mehreren Schalen bleibst du mit gedrückter Maustaste auf derselben.",
     help5:"Schlägel. Zieh den Holzgriff zurück und lass los. Für mehrere Schläge halte ihn fest und bewege ihn hin und her. Unten wählst du Veloursleder, Holz oder Filz.",
     help6:"Wasser. Über den Tropfen kannst du Wasser zugeben, ausgießen oder nachfüllen. Der Wasserstand verändert die Obertöne und den Nachklang.",
-    help7:"Umgebung. Die Berge öffnen Blickwinkel, Ort und Tageszeit. Hebe den Blick vom Rand bis zur Draufsicht. Auto folgt der Geräteuhr. Ziehe in 3D am Hintergrund oder mit Umschalt an einer Schale. Zum Zoomen scrolle über dem Hintergrund oder ziehe zwei Finger auseinander. Pos1 oder die eingerahmte Schale bringt dich zurück.",
+    help7:"Umgebung. Über die Berge wählst du Blickwinkel, Ort und Tageszeit. Automatisch gilt die Gerätezeit. Ziehe am Hintergrund oder mit Umschalt an einer Schale, um dich umzusehen. Pos1 oder die eingerahmte Schale bringt dich zurück.\nTrackpad. Streiche mit zwei Fingern auf dem Hintergrund nach oben oder unten, um den Blickwinkel zu ändern, und seitwärts, um dich zu drehen. Ziehe zwei Finger zum Zoomen zusammen oder auseinander.\nMaus. Ziehe mit der rechten Taste nach oben oder unten oder nutze Umschalt + Mausrad für den Blickwinkel. Zoome mit dem Mausrad auf dem Hintergrund oder überall mit Strg/Cmd + Mausrad.",
     help8:"Zusammen. Spiele ein paar Töne und warte zwei Sekunden. Die Schalen antworten etwas langsamer, auf leise Töne leise, auf Gesang mit Gesang. Setz jederzeit ein. Mit ∞ spielen sie weiter.",
-    help9:"Zuhören. Wähle, wie du dich fühlen möchtest. Die Schalen beginnen von selbst. Darunter stehen der nächste Ton und die Frequenz. ≈ zeigt eine kleine Abweichung. Das Lesezeichen speichert bis zu 30 Minuten ab Beginn.",
+    help9:"Zuhören. Wähle, wie du dich fühlen möchtest. Die Schalen beginnen von selbst. Darunter stehen der nächste Ton und die Frequenz. ≈ zeigt eine kleine Abweichung. Das Lesezeichen speichert bis zu 30 Minuten ab Beginn. Unter Menü → Umgebung kannst du die Kamera beim Zuhören langsam hin und her schwenken lassen.",
     help10:"Gegenwart. Wähle beim Spielen im Menü „Gegenwart“. Spüre, was gerade da ist. Du bestimmst den nächsten Ton. Mit dem Klang schwindet das Licht, jeder Anschlag holt es zurück.",
     help11:"Stimmung. Wähle unter Schalen die Anzahl, dann einen Zusammenklang oder eigene Frequenzen. Tippe auf den Ton unter der Schale, um sie zu stimmen oder singen zu lassen.",
     help12:"Handfläche. Halte die Mitte einer klingenden Schale gedrückt. Der Klang wird sanfter und verstummt nach anderthalb Sekunden. Früheres Loslassen dämpft ihn nur teilweise.",
@@ -1139,10 +1139,10 @@ const copies={
     bowls:"Bols",
     water:"Eau",
     mallet:"Maillet",
-    pointerHint:"Maintenez le bord pour prendre de l’élan. Pour faire chanter le bol, tracez un cercle ou faites défiler à deux doigts.",
-    touchHint:"Maintenez le bord pour prendre de l’élan. Tracez un cercle pour faire chanter le bol.",
-    drawHint:"Éloignez le maillet du bord. Ramenez-le ou lâchez-le.",
-    flickHint:"Essayez sans cliquer. Éloignez le maillet puis ramenez-le d’un geste vif.",
+    pointerHint:"Touchez pour frapper · Suivez le bord pour chanter",
+    touchHint:"Touchez le bol ou suivez le bord",
+    drawHint:"Écartez la mailloche et relâchez",
+    flickHint:"Faites un geste vers le bord sans cliquer",
     place:"Décor",
     placeTitle:"Décor et angle de vue",
     angle:"Angle",
@@ -1177,7 +1177,7 @@ const copies={
     look:"Regarder autour",
     zoom:"Zoom",
     motion:"Vent et vagues",
-    cinema:"Caméra mobile en mode Écouter",
+    cinema:"Léger balancement de la caméra",
     material:"Matière",
     suede:"Daim",
     velvet:"Chant velouté",
@@ -1383,9 +1383,9 @@ const copies={
     help4:"Chant. Tracez de petits cercles autour du centre. Le maillet suit le bord. Après le premier clic, vous pouvez relâcher. Avec plusieurs bols, gardez le bouton enfoncé pour rester sur le même.",
     help5:"Maillet. Tirez le manche en bois puis lâchez-le. Pour plusieurs frappes, tenez-le et faites des allers-retours. Choisissez en bas le daim, le bois ou le feutre.",
     help6:"Eau. La goutte permet d’ajouter de l’eau, de vider ou de remplir le bol. Le niveau modifie les harmoniques et la durée du son.",
-    help7:"Décor. Les montagnes donnent accès à l’angle de vue, au lieu et à l’heure. Passez du bord à la vue de dessus. Auto suit l’horloge de l’appareil. En 3D, faites glisser le fond ou un bol avec Maj. Zoomez avec la molette sur le fond ou pincez à deux doigts. La touche Home ou le bol encadré vous ramène à l’instrument.",
+    help7:"Décor. Touchez les montagnes pour choisir l’angle de vue, le lieu et l’heure. Auto suit l’horloge de l’appareil. Faites glisser le fond ou un bol avec Maj pour regarder autour de vous. Revenez avec la touche Début ou le bol encadré.\nPavé tactile. Sur le fond, faites glisser deux doigts à la verticale pour changer l’angle ou à l’horizontale pour tourner. Pincez ou écartez deux doigts pour zoomer partout dans la scène.\nSouris. Faites glisser la souris de haut en bas en maintenant le bouton droit ou utilisez Maj + molette pour régler l’angle. Zoomez avec la molette sur le fond ou avec Ctrl/Cmd + molette partout.",
     help8:"Ensemble. Jouez quelques notes et attendez deux secondes. Les bols répondent un peu plus lentement, en douceur aux notes douces et en chantant au chant. Reprenez à tout moment. Avec ∞, ils continuent.",
-    help9:"Écouter. Choisissez comment vous aimeriez vous sentir. Les bols commencent seuls. Sous chacun figurent la note la plus proche et la fréquence. ≈ indique un léger écart. Le signet conserve jusqu’à 30 minutes depuis le début.",
+    help9:"Écouter. Choisissez comment vous aimeriez vous sentir. Les bols commencent seuls. Sous chacun figurent la note la plus proche et la fréquence. ≈ indique un léger écart. Le signet conserve jusqu’à 30 minutes depuis le début. Dans Menu → Décor, vous pouvez activer un lent balancement de la caméra pendant l’écoute.",
     help10:"Présence. En mode Jouer, choisissez Présence dans le menu. Retrouvez vos sensations du moment. Vous décidez de la prochaine note. La lumière décline avec le son et revient à chaque frappe.",
     help11:"Accordage. Dans Bols, choisissez le nombre puis un accord ou vos fréquences. Touchez la note sous le bol pour l’accorder ou prolonger son chant.",
     help12:"Paume. Maintenez le centre d’un bol qui résonne. Le son s’adoucit puis s’éteint en une seconde et demie. Relâchez plus tôt pour l’étouffer en partie.",
@@ -1417,10 +1417,10 @@ const copies={
     bowls:"Tigelas",
     water:"Água",
     mallet:"Baqueta",
-    pointerHint:"Mantenha a borda pressionada para ganhar impulso. Para fazer a tigela cantar, trace um círculo ou deslize dois dedos.",
-    touchHint:"Pressione a borda e recue a baqueta. Trace um círculo para fazer a tigela cantar.",
-    drawHint:"Afaste a baqueta da borda. Aproxime-a de novo ou solte-a.",
-    flickHint:"Agora sem clicar. Afaste a baqueta e volte à borda num gesto rápido.",
+    pointerHint:"Toque para bater · Contorne a borda para cantar",
+    touchHint:"Toque na tigela ou contorne a borda",
+    drawHint:"Afaste a baqueta e solte",
+    flickHint:"Mova a baqueta até a borda sem clicar",
     place:"Cenário",
     placeTitle:"Cenário e ângulo de visão",
     angle:"Ângulo",
@@ -1455,7 +1455,7 @@ const copies={
     look:"Olhar em volta",
     zoom:"Zoom",
     motion:"Vento e ondas",
-    cinema:"Movimento da câmara ao ouvir",
+    cinema:"Balanço suave da câmara",
     material:"Material",
     suede:"Camurça",
     velvet:"Canto aveludado",
@@ -1661,9 +1661,9 @@ const copies={
     help4:"Canto. Desenhe pequenos círculos à volta do centro. A baqueta acompanha a borda. Depois do primeiro clique pode soltar o botão. Com várias tigelas, mantenha-o pressionado para ficar na mesma.",
     help5:"Baqueta. Puxe o cabo de madeira e solte. Para toques seguidos, segure o cabo e mova-o para a frente e para trás. Em baixo, escolha camurça, madeira ou feltro.",
     help6:"Água. A gota permite juntar água, esvaziar ou encher a tigela. O nível altera os harmónicos e a duração do som.",
-    help7:"Cenário. As montanhas dão acesso ao ângulo de visão, à paisagem e à hora. Eleve o olhar da borda até à vista de cima. Auto segue o relógio do dispositivo. Em 3D, arraste o fundo ou uma tigela com Shift. Para ampliar, use a roda sobre o fundo ou dois dedos. A tecla Home ou a tigela emoldurada traz de volta o instrumento.",
+    help7:"Cenário. Toque nas montanhas para escolher o ângulo, o local e a hora. No modo automático, a luz segue o relógio do dispositivo. Arraste o fundo ou, com Shift, uma tigela para olhar à volta. Volte com Home ou com a tigela emoldurada.\nPainel tátil. Sobre o fundo, deslize dois dedos na vertical para mudar o ângulo ou na horizontal para rodar a vista. Aproxime ou afaste os dedos para ajustar o zoom em toda a cena.\nRato. Arraste na vertical com o botão direito ou use Shift + roda para mudar o ângulo. Ajuste o zoom com a roda sobre o fundo ou com Ctrl/Cmd + roda em qualquer ponto.",
     help8:"A dois. Toque algumas notas e espere dois segundos. As tigelas respondem um pouco mais devagar, com suavidade aos toques leves e com canto ao canto. Entre quando quiser. Prima ∞ para continuarem.",
-    help9:"Ouvir. Escolha como gostaria de se sentir. As tigelas começam sozinhas. Por baixo vê a nota mais próxima e a frequência. ≈ indica um pequeno desvio. O marcador guarda até 30 minutos desde o início.",
+    help9:"Ouvir. Escolha como gostaria de se sentir. As tigelas começam sozinhas. Por baixo vê a nota mais próxima e a frequência. ≈ indica um pequeno desvio. O marcador guarda até 30 minutos desde o início. Em Menu → Cenário, pode ativar um balanço lento da câmara durante a sessão.",
     help10:"Presença. Em Tocar, escolha Presença no menu. Repare no que sente agora. A próxima nota fica nas suas mãos. A luz diminui com o som e volta a cada toque.",
     help11:"Afinação. Em Tigelas, escolha o número e depois uma harmonia ou frequências à escolha. Toque na nota sob a tigela para afinar ou manter o canto.",
     help12:"Palma. Pressione o centro de uma tigela a soar. O som abranda e apaga-se em segundo e meio. Solte antes para o amortecer só um pouco.",
@@ -1695,10 +1695,10 @@ const copies={
     bowls:"ボウル",
     water:"水",
     mallet:"ばち",
-    pointerHint:"縁を押したまま、ばちを引きます。円を描くか、2本指でスクロールすると音が続きます。",
-    touchHint:"縁を押してばちを引きます。円を描くと音が続きます。",
-    drawHint:"ばちを縁から離し、戻すか指を離します。",
-    flickHint:"今度はクリックせずに、ばちを引いて縁へ素早く戻します。",
+    pointerHint:"タップで一打 · 縁をなぞって響かせる",
+    touchHint:"器をタップするか、縁をなぞってください",
+    drawHint:"ばちを引いて離してください",
+    flickHint:"クリックせずに縁へ振ってみましょう",
     place:"風景",
     placeTitle:"風景と視点の角度",
     angle:"角度",
@@ -1733,7 +1733,7 @@ const copies={
     look:"見回す",
     zoom:"ズーム",
     motion:"風と波",
-    cinema:"「聴く」でカメラを動かす",
+    cinema:"カメラをゆっくり揺らす",
     material:"素材",
     suede:"スエード",
     velvet:"なめらかな響き",
@@ -1939,9 +1939,9 @@ const copies={
     help4:"響かせる。中心の周りに小さな円を描きます。ばちは縁に沿って動きます。一度クリックすればボタンを離せます。複数のボウルがあるときは、押したままにすると同じボウルを鳴らせます。",
     help5:"ばち。木の柄を引いて離します。続けて叩くときは柄を持ったまま前後に動かします。下のボタンでスエード、木、フェルトを選べます。",
     help6:"水。しずくのボタンで水を足したり、空にしたり、満たしたりできます。水位で倍音と余韻の長さが変わります。",
-    help7:"風景。山のボタンで視点の角度、場所、時間帯を選びます。縁の高さから真上まで見渡せます。自動では端末の時計に合わせて光が変わります。3Dでは背景をドラッグするか、Shiftを押しながらボウルをドラッグして見回します。背景でスクロールするか、2本指で拡大縮小します。枠付きのボウルかHomeキーで元の視点に戻ります。",
+    help7:"風景。山のボタンで視点の角度、場所、時間帯を選びます。自動では端末の時計に合わせて光が変わります。背景をドラッグするか、Shiftを押しながらボウルをドラッグして見回します。枠付きのボウルかHomeキーで戻ります。\nトラックパッド。背景の上で2本指を上下に滑らせると視点の角度が変わり、左右に滑らせると見回せます。画面のどこでも2本指を開いたり閉じたりして拡大・縮小できます。\nマウス。右ボタンを押して上下にドラッグするか、Shift＋ホイールで角度を変えます。背景の上でホイールを回すと拡大・縮小できます。CtrlまたはCmdを押すとボウルの上でも使えます。",
     help8:"一緒に。いくつか音を鳴らして2秒待ちます。少しゆっくりしたリズムで、静かな音には静かな音、長い響きには長い響きが返ってきます。いつでも加われます。∞を押すと演奏が続きます。",
-    help9:"聴く。なりたい気分を選ぶと演奏が始まります。各ボウルの下に最も近い音名と周波数が表示されます。≈はわずかなずれを示します。しおりで開始から最長30分を保存できます。",
+    help9:"聴く。なりたい気分を選ぶと演奏が始まります。各ボウルの下に最も近い音名と周波数が表示されます。≈はわずかなずれを示します。しおりで開始から最長30分を保存できます。「メニュー → 風景」で、聴いている間だけカメラをゆっくり揺らすことができます。",
     help10:"今ここに。「演奏」のメニューから選びます。今の感覚に意識を向け、次の音を鳴らす瞬間を自分で決めます。音とともに暗くなり、叩くとまた明るくなります。",
     help11:"調律。「ボウル」で数を選んでから、和音か「周波数を指定」を選びます。下の音名を押すと、音の高さや持続音を設定できます。",
     help12:"手のひら。鳴っているボウルの中心を押し続けると音が和らぎ、1秒半で止まります。早めに離すと余韻が残ります。",
@@ -1973,10 +1973,10 @@ const copies={
     bowls:"颂钵",
     water:"水",
     mallet:"钵棒",
-    pointerHint:"按住钵沿，向外拉开钵棒。画圈或用双指滚动，让颂钵持续鸣响。",
-    touchHint:"按住钵沿向外拉，画圈让声音延续。",
-    drawHint:"把钵棒拉离钵沿，再收回或松手。",
-    flickHint:"现在无需点击。向外拉开钵棒，再快速收回。",
+    pointerHint:"轻点敲击 · 沿钵缘滑动让钵鸣唱",
+    touchHint:"轻点钵身或沿钵缘滑动",
+    drawHint:"向外拉开钵槌，再松手",
+    flickHint:"试着向钵缘挥动，无需点击",
     place:"环境",
     placeTitle:"环境和视角",
     angle:"视角",
@@ -2011,7 +2011,7 @@ const copies={
     look:"环顾",
     zoom:"缩放",
     motion:"风和波浪",
-    cinema:"聆听时移动镜头",
+    cinema:"镜头轻缓摇摆",
     material:"材质",
     suede:"麂皮",
     velvet:"柔润悠长",
@@ -2217,9 +2217,9 @@ const copies={
     help4:"持续鸣响。绕中心画小圈，钵棒会沿着钵沿移动。第一次点击后可以松开鼠标。多个钵时，按住鼠标就能留在同一个钵上。",
     help5:"钵棒。拉开木柄再松手。连续敲击时，握住木柄来回移动。下方可选麂皮、木头或毛毡。",
     help6:"水。轻点水滴，可加水、倒空或重新加满。水位会改变泛音和余音的长短。",
-    help7:"环境。轻点山峰可调整视角、地点和时段。视角可从钵沿升至俯视。“自动”跟随设备时间。在三维场景中拖动背景，或按住 Shift 拖动颂钵来环顾四周。在背景上滚动或用双指捏合来缩放。轻点带框的钵或按 Home 回到原视角。",
+    help7:"环境。轻点山峰可调整视角、地点和时段。“自动”跟随设备时间。拖动背景或按住 Shift 拖动颂钵可环顾四周。轻点带框的钵或按 Home 返回。\n触控板。在背景上用双指上下滑动可调整俯视角度，左右滑动可转动视线。在场景任意位置用双指捏合或张开可缩放。\n鼠标。按住右键上下拖动，或按住 Shift 滚动滚轮可调整俯视角度。在背景上滚动滚轮可缩放，按住 Ctrl/Cmd 则可在场景任意位置用滚轮缩放。",
     help8:"合奏。奏几个音，等两秒。颂钵会稍慢地回应，轻声应轻声，长鸣应长鸣。随时可以加入。按 ∞ 让演奏一直继续。",
-    help9:"聆听。选择想要的状态，演奏会自动开始。每个钵下方显示最接近的音符和频率。≈ 表示音高略有偏差。轻点书签可保存从开始起最长 30 分钟的演奏。",
+    help9:"聆听。选择想要的状态，演奏会自动开始。每个钵下方显示最接近的音符和频率。≈ 表示音高略有偏差。轻点书签可保存从开始起最长 30 分钟的演奏。在“菜单 → 环境”中可开启镜头轻缓摇摆，仅在聆听时生效。",
     help10:"此刻。在“演奏”菜单中选择“此刻”。留意当下的感受，由你决定何时敲下一次。光线随声音渐暗，下一击让它重新亮起。",
     help11:"调音。打开“颂钵”，先选数量，再选和声或自定频率。轻点钵下的音符可以调整音高或开启持续鸣响。",
     help12:"掌心。按住正在鸣响的钵心，声音会变柔，一秒半后停止。提前松手可保留部分余音。",
@@ -2251,10 +2251,10 @@ const copies={
     bowls:"Μπολ",
     water:"Νερό",
     mallet:"Μπαγκέτα",
-    pointerHint:"Κράτα πατημένο το χείλος για να πάρεις φόρα. Για να τραγουδήσει το μπολ, κάνε κύκλους ή κύλιση με δύο δάχτυλα.",
-    touchHint:"Κράτα το χείλος για να πάρεις φόρα. Κάνε κύκλους για να τραγουδήσει το μπολ.",
-    drawHint:"Τράβηξε την μπαγκέτα μακριά από το χείλος. Φέρ’ την πίσω ή άφησέ την.",
-    flickHint:"Τώρα χωρίς κλικ. Απομάκρυνε την μπαγκέτα και φέρ’ την γρήγορα πίσω.",
+    pointerHint:"Αγγίξτε για χτύπημα · Σύρετε στο χείλος για τραγούδι",
+    touchHint:"Αγγίξτε το μπολ ή σύρετε στο χείλος",
+    drawHint:"Τραβήξτε πίσω το σφυρί και αφήστε το",
+    flickHint:"Κινηθείτε προς το χείλος χωρίς κλικ",
     place:"Χώρος",
     placeTitle:"Χώρος και γωνία θέασης",
     angle:"Γωνία",
@@ -2289,7 +2289,7 @@ const copies={
     look:"Κοίτα γύρω",
     zoom:"Μεγέθυνση",
     motion:"Άνεμος και κύματα",
-    cinema:"Κίνηση κάμερας στην ακρόαση",
+    cinema:"Απαλή ταλάντωση της κάμερας",
     material:"Υλικό",
     suede:"Καστόρι",
     velvet:"Βελούδινη φωνή",
@@ -2495,9 +2495,9 @@ const copies={
     help4:"Τραγούδι. Κάνε μικρούς κύκλους γύρω από το κέντρο. Η μπαγκέτα ακολουθεί το χείλος. Μετά το πρώτο κλικ μπορείς να αφήσεις το κουμπί. Με πολλά μπολ κράτα το πατημένο για να μείνεις στο ίδιο.",
     help5:"Μπαγκέτα. Τράβηξε την ξύλινη λαβή και άφησέ την. Για διαδοχικά χτυπήματα κράτα τη λαβή και κούνα την μπρος πίσω. Κάτω διάλεξε καστόρι, ξύλο ή τσόχα.",
     help6:"Νερό. Η σταγόνα ανοίγει τη ρύθμιση. Πρόσθεσε νερό, άδειασε ή ξαναγέμισε το μπολ. Η στάθμη αλλάζει τις αρμονικές και τη διάρκεια του ήχου.",
-    help7:"Χώρος. Στα βουνά διάλεξε γωνία, τοπίο και ώρα. Σήκωσε το βλέμμα από το χείλος μέχρι να δεις το μπολ από πάνω. Η αυτόματη λειτουργία ακολουθεί το ρολόι της συσκευής. Στο 3D σύρε το φόντο ή με Shift το μπολ. Για μεγέθυνση κάνε κύλιση στο φόντο ή άνοιξε δύο δάχτυλα. Γύρισε με Home ή το μπολ στο πλαίσιο.",
+    help7:"Χώρος. Πάτησε τα βουνά για να διαλέξεις γωνία, τοπίο και ώρα. Η αυτόματη λειτουργία ακολουθεί το ρολόι της συσκευής. Σύρε το φόντο ή κράτα πατημένο το Shift και σύρε ένα μπολ για να κοιτάξεις γύρω σου. Επίστρεψε με Home ή με το μπολ στο πλαίσιο.\nΕπιφάνεια αφής. Στο φόντο, σύρε δύο δάχτυλα κατακόρυφα για να αλλάξεις γωνία ή οριζόντια για να στρίψεις. Άνοιξε ή κλείσε δύο δάχτυλα οπουδήποτε στη σκηνή για ζουμ.\nΠοντίκι. Σύρε πάνω ή κάτω με πατημένο το δεξί κουμπί ή πάτησε Shift και γύρισε τη ροδέλα για να αλλάξεις γωνία. Για ζουμ γύρισε τη ροδέλα πάνω στο φόντο ή με Ctrl/Cmd οπουδήποτε.",
     help8:"Μαζί. Παίξε λίγες νότες και περίμενε δύο δευτερόλεπτα. Τα μπολ απαντούν λίγο πιο αργά, απαλά στους απαλούς ήχους και με τραγούδι στο τραγούδι. Μπες όποτε θες. Με το ∞ συνεχίζουν να παίζουν.",
-    help9:"Άκου. Διάλεξε πώς θέλεις να νιώσεις. Τα μπολ αρχίζουν μόνα τους. Κάτω από το καθένα φαίνεται η κοντινότερη νότα και η συχνότητα. Το ≈ δείχνει μικρή απόκλιση. Ο σελιδοδείκτης κρατά έως 30 λεπτά από την αρχή.",
+    help9:"Άκου. Διάλεξε πώς θέλεις να νιώσεις. Τα μπολ αρχίζουν μόνα τους. Κάτω από το καθένα φαίνεται η κοντινότερη νότα και η συχνότητα. Το ≈ δείχνει μικρή απόκλιση. Ο σελιδοδείκτης κρατά έως 30 λεπτά από την αρχή. Στο Μενού → Χώρος μπορείς να ενεργοποιήσεις μια αργή, απαλή ταλάντωση της κάμερας όσο ακούς.",
     help10:"Παρουσία. Στο «Παίξε» διάλεξε «Παρουσία» από το μενού. Πρόσεξε τι αισθάνεσαι τώρα. Εσύ αποφασίζεις πότε θα ακουστεί η επόμενη νότα. Το φως σβήνει μαζί με τον ήχο και επιστρέφει με το χτύπημα.",
     help11:"Κούρδισμα. Στα Μπολ διάλεξε αριθμό και μετά συνήχηση ή δικές σου συχνότητες. Πάτησε τη νότα κάτω από το μπολ για κούρδισμα ή συνεχές τραγούδι.",
     help12:"Παλάμη. Πίεσε το κέντρο ενός μπολ που ηχεί. Ο ήχος μαλακώνει και σβήνει σε ενάμισι δευτερόλεπτο. Άφησε νωρίτερα για να μείνει λίγος ήχος.",
@@ -2563,15 +2563,74 @@ function translatePage(){
     }
   }
 }
+// Keep a single form value and present its options as a group of radio
+// buttons. Native arrows, roving focus and touch all use the same event.
+// Time of day stays open for instant comparison. Other lists fold away.
+function showChoices(select,key,inline=false){
+  if(!select.options)return
+  const host=document.createElement(inline?'div':'details')
+  host.className='picker pick-'+key
+  const title=document.createElement(inline?'output':'summary')
+  const list=document.createElement('div')
+  list.setAttribute('role','radiogroup')
+  host.append(title,list)
+  select.after(host)
+  select.hidden=true
+  const options=[...select.options].map(option=>{
+    const label=document.createElement('label'),input=document.createElement('input'),text=document.createElement('span')
+    input.type='radio';input.name='pick-'+key;input.value=option.value
+    if(option.lang)text.lang=option.lang
+    label.append(input,text)
+    list.append(label)
+    input.onchange=()=>{
+      if(!input.checked)return
+      select.value=option.value
+      select.dispatchEvent(new Event('change',{bubbles:true}))
+      refresh()
+    }
+    return {input,option,text}
+  })
+  function refresh(){
+    list.setAttribute('aria-label',tr(key))
+    for(const {input,option,text} of options){
+      input.checked=option.selected
+      if(text.textContent!==option.textContent)text.textContent=option.textContent
+      if(option.selected){
+        title.textContent=option.textContent
+        title.setAttribute('aria-label',tr(key)+' · '+option.textContent)
+      }
+    }
+  }
+  select.refreshChoices=refresh
+  select.addEventListener('change',refresh)
+  if(!inline){
+    host.closest('dialog')?.addEventListener('close',()=>{host.open=false},{once:key==='duration'})
+    host.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&host.open){
+        e.preventDefault();e.stopPropagation();host.open=false;title.focus()
+      }
+    })
+  }
+  refresh()
+}
 function initLanguage(){
   const select=document.getElementById('language')
+  // On minimal Linux installations even the language picker may have
+  // missing glyphs. Keep its two names legible in romanisation there.
+  const probe=document.createElement('canvas').getContext?.('2d')
+  const latin={ja:'Nihongo',zh:'Zhōngwén'}
+  if(probe)probe.font='24px system-ui'
   for(const [code,name] of Object.entries(languages)){
     const opt=document.createElement('option')
     opt.lang=opt.value=code
-    opt.textContent=name
+    const missing=latin[code]&&probe&&[...name].every(c=>probe.measureText(c).width===probe.measureText('\u0378').width)
+    opt.textContent=missing?latin[code]:name
     select.append(opt)
   }
+  select.value=lang
+  showChoices(select,'language')
   select.onchange=()=>setLanguage(select.value)
+  languageListeners.push(()=>select.refreshChoices?.())
   languageListeners.unshift(translatePage)
   translatePage()
 }

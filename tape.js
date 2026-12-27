@@ -449,9 +449,9 @@ function postcard(tape){
   const words=Object.fromEntries(['app','listen','preparing','hush','again','retry','volume','newTape','badTape']
     .map(key=>[key,tr(key)]))
   const js='const tr=key=>words[key],'+Object.entries({words,spectra,colors,richer,waterShift,mallets,palming,shapes,lag,usualAngle,timing,hush60,hair,wettest,airs,studioTime}).map(([name,v])=>name+'='+JSON.stringify(v)).join()+';\n'+
-    [doublet,ladderOf,richPartials,partials,ringTime,strikeOf,planHit,planBlow,planSong,planRub,planStroke,
+    [doublet,ladderOf,richPartials,partials,ringTime,strikeOf,planHit,planBlow,sympathy,planSong,planRub,planStroke,
       current,envelope,damping,leanAt,Follower,BowlState,airOf,Room,Bronze,perform,unknownVoice,tapeProblem,validEvents,
-      seat,Curve,Sheet,Rehearsal,renderBlocks,drawBowls,playCard].join('\n')+
+      seat,Curve,Sheet,Rehearsal,renderBlocks,drawBowls,playCard].join('\n').replace(/^[ \t]*\/\/[^\n]*\n/gm,'')+
     '\nconst '+Object.entries({tuned,colorOf,dampingOf,ringOf,palmRate,voiceOf,turning}).map(([name,f])=>name+'='+f).join()
   return new Blob([`<!doctype html><html lang="${lang}"><meta charset="utf-8">
 <!-- Player code © 2026 Anastasia Chestnykh · https://polyformproject.org/licenses/noncommercial/1.0.0 -->

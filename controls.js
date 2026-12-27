@@ -1,5 +1,8 @@
 'use strict'
-body.style.setProperty('--walnut','url('+bowlArt.walnut+')')
+// The same three turned handles as in the Canvas edition.
+document.querySelectorAll('#mallets i').forEach((sample,i)=>{
+  sample.style.backgroundImage='url('+bowlArt['stick'+i]+')'
+})
 const compact=matchMedia('(max-width:760px)')
 function moveModes(){
   const parent=compact.matches?$('miniModes'):$('modes')
@@ -15,6 +18,7 @@ let opened=null,hideInterface
 function closeDrawer(back=false){
   if(!opened)return
   const button=document.querySelector('[aria-controls="'+opened.id+'"]')
+  opened.querySelector('.sliding')?.classList.remove('sliding')
   opened.hidden=true
   button.setAttribute('aria-expanded','false')
   opened=null
@@ -28,7 +32,7 @@ function openDrawer(button){
   closeDrawer(already)
   if(already)return
   parkInstrument()
-  returning=gaze=null
+  stopView()
   el.hidden=false;opened=el;button.setAttribute('aria-expanded','true')
   el.scrollTop=0
   const first=el.querySelector('#seatHeight')||el.querySelector('[aria-pressed=true]')||el.querySelector('input')
@@ -36,13 +40,20 @@ function openDrawer(button){
 }
 for(const b of document.querySelectorAll('footer [aria-controls]'))b.onclick=()=>openDrawer(b)
 for(const b of document.querySelectorAll('.drawer .close'))b.onclick=()=>closeDrawer(true)
+// Native touch dragging can clear :active as soon as the thumb moves.
+// The touch sequence still ends on the original range, even off the panel.
+for(const field of document.querySelectorAll('#placePanel input[type=range]')){
+  for(const name of ['touchstart','touchend','touchcancel']){
+    field.addEventListener(name,e=>field.classList.toggle('sliding',e.targetTouches.length>0),{passive:true})
+  }
+}
 $('placeMenu').onclick=()=>openDrawer($('placeButton'))
 // beforetoggle runs synchronously even for a form submission or native Escape.
 // Older engines notify via the open attribute before the next input event.
 for(const d of document.querySelectorAll('dialog')){
   const park=()=>{
     closeDrawer()
-    returning=gaze=null
+    stopView()
     parkInstrument()
   }
   if('onbeforetoggle' in d)d.addEventListener('beforetoggle',park)
@@ -122,6 +133,7 @@ function syncLighting(){
   select.value=settings.daytime
   const local=localLight(new Date().getHours())
   select.options[0].textContent=tr('auto')+' · '+(lang==='de'?tr(local):tr(local).toLocaleLowerCase(lang))
+  select.refreshChoices?.()
   if(document.body.dataset.light!==currentLight(settings.daytime)||terrace.late)layout()
 }
 $('daytime').onchange=e=>{
@@ -131,21 +143,28 @@ $('daytime').onchange=e=>{
 // By the clock the light moves on in steps too small to be seen.
 setInterval(()=>{if(!document.hidden&&settings.daytime==='auto')syncLighting()},10000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncLighting()})
+function markScale(id,value,output,suffix){
+  const field=$(id)
+  setRange(field,value)
+  const text=Number(field.value).toLocaleString(lang)+suffix
+  if($(output).value!==text)$(output).value=text
+  if(field.getAttribute('aria-valuetext')!==text)field.setAttribute('aria-valuetext',text)
+  return text
+}
 function markView(){
   const angle=settings.seat
   pressed($('front'),angle===seated)
   pressed($('higherView'),angle===50)
   pressed($('above'),angle===overhead)
-  $('seatHeight').value=angle
-  const degrees=angle.toLocaleString(lang)+'°'
-  $('angleValue').value=$('angleHint').textContent=degrees
+  const degrees=markScale('seatHeight',angle,'angleValue','°')
+  $('angleHint').textContent=degrees
   $('placeButton').title=tr('place')+' · '+tr('view')+' '+degrees
   const home=Math.abs(settings.yaw)<.001 && Math.abs(settings.elevation-settings.seat)<.05
   $('recenter').hidden=Math.abs(settings.zoom-1)<.001 && home
   body.classList.toggle('looking',!home)
   $('tilt').max=maxPitch(settings.seat)
-  $('tilt').value=settings.elevation
-  $('zoom').value=settings.zoom*100
+  markScale('tilt',settings.elevation,'tiltValue','°')
+  markScale('zoom',settings.zoom*100,'zoomValue',' %')
 }
 function changeView(tilt,yaw,zoom,seat=settings.seat){
   returning=gaze=null
@@ -156,18 +175,52 @@ function changeView(tilt,yaw,zoom,seat=settings.seat){
   terrace.moved=true
   wake()
 }
-let returning,gaze
-function turnHead(tilt,yaw){
-  if(reduce)return changeView(tilt,yaw,settings.zoom)
+let returning,gaze,saveAngle
+function keepAngle(){
+  if(settings.height===settings.seat)return
+  settings.height=settings.seat
+  clearTimeout(saveAngle)
+  saveAngle=setTimeout(rememberSpace,190)
+}
+function stopView(){
+  // Freeze an interrupted glide at the nearest half degree. Preserve
+  // the angle of the head relative to the bowl when snapping the seat.
+  if(gaze&&settings.seat!==settings.height){
+    const seat=Math.round(2*settings.seat)/2
+    changeView(settings.elevation+seat-settings.seat,settings.yaw,settings.zoom,seat)
+    keepAngle()
+  }
+  returning=gaze=null
+}
+function followView(tilt,yaw,zoom,seat){
+  if(reduce||terrace.still){
+    changeView(tilt,yaw,zoom,seat)
+    keepAngle()
+    return
+  }
   returning=null
-  gaze={elevation:clip(tilt,lookUp,maxPitch(settings.seat)),yaw:clip(yaw,-panLimit,panLimit),
-    last:gaze?.last??performance.now()-12}
+  gaze={elevation:clip(tilt,lookUp,maxPitch(seat)),yaw:clip(yaw,-panLimit,panLimit),
+    zoom:clip(zoom,.72,1.29),seat,last:gaze?.last??performance.now()-12}
   wake()
+}
+function turnHead(tilt,yaw){
+  const {zoom,seat}=gaze||settings
+  followView(tilt,yaw,zoom,seat)
+}
+function zoomView(zoom){
+  const {elevation,yaw,seat}=gaze||settings
+  followView(elevation,yaw,zoom,seat)
+}
+function orbitBy(gesture,delta){
+  // Keep the sub-step remainder for slow trackpads and dragging.
+  gesture.angle=clip((gesture.angle??(gaze||settings).seat)+delta,16,overhead)
+  const seat=Math.round(gesture.angle*2)/2
+  followView(seat,0,1,seat)
 }
 function centerView(){
   if(contacts.size)return
+  stopView()
   if(reduce||terrace.still)return changeView(settings.seat,0,1)
-  gaze=null
   returning={...settings,start:performance.now()}
   wake()
 }
@@ -176,13 +229,19 @@ function centerView(){
 terrace.updateView=t=>{
   if(terrace.still)returning=gaze=null
   if(gaze){
-    const close=Math.abs(gaze.elevation-settings.elevation)+Math.abs(gaze.yaw-settings.yaw)/radians<.018
-    const part=close?1:1-Math.exp(-Math.max(1,t-gaze.last)/31)
+    // Use one interpolation for seat and pitch. A centred bowl stays
+    // centred. From a side view, limit the initial return speed.
+    const degrees=Math.hypot(gaze.elevation-settings.elevation,(gaze.yaw-settings.yaw)/radians,
+      gaze.seat-settings.seat,60*(gaze.zoom-settings.zoom))
+    const dt=clip(t-gaze.last,1,40)
+    const part=degrees<.012?1:Math.min(1-Math.exp(-dt/34),.204*dt/degrees)
+    settings.seat=mix(settings.seat,gaze.seat,part)
+    settings.zoom=mix(settings.zoom,gaze.zoom,part)
     settings.elevation=mix(settings.elevation,gaze.elevation,part)
     settings.yaw=mix(settings.yaw,gaze.yaw,part)
     terrace.moved=true
     gaze.last=t
-    if(close)gaze=null
+    if(part===1){gaze=null;keepAngle()}
   }
   if(returning){
     const {start,elevation,seat,yaw,zoom}=returning
@@ -195,11 +254,15 @@ terrace.updateView=t=>{
   }
   if(terrace.moved)markView()
 }
-stage.addEventListener('pointerdown',()=>{returning=gaze=null})
+stage.addEventListener('pointerdown',stopView)
 // A tape carries its own water, mallet and place.
 function syncSound(){
   if(playing)return
   for(const u of units)if(u.synth)u.synth.material(settings.amount,settings.tool)
+}
+function markLevel(){
+  const amount=markScale('level',Math.round(settings.amount*100),'percent',' %')
+  $('waterButton').title=tr('water')+' · '+amount
 }
 function setLevel(value,immediate=false){
   settings.amount=clip(value)
@@ -208,9 +271,7 @@ function setLevel(value,immediate=false){
     terrace.flow=0
     room?.endPour()
   }
-  $('level').value=Math.round(settings.amount*100)
-  $('percent').textContent=$('level').value+' %'
-  $('waterButton').title=tr('water')+' · '+$('percent').textContent
+  markLevel()
   syncSound();wake()
 }
 function chooseTool(id){
@@ -269,7 +330,7 @@ for(const [j,b] of [...$('mallets').children].entries())
 
 function translateControls(){
   $('placeButton').querySelector('span').dataset.short=tr('angle')
-  $('waterButton').title=tr('water')+' · '+$('percent').textContent
+  markLevel()
   document.querySelectorAll('.marks span').forEach((el,i)=>el.textContent=ladder[i*12].name)
   if(editing){
     tunerLabels(editing)
@@ -279,6 +340,8 @@ function translateControls(){
   markView()
 }
 initLanguage()
+showChoices($('daytime'),'daytime',true)
+volume()
 languageListeners.push(translateBowls,translateStudio,translateControls)
 translateBowls()
 translateStudio()
